@@ -4,8 +4,8 @@ from app.ai_orchestrator.graph.prompts.extract_prompt import EXTRACT_SYSTEM_PROM
 from app.ai_orchestrator.graph.state import ChatState
 from app.core.constants import CURRENT_TIME, CURRENT_TIME_STR, MAX_HISTORY_TURNS, ContextTag
 from app.core.llm_setup import llm
-from app.schemas.chat_state import ExtractionOutput
 from app.core.enums import ChatIntent
+from app.schemas.chat_state import ExtractionOutput
 
 prompt_template = ChatPromptTemplate.from_messages([
     ("system", EXTRACT_SYSTEM_PROMPT),
@@ -27,7 +27,7 @@ def extract_intent_node(state: ChatState) -> dict:
     new_search_filters = {}
     new_action_targets = {}
     
-    global_clear_fields = set()
+    global_reset_params = set()
     core_changed = False
     
     history_dict = state.get("chat_history", {"messages": [], "search_ids": []})
@@ -41,7 +41,7 @@ def extract_intent_node(state: ChatState) -> dict:
             "chat_history": history_str
         })
         
-        print (f"👉 [DEBUG - EXTRACTED RESULT]: {result}")
+        print(f"👉 [DEBUG - EXTRACTED RESULT]: {result}")
 
         if result and result.tasks:
             all_tasks = result.tasks
@@ -60,8 +60,7 @@ def extract_intent_node(state: ChatState) -> dict:
                 intent_str = task.intent.value if hasattr(task.intent, 'value') else str(task.intent)
 
                 if intent_str == "out_of_scope" or (hasattr(ChatIntent, 'OUT_OF_SCOPE') and intent_str == getattr(ChatIntent, 'OUT_OF_SCOPE', '').value):
-                    context_detail = f"Chủ đề khách hỏi: '{task.query_context}'" if getattr(task, 'query_context', None) else ""
-                    
+                    context_detail = f"Câu hỏi: '{state.get('user_message')}'" 
                     node_result.append(
                         f"{ContextTag.OUT_OF_SCOPE}: {context_detail} nằm ngoài phạm vi hỗ trợ "
                         f"(kiến thức chung, phiếm luận...). Bắt buộc phải từ chối trả lời lịch sự."
@@ -69,51 +68,39 @@ def extract_intent_node(state: ChatState) -> dict:
                     continue
 
                 filtered_tasks.append(task)
+                
                 if intent_str in valid_intents:
-                    if task.search_filters:
-                        raw_filters = task.search_filters.model_dump(exclude_unset=True, exclude_none=True)
-                            
-                        global_clear_fields.update(raw_filters.pop("clear_fields", []))
-                        array_actions = raw_filters.pop("array_actions", [])
+                    if task.entities:
+                        raw_entities = task.entities.model_dump(exclude_unset=True, exclude_none=True)
                         
-                        for k, v in raw_filters.items():
-                            new_search_filters[k] = v
-                            
-                        for action in array_actions:
-                            field = action.get("field_name")
-                            if field != "preferred_airlines": continue
-                            
-                            act = action.get("action")
-                            vals = action.get("values", [])
-                            
-                            current_array = new_search_filters.get(field) or old_search_filters.get(field) or []
-                            
-                            current_set = set([str(x).upper().replace(" ", "") for x in current_array])
-                            target_vals = [str(x).upper().replace(" ", "") for x in vals]
-                            
-                            if act == "ADD":
-                                current_set.update(target_vals)
-                            elif act == "REMOVE":
-                                current_set.difference_update(target_vals)
-                                
-                            new_search_filters[field] = list(current_set) if current_set else None
+                        global_reset_params.update(raw_entities.pop("reset_params", []))
+                        
+                        search_filter_keys = [
+                            "origin", "destination", "departure_date", "return_date", "round_trip",
+                            "travel_class", "adults", "children", "infants", "need_age_confirmation",
+                            "preferred_airlines", "excluded_airlines", "max_price", "non_stop",
+                            "start_hour", "end_hour", "sort_preference"
+                        ]
+                        
+                        action_target_keys = ["compare_flights", "compare_airlines", "analysis_criteria"]
+                        
+                        for k, v in raw_entities.items():
+                            if k in search_filter_keys:
+                                new_search_filters[k] = v
+                            elif k in action_target_keys:
+                                if isinstance(v, list):
+                                    new_action_targets[k] = [str(i).upper().replace(" ", "") for i in v if i]
+                                else:
+                                    new_action_targets[k] = v
 
-                    if task.action_targets:
-                        raw_targets = task.action_targets.model_dump(exclude_unset=True, exclude_none=True)
-                        for k, v in raw_targets.items():
-                            if isinstance(v, list):
-                                new_action_targets[k] = [str(i).upper().replace(" ", "") for i in v if i]
-                            else:
-                                new_action_targets[k] = v
-
-            for field in global_clear_fields:
+            for field in global_reset_params:
                 new_search_filters[field] = "CLEAR"
                 
             for k, v in old_search_filters.items():
-                if k not in new_search_filters and k not in global_clear_fields:
+                if k not in new_search_filters and k not in global_reset_params:
                     new_search_filters[k] = v
 
-            CORE_FIELDS = ["origin", "destination", "departureDate", "returnDate", "roundTrip", "adults", "children", "infants", "travelClass"]
+            CORE_FIELDS = ["origin", "destination", "departure_date", "return_date", "round_trip", "adults", "children", "infants", "travel_class"]
             core_changes_str = []
             filter_changes_str = []
             

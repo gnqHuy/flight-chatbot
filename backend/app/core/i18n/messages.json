@@ -22,7 +22,7 @@
   "fields": {
     "origin": { "vi": "điểm đi", "en": "departure city" },
     "destination": { "vi": "điểm đến", "en": "destination city" },
-    "departureDate": { "vi": "ngày đi", "en": "departure date" }
+    "departure_date": { "vi": "ngày đi", "en": "departure date" }
   },
   "unknown_intent": {
     "vi": "Mình chưa hiểu ý bạn lắm, bạn có thể nói lại được không?",

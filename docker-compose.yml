@@ -23,6 +23,16 @@ services:
       - redisdata:/data
     restart: unless-stopped
 
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: flight_chatbot_qdrant
+    ports:
+      - "6333:6333" # HTTP API
+      - "6334:6334" # gRPC API
+    volumes:
+      - ./qdrant_data:/qdrant/storage
+    restart: always
+
 volumes:
   pgdata:
   redisdata:

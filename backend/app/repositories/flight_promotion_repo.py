@@ -14,10 +14,15 @@ class FlightPromotionRepository:
         return promotion
 
     def create_batch(self, promotions: List[FlightPromotion]):
+        """Lưu hàng loạt mã giảm giá (Promo) mà LLM bóc tách ra được"""
         self.session.add_all(promotions)
         self.session.commit()
 
     def get_active_promotions(self, target_airline_id: Optional[int] = None) -> List[FlightPromotion]:
+        """
+        Lấy các Promo còn hạn. 
+        Nếu booking_end_date = Null (Không ghi hạn) hoặc ngày hết hạn >= hôm nay
+        """
         today = date.today()
         statement = select(FlightPromotion).where(
             (FlightPromotion.booking_end_date == None) | 

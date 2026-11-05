@@ -76,7 +76,7 @@ class ChatService:
         extracted_slots = {
             "origin": search_filters.get("origin"),
             "destination": search_filters.get("destination"),
-            "departureDate": search_filters.get("departureDate"),
+            "departure_date": search_filters.get("departure_date"),
             "current_search_id": final_state.get("current_search_id")
         }
 

@@ -1,6 +1,7 @@
 from sqlmodel import Session, select
 from typing import List, Optional
-from app.database.models.crawler_url import CrawlerUrl, UrlType
+from app.database.models.crawler_url import CrawlerUrl
+from app.core.enums import UrlType
 
 class CrawlerUrlRepository:
     def __init__(self, session: Session):
@@ -16,6 +17,7 @@ class CrawlerUrlRepository:
         return self.session.get(CrawlerUrl, url_id)
 
     def get_active_urls(self, url_type: Optional[UrlType] = None) -> List[CrawlerUrl]:
+        """Lấy các URL đang được bật tính năng cào dữ liệu"""
         query = select(CrawlerUrl).where(CrawlerUrl.is_active == True)
         if url_type:
             query = query.where(CrawlerUrl.url_type == url_type)

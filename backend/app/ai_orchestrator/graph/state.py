@@ -6,17 +6,18 @@ from app.utils.helpers import merge_chat_history, merge_dicts, merge_node_result
 class SearchFiltersState(TypedDict, total=False):
     origin: Optional[str]
     destination: Optional[str]
-    departureDate: Optional[str]
-    returnDate: Optional[str]
-    roundTrip: bool
-    travelClass: Optional[str]
+    departure_date: Optional[str]
+    return_date: Optional[str]
+    round_trip: bool
+    travel_class: Optional[str]
     adults: int
     children: int
     infants: int
     need_age_confirmation: bool
     preferred_airlines: Optional[List[str]]
-    maxPrice: Optional[int]
-    nonStop: Optional[bool]
+    excluded_airlines: Optional[List[str]]
+    max_price: Optional[int]
+    non_stop: Optional[bool]
     start_hour: Optional[int]
     end_hour: Optional[int]
     sort_preference: Optional[str]
@@ -26,12 +27,11 @@ class ActionTargetsState(TypedDict, total=False):
     compare_airlines: Optional[List[str]]
     analysis_criteria: Optional[List[str]]
 
-
 class ChatState(TypedDict):
     user_message: str  
     tasks: List[Task] 
     node_results: Annotated[list[str], merge_node_results]
-    search_filters: Annotated[SearchFiltersState, merge_dicts]
+    search_filters: Annotated[SearchFiltersState, merge_dicts] 
     action_targets: Annotated[ActionTargetsState, overwrite_dict]
     language: str
     action: Optional[dict]     

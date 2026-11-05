@@ -1,8 +1,11 @@
 from sqlmodel import SQLModel, Field, Relationship
-from sqlalchemy import Column, String, Enum as SaEnum
+from sqlalchemy import TIMESTAMP, Column, String, Enum as SaEnum
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, timezone
 from app.core.enums import UrlType
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 class CrawlerUrl(SQLModel, table=True):
     __tablename__ = "crawler_urls"
@@ -16,7 +19,14 @@ class CrawlerUrl(SQLModel, table=True):
     url: str = Field(sa_column=Column(String(1000)))
     
     is_active: bool = Field(default=True)
-    last_crawled_at: Optional[datetime] = Field(default=None)
+    last_crawled_at: Optional[datetime] = Field(
+        default=None, 
+        sa_column=Column(TIMESTAMP(timezone=True), nullable=True)
+    )
+    created_at: datetime = Field(
+        default_factory=utc_now, 
+        sa_column=Column(TIMESTAMP(timezone=True), nullable=False)
+    )
     
     airline: Optional["Airline"] = Relationship(back_populates="crawler_urls"
                                                 )

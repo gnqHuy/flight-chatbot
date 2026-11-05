@@ -1,117 +1,127 @@
 import time
 import logging
+from datetime import datetime, timezone
 from sqlmodel import Session
-
-from app.services.data_pipeline.extractors.crawlers.crawler_for_VN import extract_vn_promo_text, get_vn_promo_urls
-from app.services.data_pipeline.extractors.crawlers.crawler_for_QH import get_qh_promo_urls, extract_qh_promo_text
-from app.services.data_pipeline.extractors.crawlers.crawler_for_VJ import extract_vj_promo_text, get_vj_promo_urls
 
 from app.repositories.crawler_url_repo import CrawlerUrlRepository
 from app.repositories.crawler_staging_repo import CrawlerStagingRepository
-from app.database.models.crawler_url import CrawlerUrl, UrlType
+from app.database.models.crawler_url import CrawlerUrl
+from app.core.enums import UrlType, StagingStatus
+
+from app.services.data_pipeline.extractors.crawlers.crawler_for_VJ import get_vj_promo_urls
+from app.services.data_pipeline.extractors.crawlers.crawler_for_VN import get_vn_promo_urls
+from app.services.data_pipeline.extractors.crawlers.crawler_for_QH import get_qh_promo_urls
+from app.services.data_pipeline.crawling.html_fetcher import fetch_html
+from app.services.data_pipeline.scraping.content_extractor import extract_content
 
 logger = logging.getLogger(__name__)
 
+URL_CRAWLERS = {
+    "VN": get_vn_promo_urls,
+    "VJ": get_vj_promo_urls,
+    "QH": get_qh_promo_urls,
+}
+
+
 class PromoExtractor:
     def __init__(self, session: Session):
-        self.session = session
-        self.url_repo = CrawlerUrlRepository(self.session)
-        self.staging_repo = CrawlerStagingRepository(self.session)
-        
-    def discover_promo_urls(self):
-        """
-        Bước 1: Quét các trang tổng hợp (PROMO_LIST_PAGE) để tìm link khuyến mãi mới.
-        """
-        logger.info("🔍 [STEP 1] ĐANG TÌM KIẾM CÁC LINK KHUYẾN MÃI MỚI...")
-        
-        list_pages = self.url_repo.get_active_urls(url_type=UrlType.PROMO_LIST_PAGE)
-        
-        for page in list_pages:
-            airline_code = page.airline.code
-            logger.info(f"Đang quét danh sách của {airline_code}: {page.url}")
-            
-            discovered_links = []
-            if airline_code == "VN":
-                discovered_links = get_vn_promo_urls(page.url)
-            elif airline_code == "VJ":
-                discovered_links = get_vj_promo_urls(page.url)
-            elif airline_code == "QH":
-                discovered_links = get_qh_promo_urls(page.url)
-            
-            added_count = 0
-            existing_urls_in_db = {u.url for u in self.url_repo.get_urls_by_airline(page.airline_id)}
-            
-            for link in discovered_links:
-                if link not in existing_urls_in_db:
-                    new_promo_url = CrawlerUrl(
+        self.session      = session
+        self.url_repo     = CrawlerUrlRepository(session)
+        self.staging_repo = CrawlerStagingRepository(session)
+
+    def discover_promo_urls(self) -> int:
+        """Discover promo URLs từ PROMO_LIST_PAGE. Trả về số URLs mới."""
+        logger.info("Discovering promo URLs...")
+        total_added = 0
+
+        for page in self.url_repo.get_active_urls(url_type=UrlType.PROMO_LIST_PAGE):
+            code       = page.airline.code
+            discovered = URL_CRAWLERS.get(code, lambda u: [])(page.url)
+            existing   = {u.url for u in self.url_repo.get_urls_by_airline(page.airline_id)}
+
+            added = 0
+            for link in discovered:
+                if link not in existing:
+                    self.session.add(CrawlerUrl(
                         airline_id=page.airline_id,
                         url_type=UrlType.PROMO_PAGE,
                         category="promotion",
                         url=link,
-                        is_active=True
-                    )
-                    self.session.add(new_promo_url)
-                    added_count += 1
-            
-            self.session.commit()
-            logger.info(f"✨ {airline_code}: Tìm thấy {len(discovered_links)} link, đã thêm {added_count} link mới vào DB.")
+                        is_active=True,
+                    ))
+                    added += 1
 
-    def extract_all(self):
+            self.session.commit()
+            total_added += added
+            logger.info(f"  {code}: {len(discovered)} found, {added} new")
+
+        return total_added
+
+    def extract_all(self, run_id: str = None) -> int:
         """
-        Bước 2: Cào nội dung chi tiết từ các link PROMO_PAGE và lưu vào CrawlerStaging.
+        Crawl content từng promo page.
+        Trả về số URLs crawl thành công.
         """
         self.discover_promo_urls()
-        
-        logger.info("🕸️ [STEP 2] BẮT ĐẦU CÀO NỘI DUNG VÀ LƯU VÀO DATABASE STAGING...")
-        
-        promo_urls = self.url_repo.get_active_urls(url_type=UrlType.PROMO_PAGE)
-        total_links = len(promo_urls)
-        processed = 0
-        
-        for url_obj in promo_urls:
-            processed += 1
-            
-            existing_staging = self.staging_repo.get_by_url_id(url_obj.id)
-            if existing_staging and existing_staging.status != "error":
+
+        urls = self.url_repo.get_active_urls(url_type=UrlType.PROMO_PAGE)
+        logger.info(f"Crawling {len(urls)} promo pages...")
+
+        success = error = skipped = 0
+
+        for i, url_obj in enumerate(urls, 1):
+            existing     = self.staging_repo.get_by_url_id(url_obj.id)
+            airline_code = url_obj.airline.code if url_obj.airline else "?"
+
+            if existing and existing.status not in (StagingStatus.ERROR, StagingStatus.PENDING):
+                skipped += 1
                 continue
-                
-            airline = url_obj.airline.code
-            url = url_obj.url
-            
-            logger.info(f"[{processed}/{total_links}] Đang cào [{airline}]: {url}")
-            
-            clean_text = None
+
+            logger.info(f"[{i}/{len(urls)}] [{airline_code}] {url_obj.url}")
+
             try:
-                if airline == "QH":
-                    clean_text = extract_qh_promo_text(url)
-                elif airline == "VN":
-                    clean_text = extract_vn_promo_text(url)
-                elif airline == "VJ":
-                    clean_text = extract_vj_promo_text(url)
-                
-                if clean_text and clean_text.strip():
-                    self.staging_repo.save_raw_content(
-                        url_id=url_obj.id,
-                        airline_id=url_obj.airline_id,
-                        raw_text=clean_text
-                    )
-                    
-                    url_obj.last_crawled_at = time.strftime('%Y-%m-%d %H:%M:%S')
-                    self.session.add(url_obj)
-                    
-                    self.session.commit()
-                    logger.info(f"✅ Đã nạp Staging thành công cho ID: {url_obj.id}")
-                else:
-                    logger.warning(f"⚠️ Nội dung trống tại {url}")
-                    
+                html = fetch_html(
+                    url_obj.url,
+                    force_playwright=(airline_code == "VJ"),
+                )
+                if not html:
+                    logger.warning(f"  ⚠ Fetch failed")
+                    if existing:
+                        self.staging_repo.mark_as_error(existing.id, "Fetch failed")
+                        self.session.commit()
+                    error += 1
+                    continue
+
+                text = extract_content(html)
+                if not text or not text.strip():
+                    logger.warning(f"  ⚠ Empty content")
+                    if existing:
+                        self.staging_repo.mark_as_error(existing.id, "Empty content")
+                        self.session.commit()
+                    error += 1
+                    continue
+
+                self.staging_repo.save_raw_content(
+                    url_obj.id,
+                    url_obj.airline_id,
+                    text,
+                    pipeline_run_id=run_id,
+                )
+                url_obj.last_crawled_at = datetime.now(timezone.utc)
+                self.session.add(url_obj)
+                self.session.commit()
+                logger.info(f"  ✅ {len(text):,} chars")
+                success += 1
+
             except Exception as e:
                 self.session.rollback()
-                logger.error(f"❌ Lỗi khi xử lý link ID {url_obj.id}: {str(e)}")
-                if existing_staging:
-                    self.staging_repo.mark_as_error(existing_staging.id, str(e))
+                logger.error(f"  ❌ {e}")
+                if existing:
+                    self.staging_repo.mark_as_error(existing.id, str(e))
                     self.session.commit()
-                
-            time.sleep(2)
+                error += 1
 
-        logger.info("✅ HOÀN TẤT VIỆC NẠP DỮ LIỆU KHUYẾN MÃI VÀO DB STAGING!")
-        return True
+            time.sleep(1)
+
+        logger.info(f"Done: {success} ok / {skipped} skipped / {error} error")
+        return success

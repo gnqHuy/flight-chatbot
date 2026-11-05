@@ -1,10 +1,6 @@
 import json
 import os
-from typing import Optional
-
-from typing import Union, List
-
-from typing import Union
+from typing import Optional, Union
 
 def consume_task(tasks: list, expected_intents: Union[str, list], next_task=None) -> list:
     """
@@ -33,6 +29,10 @@ def consume_task(tasks: list, expected_intents: Union[str, list], next_task=None
     return remaining_tasks
 
 def merge_dicts(left: dict, right: dict) -> dict:
+    """
+    Hàm Reducer quan trọng của LangGraph State: 
+    Xử lý gộp giá trị, xóa biến (CLEAR) và cộng/trừ mảng (preferred/excluded).
+    """
     left_dict = left or {}
     right_dict = right or {}
     
@@ -41,8 +41,22 @@ def merge_dicts(left: dict, right: dict) -> dict:
     for k, v in right_dict.items():
         if v == "CLEAR" or v == ["CLEAR"]:
             merged.pop(k, None)
-        elif v is not None:
-            merged[k] = v
+            continue
+            
+        if v is not None:
+            if isinstance(v, list) and k in ["preferred_airlines", "excluded_airlines"]:
+                current_list = merged.get(k, [])
+                merged[k] = list(dict.fromkeys(current_list + v))
+            else:
+                merged[k] = v
+
+    if "preferred_airlines" in merged and "excluded_airlines" in merged:
+        merged["preferred_airlines"] = [
+            air for air in merged["preferred_airlines"] 
+            if air not in merged["excluded_airlines"]
+        ]
+        if not merged["preferred_airlines"]:
+            merged.pop("preferred_airlines")
             
     return merged
 
@@ -87,15 +101,12 @@ def overwrite_dict(left: dict, right: dict) -> dict:
         return {}
     return right
 
-
 def load_test_cases(file_path: str):
     if not os.path.exists(file_path):
         return []
     with open(file_path, 'r', encoding='utf-8') as f:
         return json.load(f)
     
-import json
-
 def evaluate_turn_with_llm(
     judge_chain, 
     user_query, 
