@@ -1,13 +1,11 @@
-"""
-services/data_pipeline/crawling/url_discovery.py
-"""
+import os
 import time
 import logging
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
 from playwright.sync_api import sync_playwright
-from services.data_pipeline.crawling.url_classifier import classify_urls
+from app.services.data_pipeline.crawling.url_classifier import classify_urls
 
 logger = logging.getLogger(__name__)
 
@@ -17,9 +15,9 @@ HEADERS = {
 }
 
 ENTRY_POINTS = {
-    "VN": "https://www.vietnamairlines.com/vn/vi/sitemap",
-    "QH": "https://www.bambooairways.com/vn/vi/sitemap",
-    "VJ": "https://www.vietjetair.com/vi",
+    # "VN": "https://www.vietnamairlines.com/vn/vi/sitemap",
+    # "QH": "https://www.bambooairways.com/vn/vi/sitemap",
+    "VJ": "https://newweb.vietjetair.com/vi",
 }
 
 BASE_DOMAINS = {
@@ -43,6 +41,17 @@ EXCLUDE_PATTERNS = [
     "youtube.com", "linkedin.com", "tiktok.com",
 ]
 
+# ── Hàm Hỗ Trợ Ghi Log File ───────────────────────────────────────────────────
+def _dump_tier_to_file(airline_code: str, tier_name: str, urls: set):
+    """Ghi danh sách URL ra file text để dễ dàng kiểm tra thủ công."""
+    os.makedirs("crawler_logs", exist_ok=True)
+    filename = f"crawler_logs/{airline_code}_urls.txt"
+    with open(filename, "a", encoding="utf-8") as f:
+        f.write(f"\n{'='*20} {tier_name} ({len(urls)} URLs) {'='*20}\n")
+        for u in sorted(urls):
+            f.write(f"{u}\n")
+
+# ── Luồng Chính ───────────────────────────────────────────────────────────────
 
 def discover_urls(airline_code: str) -> list[dict]:
     """
@@ -54,10 +63,15 @@ def discover_urls(airline_code: str) -> list[dict]:
     if not entry or not domain:
         return []
 
+    # Xóa file log cũ mỗi khi chạy lại
+    os.makedirs("crawler_logs", exist_ok=True)
+    with open(f"crawler_logs/{airline_code}_urls.txt", "w", encoding="utf-8") as f:
+        f.write(f"CRAWL LOG: BẮT ĐẦU QUÉT URL CHO HÃNG {airline_code}\n")
+
     if airline_code == "VJ":
-        raw_urls = list(_discover_vj(entry, domain))
+        raw_urls = list(_discover_vj(entry, domain, airline_code))
     else:
-        raw_urls = list(_discover_multilevel(entry, domain))
+        raw_urls = list(_discover_multilevel(entry, domain, airline_code))
 
     logger.info(f"[discovery] {airline_code}: {len(raw_urls)} raw URLs, classifying...")
 
@@ -68,15 +82,16 @@ def discover_urls(airline_code: str) -> list[dict]:
         for url, cat in classified.items()
         if cat != "general"
     ]
+    
+    # Ghi log file những URL đã được phân loại (Cuối cùng)
+    _dump_tier_to_file(airline_code, "FINAL (SAU CLASSIFY)", {r["url"] for r in results})
 
     logger.info(f"[discovery] {airline_code}: {len(results)} relevant URLs after classify")
     return results
 
 
 def _depth(url: str) -> int:
-    """
-    Đếm số path segment sau base prefix.
-    """
+    """Đếm số path segment sau base prefix."""
     parsed    = urlparse(url)
     path      = parsed.path
     base_path = BASE_PATHS.get(parsed.netloc, "/")
@@ -91,7 +106,7 @@ def _depth(url: str) -> int:
     return rest.rstrip("/").count("/") + 1
 
 
-def _discover_multilevel(entry: str, domain: str) -> set[str]:
+def _discover_multilevel(entry: str, domain: str, airline_code: str) -> set[str]:
     all_urls    = set()
     visited     = set()
     invalid_urls = set()
@@ -107,6 +122,7 @@ def _discover_multilevel(entry: str, domain: str) -> set[str]:
     all_urls.update(tier1)
     visited.add(entry)
     logger.info(f"  → {len(tier1)} URLs")
+    _dump_tier_to_file(airline_code, "TẦNG 1", tier1) # Ghi log Tầng 1
 
     # ── Tầng 2 ───────────────────────────────────────────────────────────────
     h4_links = _extract_h4_links(sitemap_html, entry, domain)
@@ -129,9 +145,17 @@ def _discover_multilevel(entry: str, domain: str) -> set[str]:
 
     all_urls -= invalid_urls
     logger.info(f"  → {len(tier2_new)} new URLs")
+    _dump_tier_to_file(airline_code, "TẦNG 2", tier2_new) # Ghi log Tầng 2
 
     # ── Tầng 3 ───────────────────────────────────────────────────────────────
     to_crawl_t3 = [u for u in all_urls if u not in visited]
+    
+    # FIX 4: Giới hạn Tầng 3 tối đa 150 trang để script không bị treo
+    MAX_T3 = 150 
+    if len(to_crawl_t3) > MAX_T3:
+        logger.info(f"[discovery] Quá nhiều trang Tầng 3 ({len(to_crawl_t3)}). Giới hạn cào {MAX_T3} trang đầu.")
+        to_crawl_t3 = to_crawl_t3[:MAX_T3]
+        
     logger.info(f"[discovery] Tầng 3: {len(to_crawl_t3)} pages to crawl")
 
     tier3_new = set()
@@ -151,29 +175,47 @@ def _discover_multilevel(entry: str, domain: str) -> set[str]:
     all_urls -= invalid_urls
     logger.info(f"  → {len(all_urls)} total URLs, {len(invalid_urls)} invalid URLs")
     logger.info(f"  → {len(tier3_new)} new URLs")
+    
+    _dump_tier_to_file(airline_code, "TẦNG 3", tier3_new) # Ghi log Tầng 3
+    if invalid_urls:
+        _dump_tier_to_file(airline_code, "INVALID URLS", invalid_urls)
 
     return all_urls
 
 
-def _discover_vj(entry: str, domain: str) -> set[str]:
+def _discover_vj(entry: str, domain: str, airline_code: str) -> set[str]:
     """VJ: Playwright + scroll để load footer. 1 tầng là đủ."""
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page    = browser.new_page()
+            
+            # Tối ưu: Bỏ qua load ảnh, font để web mở cực nhanh
             page.route("**/*", lambda route: (
                 route.abort()
                 if route.request.resource_type in ["image", "media", "font"]
                 else route.continue_()
             ))
+            
             page.goto(entry, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_selector("#root", timeout=15000)
+            
+            # Cuộn xuống đáy
             page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-            page.wait_for_timeout(3000)
+            
+            # FIX: Đợi Network nghỉ tải data thay vì đợi cứng 3 giây
+            try:
+                page.wait_for_load_state("networkidle", timeout=10000)
+            except Exception:
+                pass
+            page.wait_for_timeout(2000)
+            
             html = page.content()
             browser.close()
 
-        return {u for u in _extract_all_links(html, entry, domain) if _depth(u) > 0}
+        found_urls = {u for u in _extract_all_links(html, entry, domain) if _depth(u) > 0}
+        _dump_tier_to_file(airline_code, "TẦNG 1 (VJ Playwright)", found_urls)
+        return found_urls
     except Exception as e:
         logger.error(f"[discovery] VJ error: {e}")
         return set()
@@ -196,13 +238,11 @@ def _fetch_html(url: str) -> str | None:
 # ── Link extractors ───────────────────────────────────────────────────────────
 
 def _extract_all_links(html: str, base_url: str, domain: str) -> set[str]:
-    """Lấy tất cả links cùng domain từ toàn bộ trang."""
     soup = BeautifulSoup(html, "html.parser")
     return _links_from_tags(soup.find_all("a", href=True), base_url, domain)
 
 
 def _extract_h4_links(html: str, base_url: str, domain: str) -> set[str]:
-    """Chỉ lấy links nằm trong thẻ <h4> — tiêu đề cha trong sitemap."""
     soup = BeautifulSoup(html, "html.parser")
     tags = []
     for h4 in soup.find_all("h4"):
@@ -211,10 +251,6 @@ def _extract_h4_links(html: str, base_url: str, domain: str) -> set[str]:
 
 
 def _extract_content_links(html: str, base_url: str, domain: str) -> set[str]:
-    """
-    Chỉ lấy links nằm trong content tags: <p>, <li>, <td>.
-    Bỏ qua nav/header/footer/menu.
-    """
     soup = BeautifulSoup(html, "html.parser")
 
     for tag in soup.find_all(["nav", "header", "footer"]):
@@ -227,14 +263,18 @@ def _extract_content_links(html: str, base_url: str, domain: str) -> set[str]:
 
 
 def _links_from_tags(a_tags, base_url: str, domain: str) -> set[str]:
-    """Convert list of <a> tags thành set URLs đã filter."""
     found = set()
     for a in a_tags:
         href     = a["href"].strip()
         full_url = urljoin(base_url, href)
+        
         if urlparse(full_url).netloc != domain:
             continue
-        if any(p in full_url for p in EXCLUDE_PATTERNS):
+            
+        # FIX: Chuyển URL về chữ thường trước khi check EXCLUDE_PATTERNS
+        full_url_lower = full_url.lower()
+        if any(p in full_url_lower for p in EXCLUDE_PATTERNS):
             continue
+            
         found.add(full_url.rstrip("/"))
     return found
