@@ -1,71 +1,50 @@
+"""
+app/ai_orchestrator/graph/nodes/final_response_node.py
+"""
+import logging
+
+from fastapi.concurrency import run_in_threadpool
+from langchain_core.prompts import ChatPromptTemplate
+
 from app.ai_orchestrator.graph.prompts.final_prompt import FINAL_NODE_SYSTEM_PROMPT
 from app.ai_orchestrator.graph.state import ChatState
+from app.core.constants import MAX_HISTORY_TURNS, ContextTag, now_str
 from app.core.llm_setup import llm
-from langchain_core.prompts import ChatPromptTemplate
 from app.utils.promo_injector import check_and_inject_promos
-from app.core.constants import CURRENT_TIME_STR, MAX_HISTORY_TURNS, ContextTag
 
-def final_response_node(state: ChatState):
-    print("\n🔹🔹🔹 --- VÀO NODE TỔNG HỢP CÂU TRẢ LỜI ---")
-    
-    lang = state.get("language") or "vi"
-    user_message = state.get("user_message", "")
-    search_filters = state.get("search_filters", {})
-    node_results = state.get("node_results", [])
-    action = state.get("action")
-    error_msg = state.get("error_msg")
-    current_search_id = state.get("current_search_id")
-    
-    history_dict = state.get("chat_history", {})
-    history_list = history_dict.get("messages", []) if isinstance(history_dict, dict) else []
-    history_str = "\n".join(history_list[-MAX_HISTORY_TURNS:]) if history_list else "Chưa có lịch sử."
+logger = logging.getLogger(__name__)
+_prompt = ChatPromptTemplate.from_messages([("system", FINAL_NODE_SYSTEM_PROMPT), ("human", "{question}")])
+_chain = _prompt | llm
+GREETING_HINT = ("[HỆ THỐNG]: Khách đang chào hỏi hoặc hỏi ngoài lề. Giao tiếp lịch sự, tự nhiên và hướng họ "
+                 "về dịch vụ vé máy bay nếu phù hợp.")
 
-    system_instructions = []
 
-    if error_msg:
-        system_instructions.append(f"{ContextTag.SYS_ERROR}: {error_msg}. Hãy xin lỗi khách và giải thích ngắn gọn.")
+async def final_response_node(state: ChatState) -> dict:
+    results = [r for r in state.get("node_results") or [] if r]
+    if state.get("error_msg"):
+        results.insert(0, f"{ContextTag.SYS_ERROR}: Hệ thống gặp sự cố khi xử lý một phần yêu cầu. "
+                          "Xin lỗi khách ngắn gọn, không nêu chi tiết kỹ thuật.")
+    if not results and not state.get("action"):
+        results.append(GREETING_HINT)
+    context = "\n\n".join(results)
 
-    if not node_results and not action and not error_msg:
-        system_instructions.append("[HỆ THỐNG]: Khách đang chào hỏi hoặc hỏi ngoài lề (không kích hoạt tác vụ tìm kiếm nào). Hãy giao tiếp lịch sự, tự nhiên và hướng họ về dịch vụ vé máy bay nếu cần.")
-    
-    else:
-        valid_results = [res for res in node_results if res]
-        system_instructions.extend(valid_results)
+    if ContextTag.FLIGHT_FOUND in context:
+        promo = await run_in_threadpool(check_and_inject_promos, state.get("current_search_id"))
+        if promo:
+            context += f"\n\n{promo}"
 
-    combined_context = "\n\n".join(system_instructions)
+    history = (state.get("chat_history") or {}).get("messages", [])
+    known = {k: v for k, v in (state.get("search_filters") or {}).items() if v}
+    question = state.get("user_message", "")
 
-    if ContextTag.FLIGHT_FOUND in combined_context:
-        promo_context = check_and_inject_promos(current_search_id)
-        if promo_context:
-            combined_context += f"\n\n{promo_context}"
-
-    known_info = {k: v for k, v in search_filters.items() if v and k != "current_search_id"}
-
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", FINAL_NODE_SYSTEM_PROMPT),
-        ("human", "{question}")
-    ])
-
-    formatted_messages = prompt.format_messages(
-        context=combined_context, 
-        history=history_str,
-        known_info=known_info,
-        question=user_message,
-        lang=lang,
-        current_time=CURRENT_TIME_STR
-    )
-
-    print("\n--- PROMPT ĐƯỢC GỬI ĐẾN LLM ---")
-    for msg in formatted_messages:
-        print(f"{msg.type.upper()}: {msg.content}\n")
-
-    response = llm.invoke(formatted_messages)
-    bot_reply = response.content 
-    
-    current_exchange = f"User: {state.get('user_message')}\nBot: {bot_reply}"
-    print("\n🔹🔹🔹 ------------------------------------")
-
-    return {
-        "response_text": bot_reply, 
-        "chat_history": {"messages": [current_exchange]}
-    }
+    msg = await _chain.ainvoke({
+        "context": context,
+        "history": "\n".join(history[-MAX_HISTORY_TURNS:]) or "Chưa có lịch sử.",
+        "known_info": known,
+        "question": question,
+        "lang": state.get("language") or "vi",
+        "current_time": now_str(),
+    })
+    reply = msg.content
+    logger.debug("final reply %d chars", len(reply))
+    return {"response_text": reply, "chat_history": {"messages": [f"User: {question}\nBot: {reply}"]}}

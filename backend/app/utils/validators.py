@@ -1,13 +1,11 @@
 """
 utils/validators.py
-Module kiểm tra tính hợp lệ của dữ liệu đầu vào (Validation) trước khi gọi các Service (Duffel API, Qdrant).
-Được thiết kế cho kiến trúc Modular Monolith và hỗ trợ Generative UI.
 """
 from datetime import datetime, timezone
 from typing import Tuple, List, Dict, Optional
 
 from app.core.constants import SUPPORTED_AIRLINES_SET
-from app.core.constants import CURRENT_TIME 
+from app.core.constants import now
 
 def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]:
     """
@@ -72,7 +70,7 @@ def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]
     if departure_date: 
         try:
             dep_dt = datetime.strptime(departure_date, "%Y-%m-%d")
-            today = CURRENT_TIME
+            today = now()
             
             if dep_dt.date() < today.date():
                 raw_errors.append("Ngày đi (departure_date) nằm trong quá khứ.")
@@ -97,48 +95,9 @@ def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]
     return is_valid, raw_errors, state_updates
 
 
-def validate_filter_params(params: dict) -> Tuple[bool, List[str]]:
-    """
-    Kiểm tra các tham số lọc và sắp xếp (Filter & Sort) trước khi xử lý danh sách vé.
-    Kế thừa từ bản MCP cũ.
-    """
-    errors: List[str] = []
-
-    # Kiểm tra Giá
-    max_price = params.get("max_price")
-    if max_price is not None:
-        try:
-            if int(max_price) < 0:
-                errors.append("Mức giá tối đa (max_price) phải lớn hơn hoặc bằng 0.")
-        except (TypeError, ValueError):
-            errors.append("Mức giá tối đa (max_price) phải là số nguyên.")
-
-    # Kiểm tra Giờ bay
-    start_hour = params.get("start_hour")
-    end_hour = params.get("end_hour")
-    if start_hour is not None and end_hour is not None:
-        try:
-            sh, eh = int(start_hour), int(end_hour)
-            if not (0 <= sh <= 23) or not (0 <= eh <= 23):
-                errors.append("Giờ bay (start_hour, end_hour) phải nằm trong khoảng 0-23.")
-            if sh > eh:
-                errors.append("Giờ bắt đầu không được lớn hơn giờ kết thúc.")
-        except (TypeError, ValueError):
-            errors.append("Khung giờ bay phải là số nguyên.")
-
-    # Kiểm tra Sort
-    sort_pref = params.get("sort_preference")
-    valid_sorts = {"price_asc", "price_desc", "departure_time", "duration_asc", None}
-    if sort_pref not in valid_sorts:
-        errors.append(f"Tiêu chí sắp xếp không hợp lệ: '{sort_pref}'.")
-
-    return len(errors) == 0, errors
-
-
 def is_round_trip_offer(flight_offer: dict, origin: str, destination: str, return_date: Optional[str] = None) -> bool:
     """
     Hàm hậu kiểm dữ liệu từ Duffel API: Xác định xem 1 object vé có thực sự là vé khứ hồi đúng tuyến hay không.
-    Kế thừa từ bản MCP cũ.
     """
     itineraries = flight_offer.get("itineraries") or []
     if len(itineraries) < 2:

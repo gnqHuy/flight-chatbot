@@ -1,102 +1,73 @@
-import re
+"""
+app/services/data_pipeline/ingest/policy_ingester.py
+"""
 import logging
-from sqlmodel import Session, select
-from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
-from langchain_openai import OpenAIEmbeddings
-from langchain_postgres.vectorstores import PGVector
+import uuid
 
-from app.core.constants import OPENAI_API_KEY, KNOWLEDGE_DATABASE_URL
-from app.database.models.crawler_staging import CrawlerStaging
-from app.database.models.crawler_url import CrawlerUrl, UrlType
-from app.core.enums import StagingStatus
+from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
+from qdrant_client import models
+from sqlmodel import Session
+
+from app.ai_orchestrator.rag.embeddings import embed_documents
+from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, ensure_collection, get_client
+from app.repositories.crawler_staging_repo import CrawlerStagingRepository
 
 logger = logging.getLogger(__name__)
+NAMESPACE = uuid.UUID("6f1c2a52-6f0e-4f7e-9a3b-6c1f0d2b9e11")
+AIRLINE_NAMES = {"VN": "Vietnam Airlines", "VJ": "Vietjet Air", "QH": "Bamboo Airways"}
 
 class PolicyDBIngester:
     def __init__(self, session: Session):
-        self.session         = session
-        self.collection_name = "flight_policies"
-        self.embeddings      = OpenAIEmbeddings(
-            model="text-embedding-3-small",
-            api_key=OPENAI_API_KEY,
-        )
+        self.session = session
+        self.staging_repo = CrawlerStagingRepository(session)
         self.header_splitter = MarkdownHeaderTextSplitter(
-            headers_to_split_on=[
-                ("#",   "Header 1"),
-                ("##",  "Header 2"),
-                ("###", "Header 3"),
-            ]
-        )
+            headers_to_split_on=[("#", "h1"), ("##", "h2"), ("###", "h3")], strip_headers=False)
         self.text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=1000, chunk_overlap=150
-        )
+            chunk_size=1200, chunk_overlap=150, separators=["\n## ", "\n### ", "\n- ", "\n\n", "\n", ". ", " "])
 
-    def ingest_to_db(self, run_id: str = None) -> int:
-        logger.info("🗄️ BƯỚC 3: NẠP DỮ LIỆU CHÍNH SÁCH VÀO VECTOR DB...")
-
-        if not KNOWLEDGE_DATABASE_URL:
-            logger.error("❌ KNOWLEDGE_DATABASE_URL chưa cấu hình")
-            return 0
-
-        stmt = (
-            select(CrawlerStaging)
-            .join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)
-            .where(CrawlerStaging.status == StagingStatus.LLM_FORMATTED)
-            .where(CrawlerUrl.url_type == UrlType.POLICY_PAGE)
-        )
-        if run_id:
-            stmt = stmt.where(CrawlerStaging.pipeline_run_id == run_id)
-
-        ready_tasks = self.session.exec(stmt).all()
-        if not ready_tasks:
-            logger.warning("⚠️ Không có Policy nào ở trạng thái LLM_FORMATTED")
-            return 0
-
-        logger.info(f"📂 {len(ready_tasks)} bài viết chờ nạp vector")
-        all_splits = []
-
-        for task in ready_tasks:
-            if not task.formatted_data:
+    def _chunks(self, markdown: str) -> list[tuple[str, str]]:
+        """Trả về [(section_path, text)]."""
+        docs = self.text_splitter.split_documents(self.header_splitter.split_text(markdown))
+        out = []
+        for d in docs:
+            text = d.page_content.strip()
+            if len(text) < 40:
                 continue
-            markdown_content = task.formatted_data.get("markdown_content", "")
-            task_metadata    = task.formatted_data.get("metadata", {})
-            if not markdown_content:
+            section = " > ".join(d.metadata[k] for k in ("h1", "h2", "h3") if d.metadata.get(k))
+            out.append((section, text))
+        return out
+
+    def ingest_to_vector_db(self, run_id: str | None = None) -> int:
+        ensure_collection()
+        client = get_client()
+        total = 0
+        for task in self.staging_repo.get_formatted_tasks(pipeline_run_id=run_id) or []:
+            meta = task.metadata_dict or {}
+            url, airline = meta.get("source_url", ""), meta.get("airline", "UNKNOWN")
+            chunks = self._chunks(task.markdown_content or "")
+            if not chunks:
                 continue
-
-            header_splits = self.header_splitter.split_text(markdown_content)
-            final_chunks  = self.text_splitter.split_documents(header_splits)
-
-            for chunk in final_chunks:
-                chunk.metadata["airline"]     = task_metadata.get("airline", "UNKNOWN")
-                chunk.metadata["source_url"]  = task_metadata.get("source_url", "UNKNOWN")
-                chunk.metadata["category"]    = task_metadata.get("category", "")
-                chunk.metadata["staging_id"]  = task.id
-                chunk.page_content = re.sub(
-                    r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]', '', chunk.page_content
-                )
-
-            all_splits.extend(final_chunks)
-            logger.info(f"   📄 ID {task.id} → {len(final_chunks)} chunks")
-            task.status = StagingStatus.COMPLETED
-            self.session.add(task)
-
-        if not all_splits:
-            logger.warning("⚠️ Không tạo được chunk nào")
-            return 0
-
-        logger.info(f"🚀 Nạp {len(all_splits)} chunks vào PGVector...")
-        try:
-            vector_store = PGVector(
-                embeddings=self.embeddings,
-                collection_name=self.collection_name,
-                connection=KNOWLEDGE_DATABASE_URL,
-                use_jsonb=True,
-            )
-            vector_store.add_documents(all_splits)
-            self.session.commit()
-            logger.info("✅ HOÀN TẤT!")
-            return len(ready_tasks)
-        except Exception as e:
-            self.session.rollback()
-            logger.error(f"❌ Lỗi: {e}")
-            return 0
+            header = f"[{AIRLINE_NAMES.get(airline, airline)} | {meta.get('category', '')}]"
+            texts = [f"{header} {section}\n{text}" if section else f"{header}\n{text}" for section, text in chunks]
+            try:
+                vectors = embed_documents(texts)
+                client.delete(COLLECTION_NAME, points_selector=models.FilterSelector(filter=models.Filter(
+                    must=[models.FieldCondition(key="source_url", match=models.MatchValue(value=url))])))
+                client.upsert(COLLECTION_NAME, points=[
+                    models.PointStruct(
+                        id=str(uuid.uuid5(NAMESPACE, f"{url}#{i}")),
+                        vector=vec,
+                        payload={"content": text, "section": section, "airline": airline,
+                                 "category": meta.get("category", ""), "source_url": url,
+                                 "title": meta.get("title", ""), "crawled_at": str(getattr(task, "created_at", ""))},
+                    )
+                    for i, ((section, _), text, vec) in enumerate(zip(chunks, texts, vectors))
+                ])
+                self.staging_repo.mark_as_ingested(task.id)
+                self.session.commit()
+                total += len(texts)
+            except Exception:
+                self.session.rollback()
+                logger.exception("Ingest lỗi: %s", url)
+        logger.info("Đã nạp %d chunks vào Qdrant", total)
+        return total

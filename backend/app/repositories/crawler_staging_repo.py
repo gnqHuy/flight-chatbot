@@ -1,6 +1,6 @@
-from sqlmodel import Session, select, func
+from sqlmodel import Session, select
 from sqlalchemy.orm import joinedload
-from typing import List, Optional, Dict
+from typing import List, Optional
 from datetime import datetime, timezone
 
 from app.core.enums import UrlType
@@ -90,12 +90,3 @@ class CrawlerStagingRepository:
 
     def get_by_url_id(self, url_id: int) -> Optional[CrawlerStaging]:
         return self.session.exec(select(CrawlerStaging).where(CrawlerStaging.url_id == url_id)).first()
-
-    def count_by_status(self) -> Dict[str, int]:
-        """(Kế thừa MCP) Thống kê số lượng URL theo từng trạng thái để làm Dashboard"""
-        return {
-            s.value: self.session.exec(
-                select(func.count(CrawlerStaging.id)).where(CrawlerStaging.status == s)
-            ).one()
-            for s in StagingStatus
-        }

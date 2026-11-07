@@ -1,70 +1,81 @@
-import os
-import httpx
-from fastapi import APIRouter, HTTPException
-import app.ai_orchestrator.graph.flight_graph as _fg
+"""
+app/api/routes/flights.py
+"""
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlmodel import Session
+
+from app.api.deps import get_current_user
+from app.database.database import get_session
+from app.database.models.user import User
+from app.repositories.conversation_repo import ConversationRepository
+from app.services.redis_service import redis_service
 
 router = APIRouter(prefix="/flights", tags=["Flights"])
 
-FLIGHT_SERVER_URL = os.getenv("FLIGHT_MCP_URL").replace("/sse", "")
+CurrentUser = Annotated[User, Depends(get_current_user)]
+DB = Annotated[Session, Depends(get_session)]
+
+
+def _graph(request: Request):
+    graph = getattr(request.app.state, "flight_graph", None)
+    if graph is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Graph chưa sẵn sàng.")
+    return graph
+
+
+def _check_owner(thread_id: str, user: User, db: Session) -> dict:
+    try:
+        convo = ConversationRepository(db).get_by_id(UUID(thread_id))
+    except ValueError:
+        convo = None
+    if convo is None or convo.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def _load_flights(search_id: str) -> list[dict]:
+    flights = redis_service.get_flight_offers(search_id)
+    if not flights:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Phiên tìm vé đã hết hạn, vui lòng tìm lại.")
+    return flights if isinstance(flights, list) else [flights]
+
+
+def _match(flight: dict, key: str) -> bool:
+    if flight.get("id") == key:
+        return True
+    its = flight.get("itineraries") or []
+    return bool(its) and str(its[0].get("flightNumber", "")).upper() == key.upper()
+
 
 @router.get("/cache/{search_id}")
-async def get_cached_flights(search_id: str):
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{FLIGHT_SERVER_URL}/api/flights/cache/{search_id}")
-        if resp.status_code != 200:
-            raise HTTPException(status_code=resp.status_code, detail="Phiên tìm vé đã hết hạn")
-        
-        return resp.json()
+def get_cached_flights(search_id: str, user: CurrentUser):
+    return {"search_id": search_id, "flights": _load_flights(search_id)}
+
 
 @router.post("/save")
-async def save_flight_to_cart(thread_id: str, search_id: str, flight_number: str):
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{FLIGHT_SERVER_URL}/api/flights/cache/{search_id}")
-        if resp.status_code != 200:
-            raise HTTPException(status_code=400, detail="Không tìm thấy chuyến bay hoặc phiên tìm kiếm đã hết hạn.")
-        
-        data = resp.json()
-        flights = data.get("flights", [])
-        
-    selected = None
-    for f in flights:
-        itineraries = f.get("itineraries", [])
-        if itineraries and len(itineraries) > 0:
-            if itineraries[0].get("flightNumber") == flight_number:
-                selected = f
-                break
-
-    if not selected:
-        raise HTTPException(status_code=400, detail=f"Không tìm thấy chuyến bay mã {flight_number} trong danh sách.")
-
-    if _fg.flight_graph is None:
-        raise HTTPException(status_code=503, detail="Graph chưa sẵn sàng.")
-
-    config = {"configurable": {"thread_id": thread_id}}
-    
-    current_state = await _fg.flight_graph.aget_state(config)
-    existing_flights = current_state.values.get("saved_flights") or []
-    
-    flight_id = selected.get("id")
-    is_already_saved = any(f.get("id") == flight_id for f in existing_flights)
-    
-    if not is_already_saved:
-        existing_flights.append(selected)
-        await _fg.flight_graph.aupdate_state(config, {"saved_flights": existing_flights})
-
-    return {"msg": f"Đã lưu chuyến {flight_number} vào giỏ hàng."}
+async def save_flight_to_cart(request: Request, thread_id: str, search_id: str, flight_number: str,
+                              user: CurrentUser, db: DB):
+    """flight_number: mã chuyến (VD VN213) hoặc id offer Duffel."""
+    config = _check_owner(thread_id, user, db)
+    selected = next((f for f in _load_flights(search_id) if _match(f, flight_number)), None)
+    if selected is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Không tìm thấy chuyến bay {flight_number} trong danh sách.")
+    await _graph(request).aupdate_state(config, {"saved_flights": [selected]})
+    return {"msg": f"Đã lưu chuyến {flight_number} vào giỏ hàng.", "flight_id": selected.get("id")}
 
 
 @router.get("/saved/{thread_id}")
-async def get_saved_flights(thread_id: str):
-    if _fg.flight_graph is None:
-        raise HTTPException(status_code=503, detail="Graph chưa sẵn sàng.")
-        
-    config = {"configurable": {"thread_id": thread_id}}
-    
-    try:
-        current_state = await _fg.flight_graph.aget_state(config)
-        saved_flights = current_state.values.get("saved_flights") or []
-        return {"flights": saved_flights}
-    except Exception as e:
-        return {"flights": []}
+async def get_saved_flights(request: Request, thread_id: str, user: CurrentUser, db: DB):
+    config = _check_owner(thread_id, user, db)
+    snapshot = await _graph(request).aget_state(config)
+    return {"flights": (snapshot.values or {}).get("saved_flights") or []}
+
+
+@router.delete("/saved/{thread_id}")
+async def clear_saved_flights(request: Request, thread_id: str, user: CurrentUser, db: DB):
+    config = _check_owner(thread_id, user, db)
+    await _graph(request).aupdate_state(config, {"saved_flights": ["CLEAR"]})
+    return {"msg": "Đã xoá giỏ hàng."}

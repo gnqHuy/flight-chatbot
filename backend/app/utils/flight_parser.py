@@ -1,7 +1,5 @@
 """
 utils/flight_parser.py
-Parse dữ liệu thô từ Duffel API thành Dictionary chuẩn hóa dùng cho toàn hệ thống.
-Áp dụng nguyên tắc 'None-safe' để tránh sập ứng dụng khi API thiếu trường dữ liệu.
 """
 from datetime import datetime, timezone
 import logging
@@ -164,53 +162,3 @@ def format_duffel_flight_display(raw_offer: dict, lang: str = "vi") -> dict | No
     except Exception as e:
         logger.error(f"[FlightParser] Lỗi nghiêm trọng khi parse vé Duffel: {e}", exc_info=True)
         return None
-    
-def build_search_summary(
-    search_id: str,
-    flights: list[dict],
-    origin: str,
-    destination: str,
-    departureDate: str,
-    roundTrip: bool = False,
-    returnDate: str | None = None,
-) -> str:
-    """Tạo chuỗi tóm tắt log tìm kiếm, kế thừa từ phiên bản MCP"""
-    if not flights:
-        return f"[DỮ LIỆU] Không tìm thấy vé cho tuyến {origin} -> {destination}"
-
-    cheapest = min(flights, key=lambda f: f.get("price", 9e9))
-    non_stop = sum(1 for f in flights if all(it.get("stops", 1) == 0 for it in (f.get("itineraries") or [])))
-    
-    trip_type = "round_trip" if (roundTrip and returnDate) else "one_way"
-
-    summary = (
-        f"[TÓM TẮT TÌM KIẾM]\n"
-        f"Mã Search: {search_id}\n"
-        f"Loại hình: {trip_type}\n"
-        f"Số lượng vé: {len(flights)}\n"
-        f"Bay thẳng: {non_stop}\n"
-        f"Giá tốt nhất: {cheapest.get('price', 0):.0f} {cheapest.get('currency', 'VND')} ({', '.join(cheapest.get('airlines') or [])})\n"
-        f"Chiều đi: {origin} -> {destination} (Ngày {departureDate})"
-    )
-
-    if trip_type == "round_trip":
-        summary += f"\nChiều về: {destination} -> {origin} (Ngày {returnDate})"
-
-    return summary
-
-def group_flights_by_airline(flights: list, final_airlines: list) -> dict:
-    """
-    Nhóm danh sách vé máy bay theo hãng hàng không (phục vụ Render UI dạng Tabs).
-    """
-    grouped_flights = {tab: [] for tab in final_airlines}
-    for f in flights:
-        itineraries = f.get("itineraries", [])
-        if not itineraries:
-            continue
-            
-        fn = str(itineraries[0].get("flightNumber", "")).upper()
-        airline_code = fn[:2] 
-        if airline_code in grouped_flights:
-            grouped_flights[airline_code].append(f)
-            
-    return grouped_flights
