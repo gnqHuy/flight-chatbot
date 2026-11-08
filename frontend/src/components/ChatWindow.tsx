@@ -41,7 +41,9 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
 
       try {
         setIsLoadingHistory(true);
-        const history = await chatAPI.getHistory(conversationId);
+        const raw = await chatAPI.getHistory(conversationId);
+        // Lịch sử trả `id`, không có `message_id` → chuẩn hoá để key và nút 👍/👎 dùng đúng id thật
+        const history = raw.map((m) => ({ ...m, message_id: m.message_id || m.id || '' }));
         setMessages(history);
 
         const latestActionMsg = [...history]
@@ -145,6 +147,9 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
                 <MessageItem
                   role={msg.role}
                   text={msg.content}
+                  messageId={msg.message_id}
+                  conversationId={conversationId}
+                  feedback={msg.my_feedback ?? null}
                   timestamp={new Date(msg.created_at).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',

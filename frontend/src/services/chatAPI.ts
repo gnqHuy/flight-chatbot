@@ -47,6 +47,14 @@ export const chatAPI = {
     return res.data;
   },
   
+  setFeedback: async (conversationId: string, messageId: string, rating: 1 | -1, comment?: string) => {
+    await api.put(`/conversations/${conversationId}/messages/${messageId}/feedback`, { rating, comment });
+  },
+
+  clearFeedback: async (conversationId: string, messageId: string) => {
+    await api.delete(`/conversations/${conversationId}/messages/${messageId}/feedback`);
+  },
+
   getSavedFlights: async (threadId: string) => {
     const res = await api.get<{ flights: FlightOffer[] }>(`/flights/saved/${threadId}`);
     return res.data;

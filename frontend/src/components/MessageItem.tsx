@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import FeedbackBar from './FeedbackBar';
 import { Role } from '@/types/enums/Role';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -11,9 +12,13 @@ export interface MessageItemProps {
   text: string;
   timestamp?: string;
   isTyping?: boolean;
+  /** Có đủ 3 trường này thì hiện nút 👍/👎 dưới câu trả lời của bot */
+  messageId?: string;
+  conversationId?: string;
+  feedback?: number | null;
 }
 
-const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTyping }) => {
+const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTyping, messageId, conversationId, feedback }) => {
   const isUser = String(role).toLowerCase() === 'user';
 
   const displayText = text.replace(/<!--[\s\S]*?-->/g, '').trim();
@@ -107,9 +112,12 @@ const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTypi
             </div>
           )}
         </div>
-        {timestamp && (
-          <span className="mt-1.5 px-1 text-[14px] font-medium text-slate-400">{timestamp}</span>
-        )}
+        <div className={`mt-1.5 flex items-center gap-3 px-1 ${isUser ? 'flex-row-reverse' : ''}`}>
+          {timestamp && <span className="text-[14px] font-medium text-slate-400">{timestamp}</span>}
+          {!isUser && !isTyping && messageId && conversationId && (
+            <FeedbackBar conversationId={conversationId} messageId={messageId} initial={feedback ?? null} />
+          )}
+        </div>
       </div>
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
-import { LogOut } from 'lucide-react';
+import { LogOut, Shield } from 'lucide-react';
 
 type UserMenuProps = {
   collapsed?: boolean;
@@ -46,6 +46,15 @@ export default function UserMenu({ collapsed = false }: UserMenuProps) {
         <p className="truncate text-[13px] font-semibold text-slate-800">{user.full_name || 'Người dùng'}</p>
         <p className="truncate text-[11px] text-slate-500">{user.email}</p>
       </div>
+      {user.role === 'admin' && (
+        <Link
+          href="/admin"
+          title="Trang quản trị"
+          className="flex items-center rounded-xl border border-slate-200 bg-white/70 p-2 text-slate-600 shadow-sm transition-all hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
+        >
+          <Shield size={14} />
+        </Link>
+      )}
       <button
         onClick={logout}
         title="Đăng xuất"

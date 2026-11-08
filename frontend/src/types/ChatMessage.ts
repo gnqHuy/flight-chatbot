@@ -15,7 +15,11 @@ export type ChatAction =
 
 export interface ChatMessage {
   conversation_id: string;
+  /** id thật của tin nhắn (lịch sử trả `id`, gửi tin trả `message_id`) */
   message_id: string;
+  id?: string;
+  /** 👍 = 1, 👎 = -1 — chỉ có ở tin nhắn của bot */
+  my_feedback?: number | null;
   role: Role;
   content: string;
   intent: string;
