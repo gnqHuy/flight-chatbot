@@ -3,7 +3,6 @@ utils/flight_parser.py
 """
 from datetime import datetime, timezone
 import logging
-from app.core.i18n_service import i18n
 from app.core.constants import SUPPORTED_AIRLINES
 
 logger = logging.getLogger(__name__)

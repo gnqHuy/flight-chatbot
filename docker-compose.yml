@@ -3,7 +3,7 @@ version: "3.8"
 services:
   postgres:
     image: pgvector/pgvector:pg15
-    container_name: flight_chatbot_db
+    container_name: flight_chatbot_v2
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_PASSWORD}

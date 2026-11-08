@@ -70,6 +70,7 @@ class FlightService:
         children: int = 0,
         infants: int = 0,
         round_trip: bool = False,
+        travel_class: Optional[str] = None,
         included_airlines: Optional[set] = None,
         max_offers: int = MAX_FLIGHTS_RETURNED,
         lang: str = "vi"
@@ -80,7 +81,7 @@ class FlightService:
         """
         payload = self._build_payload(
             origin, destination, departure_date, return_date, 
-            round_trip, adults, children, infants, travel_class=None
+            round_trip, adults, children, infants, travel_class=travel_class
         )
 
         logger.info(f"[FlightService] Đang gọi Duffel: {origin}→{destination} {departure_date}")
