@@ -1,17 +1,17 @@
 """
 app/ai_orchestrator/graph/nodes/pomo_retrieval_node.py
 """
+
 import logging
 
 from fastapi.concurrency import run_in_threadpool
-from sqlmodel import Session, or_, select
+from sqlmodel import Session, select
 
 from app.ai_orchestrator.graph.state import ChatState
-from app.ai_orchestrator.rag.vector_store import shared_embeddings
+from app.ai_orchestrator.rag.kb_search import PROMO_TIERS, hybrid_search
 from app.core.constants import SUPPORTED_AIRLINES_SET, ContextTag, now, now_str
 from app.core.enums import ChatIntent
 from app.database.database import engine
-from app.database.models.airline import Airline
 from app.database.models.flight_promotion import FlightPromotion
 from app.utils.helpers import consume_task, intent_of
 
@@ -31,20 +31,14 @@ def _target_airlines(task, state: ChatState) -> list[str]:
     return sorted({a.upper() for a in raw if a and a.upper() in SUPPORTED_AIRLINES_SET})
 
 
-def _query_promos(query_vector: list[float], airlines: list[str]) -> list[FlightPromotion]:
-    today = now().date()
-    with Session(engine) as session:
-        stmt = select(FlightPromotion).where(
-            or_(FlightPromotion.booking_end_date == None, FlightPromotion.booking_end_date >= today),
-            or_(FlightPromotion.booking_start_date == None, FlightPromotion.booking_start_date <= today),
-        )
-        if airlines:
-            ids = session.exec(select(Airline.id).where(Airline.code.in_(airlines))).all()
-            if not ids:
-                return []
-            stmt = stmt.where(FlightPromotion.airline_id.in_(ids))
-        stmt = stmt.order_by(FlightPromotion.embedding.cosine_distance(query_vector)).limit(TOP_K)
-        return list(session.exec(stmt).all())
+def _load_promos(url_ids: list[int]) -> dict[int, FlightPromotion]:
+    with Session(engine) as s:
+        rows = s.exec(select(FlightPromotion).where(FlightPromotion.url_id.in_(url_ids))).all()
+        return {r.url_id: r for r in rows}
+
+
+def _fmt(d) -> str:
+    return d.strftime("%d/%m/%Y") if d else "không ghi"
 
 
 async def promo_retrieval_node(state: ChatState) -> dict:
@@ -56,27 +50,58 @@ async def promo_retrieval_node(state: ChatState) -> dict:
     airlines = _target_airlines(task, state)
 
     try:
-        vector = await shared_embeddings.aembed_query(query)
-        docs = await run_in_threadpool(_query_promos, vector, airlines)
-    except Exception:
+        hits = await hybrid_search(query, PROMO_TIERS, airlines, limit=20)
+        order: list[int] = []
+        chunks: dict[int, list[dict]] = {}
+        for h in hits:                                # gom theo chương trình (1 trang = 1 chương trình)
+            p = h.payload or {}
+            uid = p.get("url_id")
+            if uid is None:
+                continue
+            if uid not in chunks:
+                order.append(uid)
+                chunks[uid] = []
+            chunks[uid].append(p)
+        order = order[:TOP_K]
+        promos = await run_in_threadpool(_load_promos, order) if order else {}
+    except Exception:  # noqa: BLE001
         logger.exception("Promo retrieval lỗi")
         return {"node_results": [f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu khuyến mãi đang gặp sự cố."],
                 "tasks": remaining}
 
-    if not docs:
+    today = now().date()
+    if not order:
         scope = f" của hãng {', '.join(airlines)}" if airlines else ""
         return {"node_results": [f"{ContextTag.SYS_NOT_FOUND}: Hiện chưa có chương trình khuyến mãi còn hạn{scope}."],
-                "tasks": remaining}
+                "tasks": remaining, "_trace": {"retrieved": []}}
 
     lines = [ContextTag.PROMO_INFO, f"- CÂU HỎI: {query}", f"- NGÀY HỆ THỐNG: {now_str()}"]
-    for i, p in enumerate(docs, 1):
-        end = p.booking_end_date.strftime("%d/%m/%Y") if p.booking_end_date else "Không giới hạn"
-        lines += [
-            f"\n▶ {i}. {p.promo_name}",
-            f"   - Mã code: {p.promo_code or 'Tự động áp dụng'}",
-            f"   - Hạn đặt: {end}",
-            f"   - Nội dung: {p.description}",
-            f"   - Điều kiện: {p.conditions}",
-            f"   - Link chi tiết: {p.url}",
-        ]
-    return {"node_results": ["\n".join(lines)], "tasks": remaining}
+    for i, uid in enumerate(order, 1):
+        ps = chunks[uid]
+        first = ps[0]
+        pr = promos.get(uid)
+        if pr:
+            status = ""
+            if pr.booking_start_date and pr.booking_start_date > today:
+                status = f" (SẮP MỞ BÁN từ {_fmt(pr.booking_start_date)})"
+            elif not pr.booking_end_date and not pr.travel_end_date:
+                status = " (trang không ghi hạn — nhắc khách kiểm tra lại trên website hãng)"
+            routes = ", ".join(f"{r.get('from') or '?'}→{r.get('to') or '?'}" for r in pr.routes or [])
+            lines += [f"\n▶ {i}. [{first.get('airline')}] {pr.promo_name}{status}",
+                      f"   - Ưu đãi: {pr.discount_text or '—'}",
+                      f"   - Mã code: {pr.promo_code or 'Tự động áp dụng'}",
+                      f"   - Thời gian đặt vé: {_fmt(pr.booking_start_date)} – {_fmt(pr.booking_end_date)}",
+                      f"   - Thời gian bay: {_fmt(pr.travel_start_date)} – {_fmt(pr.travel_end_date)}"]
+            if routes or pr.markets:
+                lines.append(f"   - Áp dụng: {routes or ', '.join(pr.markets)}")
+            lines.append(f"   - Điều kiện: {pr.conditions or '—'}")
+        else:
+            lines.append(f"\n▶ {i}. [{first.get('airline')}] {first.get('title')}")
+        extra = [p.get("text") for p in ps if p.get("section") != "Thông tin chương trình"][:2]
+        if extra:
+            lines.append("   - Chi tiết: " + " ".join(extra)[:800])
+        lines.append(f"   - Link chi tiết: {first.get('source_url')}")
+    trace = {"retrieved": [{"chunk_id": p.get("chunk_id"), "airline": p.get("airline"), "section": p.get("section"),
+                            "url": p.get("source_url"), "tier": "promotion", "dense": None, "rerank": None,
+                            "used": True} for uid in order for p in chunks[uid][:1]]}
+    return {"node_results": ["\n".join(lines)], "tasks": remaining, "_trace": trace}

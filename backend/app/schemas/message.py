@@ -18,6 +18,12 @@ class MessageRead(SQLModel):
     content: str
     created_at: datetime
     action: dict | None = None
+    my_feedback: int | None = None      # +1 / -1 / None — chỉ có ở tin nhắn của bot
+
+
+class FeedbackBody(BaseModel):
+    rating: int = Field(..., description="1 = 👍, -1 = 👎")
+    comment: Optional[str] = Field(default=None, max_length=1000)
 
 class UIContext(BaseModel):
     active_search_id: Optional[str] = None

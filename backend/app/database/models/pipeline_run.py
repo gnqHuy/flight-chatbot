@@ -2,7 +2,8 @@ import uuid
 from typing import Optional
 from datetime import datetime, timezone
 from sqlmodel import SQLModel, Field
-from sqlalchemy import Column
+from sqlalchemy import Column, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
 def utc_now() -> datetime:
@@ -26,4 +27,5 @@ class PipelineRun(SQLModel, table=True):
     urls_ingested: int = Field(default=0)
     llm_tokens_used: int = Field(default=0)
     llm_cost_usd: float = Field(default=0.0)
-    error_message: Optional[str] = Field(default=None)
+    stage_stats: dict = Field(default_factory=dict, sa_column=Column(JSONB, nullable=False, server_default="{}"))
+    error_message: Optional[str] = Field(default=None, sa_column=Column(Text))

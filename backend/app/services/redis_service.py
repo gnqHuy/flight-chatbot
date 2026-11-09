@@ -1,5 +1,9 @@
 """
-app/services/redis_service.py
+app/services/redis_service.py — dọn phần sót từ MCP
+
+Đã bỏ: parent_id ("filter_<id>_..." — id cho kết quả lọc server-side của MCP; giờ FE tự lọc qua action
+apply_filters), override_key + save_raw/load_raw (chỉ phục vụ cache_manager.recover_cache — đã xoá).
+Thêm: connection pool, timeout, và lỗi Redis không làm sập node (trả None như cache miss).
 """
 import json
 import logging
@@ -11,6 +15,7 @@ import redis
 
 logger = logging.getLogger(__name__)
 FlightData = list[dict[str, Any]]
+
 
 class RedisService:
     def __init__(self):

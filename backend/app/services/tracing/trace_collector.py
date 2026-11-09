@@ -1,0 +1,120 @@
+"""
+app/services/tracing/trace_collector.py — chạy graph và thu trace của một lượt chat.
+
+Dùng graph.astream_events (v2) thay cho ainvoke: cùng kết quả cuối, nhưng nhận được sự kiện bắt đầu /
+kết thúc của từng node và mỗi lần gọi LLM. Không phải sửa node để đo thời gian hay đếm token.
+
+Node muốn ghi thêm thông tin (vd chunk đã truy xuất) thì trả về khoá phụ "_trace" trong dict kết quả:
+    return {"node_results": [...], "tasks": remaining, "_trace": {"retrieved": [...]}}
+LangGraph bỏ qua khoá không có trong state (đã kiểm chứng), nhưng sự kiện on_chain_end vẫn chứa nó.
+"""
+import logging
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from langgraph.errors import GraphRecursionError
+
+from app.core.constants import ContextTag
+
+logger = logging.getLogger(__name__)
+
+# Giá USD / 1 triệu token (input, output). KIỂM TRA LẠI trên trang giá OpenAI trước khi báo cáo số liệu.
+PRICES = {
+    "gpt-4o-mini": (float(os.getenv("PRICE_4O_MINI_IN", "0.15")), float(os.getenv("PRICE_4O_MINI_OUT", "0.60"))),
+    "gpt-4o": (float(os.getenv("PRICE_4O_IN", "2.50")), float(os.getenv("PRICE_4O_OUT", "10.00"))),
+}
+
+
+@dataclass
+class TurnTrace:
+    started: float = field(default_factory=time.perf_counter)
+    node_spans: list[dict] = field(default_factory=list)
+    retrieved: list[dict] = field(default_factory=list)
+    intents: list[str] = field(default_factory=list)
+    filters_before: dict = field(default_factory=dict)
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+    latency_ms: int = 0
+    error: str | None = None
+
+    def ms(self) -> int:
+        return int((time.perf_counter() - self.started) * 1000)
+
+
+def _intent_value(task: Any) -> str:
+    raw = getattr(task, "intent", None) or (task.get("intent") if isinstance(task, dict) else None)
+    return getattr(raw, "value", str(raw))
+
+
+def _add_usage(trace: TurnTrace, ev: dict) -> None:
+    out = ev["data"].get("output")
+    usage = getattr(out, "usage_metadata", None) or {}
+    tin, tout = int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
+    if not (tin or tout):  # dự phòng: một số bản langchain-openai chỉ để số token ở response_metadata
+        tu = (getattr(out, "response_metadata", None) or {}).get("token_usage") or {}
+        tin, tout = int(tu.get("prompt_tokens", 0)), int(tu.get("completion_tokens", 0))
+    trace.tokens_in += tin
+    trace.tokens_out += tout
+    model = (ev.get("metadata") or {}).get("ls_model_name", "")
+    price = next((p for name, p in sorted(PRICES.items(), key=lambda x: -len(x[0])) if model.startswith(name)), None)
+    if price:
+        trace.cost_usd += tin / 1e6 * price[0] + tout / 1e6 * price[1]
+
+
+async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnTrace]:
+    """Trả về (final_state, trace). Không ném lỗi: graph lỗi → final_state có error_msg, trace có error
+    (lượt lỗi vẫn được ghi log — cần cho biểu đồ tỷ lệ lỗi)."""
+    trace = TurnTrace()
+    try:
+        snapshot = await graph.aget_state(config)
+        trace.filters_before = dict((snapshot.values or {}).get("search_filters") or {})
+    except Exception:  # noqa: BLE001 — thiếu state cũ không phải lỗi
+        pass
+
+    starts: dict[str, tuple[str, int]] = {}   # run_id → (node, start_ms)
+    final_state: dict = {}
+    try:
+        async for ev in graph.astream_events(inputs, config=config, version="v2"):
+            kind, name = ev["event"], ev.get("name")
+            node = (ev.get("metadata") or {}).get("langgraph_node")
+            if kind == "on_chat_model_end":
+                _add_usage(trace, ev)
+            elif node and name == node and kind == "on_chain_start":
+                starts[ev["run_id"]] = (node, trace.ms())
+            elif node and name == node and kind == "on_chain_end":
+                out = ev["data"].get("output") or {}
+                trace.node_spans.append({"node": node, "start_ms": starts.pop(ev["run_id"], (node, 0))[1],
+                                         "end_ms": trace.ms()})
+                if isinstance(out, dict):
+                    if node == "extract_intent":
+                        trace.intents = [_intent_value(t) for t in out.get("tasks") or []]
+                        # task ngoài phạm vi bị node bỏ khỏi hàng đợi, chỉ còn dấu vết trong node_results
+                        if any(ContextTag.OUT_OF_SCOPE in str(r) for r in out.get("node_results") or []):
+                            trace.intents.append("out_of_scope")
+                    for item in (out.get("_trace") or {}).get("retrieved", []):
+                        trace.retrieved.append({"node": node, **item})
+            elif kind == "on_chain_end" and not ev.get("parent_ids"):
+                final_state = ev["data"].get("output") or {}
+    except Exception as e:
+        trace.error = f"{type(e).__name__}: {str(e)[:500]}"
+        for node, start in starts.values():   # node đang chạy dở khi lỗi
+            trace.node_spans.append({"node": node, "start_ms": start, "end_ms": trace.ms(), "error": trace.error})
+        trace.latency_ms = trace.ms()
+        logger.exception("Graph lỗi")
+        return {"error_msg": "loop" if isinstance(e, GraphRecursionError) else "internal"}, trace
+    trace.latency_ms = trace.ms()
+    return final_state, trace
+
+
+def outcome_of(final_state: dict, trace: TurnTrace) -> str:
+    if trace.error or final_state.get("error_msg"):
+        return "error"
+    results = " ".join(final_state.get("node_results") or [])
+    if ContextTag.SYS_ERROR in results:
+        return "error"
+    if ContextTag.SYS_NOT_FOUND in results:
+        return "not_found"
+    return "ok"

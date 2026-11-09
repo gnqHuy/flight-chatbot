@@ -26,7 +26,7 @@ export default function RetrievedTable({ items }: { items: RetrievedChunk[] }) {
             <th className="py-1.5 pr-2 font-medium">#</th>
             <th className="py-1.5 pr-2 font-medium">Hãng</th>
             <th className="py-1.5 pr-2 font-medium">Mục</th>
-            <th className="py-1.5 pr-2 font-medium">Dense</th>
+            <th className="py-1.5 pr-2 font-medium" title="Điểm tìm kiếm hybrid (dense + sparse, RRF), chuẩn hoá theo kết quả đầu">Hybrid</th>
             <th className="py-1.5 pr-2 font-medium">Rerank</th>
             <th className="py-1.5 font-medium">Dùng</th>
           </tr>

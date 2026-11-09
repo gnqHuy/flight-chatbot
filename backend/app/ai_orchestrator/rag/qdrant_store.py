@@ -1,40 +1,50 @@
+"""
+app/ai_orchestrator/rag/qdrant_store.py — collection kho tri thức (chính sách + dịch vụ + khuyến mãi + ...).
+
+1 collection, 2 loại vector đặt tên:
+  "dense"  — AITeamVN/Vietnamese_Embedding (1024 chiều, cosine)
+  "sparse" — BM25-like (rag/sparse.py), Qdrant tự tính IDF (Modifier.IDF)
+Payload index để lọc nhanh theo hãng, tầng, phạm vi, hạn hiệu lực.
+"""
 import os
-import logging
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams
-from sentence_transformers import SentenceTransformer
+from functools import lru_cache
 
-logger = logging.getLogger(__name__)
+from qdrant_client import AsyncQdrantClient, QdrantClient, models
 
-# Cấu hình URL của Qdrant
+from app.ai_orchestrator.rag.embeddings import EMBED_DIM
+
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-COLLECTION_NAME = "flight_policies_vi"
+COLLECTION_NAME = os.getenv("KB_COLLECTION", "airline_kb_vi")
+DENSE, SPARSE = "dense", "sparse"
+KEYWORD_FIELDS = ("airline", "tier", "category", "scope")
+INTEGER_FIELDS = ("url_id", "valid_until_int")
 
-# Khởi tạo Qdrant Client
-qdrant_client = QdrantClient(url=QDRANT_URL)
 
-# Khởi tạo mô hình Embedding tiếng Việt (BGE-M3 finetuned)
-# Lần đầu tiên chạy, hệ thống sẽ tự động tải mô hình (~2GB) từ HuggingFace về cache.
-try:
-    logger.info("Đang tải mô hình AITeamVN/Vietnamese_Embedding...")
-    embedding_model = SentenceTransformer("AITeamVN/Vietnamese_Embedding")
-    embedding_model.max_seq_length = 2048 # Tối ưu cho văn bản dài
-    logger.info("Tải mô hình Embedding thành công!")
-except Exception as e:
-    logger.error(f"Lỗi khởi tạo Embedding Model: {e}")
-    embedding_model = None
+def _client_kwargs() -> dict:
+    if QDRANT_URL == ":memory:":
+        return {"location": ":memory:"}
+    return {"url": QDRANT_URL}
 
-def init_qdrant_collection():
-    """Tạo Collection nếu chưa tồn tại"""
-    if not qdrant_client.collection_exists(COLLECTION_NAME):
-        qdrant_client.create_collection(
-            collection_name=COLLECTION_NAME,
-            vectors_config=VectorParams(
-                size=1024, # Output Dimensionality của model AITeamVN/Vietnamese_Embedding
-                distance=Distance.DOT # Model card recommend Dot Product
-            )
+
+@lru_cache(maxsize=1)
+def get_client() -> QdrantClient:            # pipeline (sync)
+    return QdrantClient(**_client_kwargs(), timeout=60)
+
+
+@lru_cache(maxsize=1)
+def get_async_client() -> AsyncQdrantClient:  # graph node (async)
+    return AsyncQdrantClient(**_client_kwargs(), timeout=10)
+
+
+def ensure_collection(client: QdrantClient | None = None) -> None:
+    client = client or get_client()
+    if not client.collection_exists(COLLECTION_NAME):
+        client.create_collection(
+            COLLECTION_NAME,
+            vectors_config={DENSE: models.VectorParams(size=EMBED_DIM, distance=models.Distance.COSINE)},
+            sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)},
         )
-        logger.info(f"Đã tạo Qdrant collection: {COLLECTION_NAME}")
-
-# Gọi hàm khởi tạo khi module được import
-init_qdrant_collection()
+    for f in KEYWORD_FIELDS:
+        client.create_payload_index(COLLECTION_NAME, field_name=f, field_schema=models.PayloadSchemaType.KEYWORD)
+    for f in INTEGER_FIELDS:
+        client.create_payload_index(COLLECTION_NAME, field_name=f, field_schema=models.PayloadSchemaType.INTEGER)

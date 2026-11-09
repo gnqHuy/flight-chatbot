@@ -1,5 +1,14 @@
 """
-app/utils/helpers.py
+app/utils/helpers.py — BẢN SỬA (chỉ phần reducer/task; giữ nguyên các hàm evaluate_* cũ)
+
+Lỗi bản cũ:
+  - consume_task so sánh enum value ("search_flight") với chuỗi HOA ("SEARCH_FLIGHT") → KHÔNG BAO GIỜ
+    xoá được task → node bị gọi lặp đến GraphRecursionError (đã chạy thử để xác nhận).
+  - filter_sort node gọi consume_task(..., push_next="SEARCH_FLIGHT") nhưng hàm chỉ có tham số next_task
+    → TypeError; và next_task phải là Task chứ không phải str (route_tasks đọc tasks[0].intent).
+  - merge_saved_flights gộp theo key "flightNumber" ở cấp gốc — offer Duffel không có key này
+    → mọi chuyến bay có key None → chỉ giữ được 1 chuyến.
+  - merge_chat_history cộng dồn vô hạn → checkpoint phình theo số lượt chat (mỗi lượt ghi lại toàn bộ).
 """
 from typing import Iterable, Optional, Union
 

@@ -26,6 +26,7 @@ COST_PER_TOKEN = 0.0000003
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
+
 class ContextTag:
     """Thẻ nhúng vào context cho LLM ở Final Node (một định nghĩa duy nhất)."""
     FLIGHT_FOUND = "[DỮ LIỆU CHUYẾN BAY TÌM ĐƯỢC]"

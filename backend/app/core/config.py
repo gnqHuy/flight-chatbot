@@ -21,8 +21,10 @@ OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
 DUFFEL_ACCESS_TOKEN = get_env("DUFFEL_ACCESS_TOKEN", required=True)
 SECRET_KEY = get_env("SECRET_KEY", required=True)
 
-DATABASE_URL = get_env("DATABASE_URL") or get_env("DATABASE_URL", required=True)
-CHECKPOINT_DATABASE_URL = get_env("DATABASE_URLL", default=DATABASE_URL)
+DATABASE_URL = get_env("DATABASE_URL") or get_env("BACKEND_DATABASE_URL", required=True)
+# Checkpoint LangGraph dùng chung DB với app (giống bản cũ). Muốn tách DB riêng thì đặt CHECKPOINT_DATABASE_URL.
+# (Không đọc BACKEND_CHECKPOINT_DATABASE_URL: biến này trong .env đang trỏ host Docker "backend_db".)
+CHECKPOINT_DATABASE_URL = get_env("CHECKPOINT_DATABASE_URL", default=DATABASE_URL)
 
 ALGORITHM = get_env("ALGORITHM", default="HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(get_env("ACCESS_TOKEN_EXPIRE_MINUTES", default="60"))

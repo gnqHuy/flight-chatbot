@@ -61,3 +61,8 @@ data/
 scripts/
 
 qdrant_data/
+crawler_logs/
+.kb_backup/
+.phase1_backup/
+tests/
+kb_data/

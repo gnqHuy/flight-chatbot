@@ -14,6 +14,7 @@ class User(SQLModel, table=True):
     full_name: str | None = Field(default=None, max_length=255)
     hashed_password: str
     is_active: bool = Field(default=True)
+    role: str = Field(default="user", index=True, max_length=20)   # "user" | "admin" (app.core.admin_enums.UserRole)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )

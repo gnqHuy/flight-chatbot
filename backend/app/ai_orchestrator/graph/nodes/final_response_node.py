@@ -29,7 +29,8 @@ async def final_response_node(state: ChatState) -> dict:
     context = "\n\n".join(results)
 
     if ContextTag.FLIGHT_FOUND in context:
-        promo = await run_in_threadpool(check_and_inject_promos, state.get("current_search_id"))
+        promo = await run_in_threadpool(check_and_inject_promos, state.get("current_search_id"),
+                                         state.get("search_filters") or {})
         if promo:
             context += f"\n\n{promo}"
 

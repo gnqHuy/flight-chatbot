@@ -1,0 +1,55 @@
+"""
+Tìm kiếm hybrid trên kho tri thức: dense + sparse, gộp bằng RRF ngay trong Qdrant, lọc theo tầng/hãng/phạm vi/hạn.
+
+Dùng chung cho policy_retrieval_node và promo_retrieval_node.
+"""
+import re
+
+from qdrant_client import models
+
+from app.ai_orchestrator.rag.embeddings import aembed_query
+from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, DENSE, SPARSE, get_async_client
+from app.ai_orchestrator.rag.sparse import query_sparse
+from app.core.constants import now
+
+POLICY_TIERS = ["policy", "service", "travel_tip", "notice", "loyalty", "airport_guide"]
+PROMO_TIERS = ["promotion"]
+DESTINATION_TIERS = ["destination"]
+
+_INTL = re.compile(r"quốc tế|nước ngoài|international|đi (hàn|nhật|úc|thái|singapore|đài loan|mỹ|châu âu)", re.I)
+_DOM = re.compile(r"nội địa|trong nước|domestic", re.I)
+
+
+def detect_scope(query: str) -> str | None:
+    """Câu hỏi nói rõ nội địa / quốc tế → lọc chunk theo phạm vi (giữ cả chunk 'both'/'unknown')."""
+    intl, dom = bool(_INTL.search(query or "")), bool(_DOM.search(query or ""))
+    if intl and not dom:
+        return "international"
+    if dom and not intl:
+        return "domestic"
+    return None
+
+
+def build_filter(tiers: list[str], airlines: list[str] | None = None, scope: str | None = None) -> models.Filter:
+    today = int(now().strftime("%Y%m%d"))
+    must = [models.FieldCondition(key="tier", match=models.MatchAny(any=tiers)),
+            models.FieldCondition(key="valid_until_int", range=models.Range(gte=today))]
+    if airlines:
+        must.append(models.FieldCondition(key="airline", match=models.MatchAny(any=airlines)))
+    if scope:
+        must.append(models.FieldCondition(key="scope", match=models.MatchAny(any=[scope, "both", "unknown"])))
+    return models.Filter(must=must)
+
+
+async def hybrid_search(query: str, tiers: list[str], airlines: list[str] | None = None,
+                        scope: str | None = None, limit: int = 30, candidates: int = 40) -> list:
+    flt = build_filter(tiers, airlines, scope)
+    idx, val = query_sparse(query)
+    prefetch = [models.Prefetch(query=await aembed_query(query), using=DENSE, filter=flt, limit=candidates)]
+    if idx:
+        prefetch.append(models.Prefetch(query=models.SparseVector(indices=idx, values=val), using=SPARSE,
+                                        filter=flt, limit=candidates))
+    res = await get_async_client().query_points(
+        COLLECTION_NAME, prefetch=prefetch, query=models.FusionQuery(fusion=models.Fusion.RRF),
+        limit=limit, with_payload=True)
+    return res.points

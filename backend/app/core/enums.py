@@ -42,42 +42,37 @@ class AnalysisCriteria(str, Enum):
     FLEXIBILITY = "FLEXIBILITY"  
     AIRLINE_REPUTATION = "AIRLINE" 
 
-class UrlType(str, Enum):
-    POLICY_PAGE = "policy_page"
-    PROMO_LIST_PAGE = "promo_list_page"
-    PROMO_PAGE = "promo_page"
-
-class StagingStatus(str, Enum):
-    PENDING = "PENDING"
-    CRAWLED = "CRAWLED"
-    LLM_FORMATTED = "LLM_FORMATTED"
-    COMPLETED = "COMPLETED"
-    ERROR = "ERROR"
-class UrlType(str, Enum):
-    SITEMAP_PAGE    = "sitemap_page"
-    POLICY_PAGE     = "policy_page"
-    PROMO_LIST_PAGE = "promo_list_page" 
-    PROMO_PAGE      = "promo_page"
+class UrlTier(str, Enum):
+    """Tầng nội dung của 1 URL (xem crawling/tier_pages.py). Lưu dạng VARCHAR, không dùng ENUM Postgres."""
+    POLICY = "policy"                # chính sách, quy định
+    SERVICE = "service"              # dịch vụ, FAQ, hướng dẫn
+    TRAVEL_TIP = "travel_tip"        # cẩm nang dạng thủ tục bay
+    NOTICE = "notice"                # thông báo khai thác (có hạn)
+    LOYALTY = "loyalty"              # hội viên
+    PROMOTION = "promotion"          # khuyến mãi (có hạn)
+    AIRPORT_GUIDE = "airport_guide"  # hướng dẫn sân bay
+    ROUTE = "route"                  # trang chặng bay (để trích dữ kiện sau)
+    DESTINATION = "destination"      # cẩm nang điểm đến
+    EXCLUDE = "exclude"              # không nạp
 
 
-class PolicyCategory(str, Enum):
-    BAGGAGE          = "baggage"
-    CHECK_IN         = "check_in"
-    FARE_CONDITIONS  = "fare_conditions"
-    SPECIAL_SERVICES = "special_services"
-    EXPERIENCE       = "experience"
-    AIRPORT          = "airport"
-    LEGAL            = "legal"
-    SUPPORT          = "support"
-    ADDITIONAL       = "additional"
-    PROMOTION        = "promotion"
-    TRAVEL_ADVICE    = "travel_advice"
-    BOOKING_GUIDE    = "booking_guide"
-    GENERAL          = "general"
+class StageStatus(str, Enum):
+    """Trạng thái 1 URL trong pipeline xây kho tri thức (crawler_staging.status)."""
+    FETCHED = "FETCHED"
+    EXTRACTED = "EXTRACTED"
+    SKIPPED = "SKIPPED"              # cố ý bỏ: xem skip_reason
+    FORMATTED = "FORMATTED"
+    NEEDS_REVIEW = "NEEDS_REVIEW"    # LLM format có dấu hiệu sai (số liệu không có trong nguồn...)
+    CHUNKED = "CHUNKED"
+    INDEXED = "INDEXED"
+    ERROR = "ERROR"                  # xem error_stage
 
-class StagingStatus(str, Enum):
-    PENDING       = "PENDING"
-    CRAWLED       = "CRAWLED"
-    LLM_FORMATTED = "LLM_FORMATTED"
-    COMPLETED     = "COMPLETED"
-    ERROR         = "ERROR"
+
+class SkipReason(str, Enum):
+    HUB = "HUB"                      # trang chỉ có link điều hướng
+    EMPTY = "EMPTY"                  # gần như không có chữ
+    IMAGE_ONLY = "IMAGE_ONLY"        # nội dung nằm trong ảnh
+    DUPLICATE = "DUPLICATE"          # trùng nội dung với URL khác (duplicate_of_url_id)
+    LLM_EMPTY = "LLM_EMPTY"          # LLM đánh giá không có thông tin thực chất
+    NOT_VIETNAMESE = "NOT_VIETNAMESE"
+    EXPIRED = "EXPIRED"              # khuyến mãi/thông báo đã hết hạn → không nạp Qdrant (vẫn giữ dữ liệu)

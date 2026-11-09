@@ -4,8 +4,8 @@ app/api/routes/conversations.py
 from typing import Annotated, List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlmodel import Session
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlmodel import Session, select
 
 from app.api.deps import get_current_user
 from app.database.database import get_session
@@ -15,7 +15,9 @@ from app.repositories.conversation_repo import ConversationRepository
 from app.repositories.message_repo import MessageRepository
 from app.schemas.chat_response import ChatResponse, ResumeRequest
 from app.schemas.conversation import ConversationRead, ConversationTitleUpdate
-from app.schemas.message import MessageCreateBody, MessageRead
+from app.database.models.admin_models import MessageFeedback
+from app.database.models.message import Message
+from app.schemas.message import FeedbackBody, MessageCreateBody, MessageRead
 from app.services.chat_service import ChatService
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
@@ -27,7 +29,7 @@ DB = Annotated[Session, Depends(get_session)]
 def owned_conversation(conversation_id: UUID, user: CurrentUser, db: DB) -> Conversation:
     convo = ConversationRepository(db).get_by_id(conversation_id)
     if convo is None or convo.user_id != user.id or not convo.is_active:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")  # 404 thay vì 403: không lộ sự tồn tại
     return convo
 
 
@@ -47,8 +49,48 @@ def create_conversation(user: CurrentUser, db: DB, title: str = "New Chat"):
 
 
 @router.get("/{conversation_id}/messages", response_model=List[MessageRead])
-def get_messages(convo: Annotated[Conversation, Depends(owned_conversation)], db: DB):
-    return MessageRepository(db).get_by_conversation_id(convo.id)
+def get_messages(convo: Annotated[Conversation, Depends(owned_conversation)], user: CurrentUser, db: DB):
+    messages = MessageRepository(db).get_by_conversation_id(convo.id)
+    ids = [m.id for m in messages]
+    ratings = dict(db.exec(select(MessageFeedback.message_id, MessageFeedback.rating).where(
+        MessageFeedback.user_id == user.id, MessageFeedback.message_id.in_(ids))).all()) if ids else {}
+    return [MessageRead(**m.model_dump(), my_feedback=ratings.get(m.id)) for m in messages]
+
+
+def _own_bot_message(convo: Conversation, message_id: UUID, db: Session) -> Message:
+    msg = db.get(Message, message_id)
+    if msg is None or msg.conversation_id != convo.id or str(getattr(msg.role, "value", msg.role)) == "user":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+    return msg
+
+
+@router.put("/{conversation_id}/messages/{message_id}/feedback", status_code=status.HTTP_204_NO_CONTENT)
+def put_feedback(message_id: UUID, body: FeedbackBody, convo: Annotated[Conversation, Depends(owned_conversation)],
+                 user: CurrentUser, db: DB):
+    """👍 / 👎 cho một câu trả lời của bot. Gửi lại = đổi ý (ghi đè)."""
+    if body.rating not in (1, -1):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "rating phải là 1 hoặc -1")
+    _own_bot_message(convo, message_id, db)
+    fb = db.exec(select(MessageFeedback).where(MessageFeedback.message_id == message_id,
+                                               MessageFeedback.user_id == user.id)).first()
+    if fb is None:
+        fb = MessageFeedback(message_id=message_id, user_id=user.id, rating=body.rating)
+    fb.rating, fb.comment = body.rating, (body.comment or None)
+    db.add(fb)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/{conversation_id}/messages/{message_id}/feedback", status_code=status.HTTP_204_NO_CONTENT)
+def delete_feedback(message_id: UUID, convo: Annotated[Conversation, Depends(owned_conversation)],
+                    user: CurrentUser, db: DB):
+    _own_bot_message(convo, message_id, db)
+    fb = db.exec(select(MessageFeedback).where(MessageFeedback.message_id == message_id,
+                                               MessageFeedback.user_id == user.id)).first()
+    if fb:
+        db.delete(fb)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{conversation_id}/messages", response_model=ChatResponse)

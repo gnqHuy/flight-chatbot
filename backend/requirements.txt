@@ -14,20 +14,18 @@ httpx>=0.27.0                  # Duffel API
 openai>=1.0.0
 langchain-core>=0.3.0
 langchain-openai>=0.2.0
-langchain-text-splitters>=0.3.0
 langgraph>=0.2.0
 langgraph-checkpoint-postgres>=2.0.0
-langsmith
+langsmith                      # tracing: đặt LANGSMITH_TRACING=true
 
 # === Database ===
 sqlmodel>=0.0.21
-psycopg2-binary>=2.9.0
-psycopg[binary]>=3.1.0 
+psycopg2-binary>=2.9.0         # SQLModel engine (sync)
+psycopg[binary]>=3.1.0         # AsyncPostgresSaver
 psycopg-pool>=3.2.0
-pgvector>=0.2.0
 
-# === Vector DB & Embedding (chính sách) ===
-qdrant-client>=1.10.0
+# === Vector DB & Embedding (kho tri thức: chính sách + khuyến mãi, hybrid dense+sparse) ===
+qdrant-client>=1.10.0          # cần Query API (prefetch + RRF)
 sentence-transformers>=3.0.0
 
 # === Cache ===
@@ -40,9 +38,16 @@ argon2-cffi
 
 # === Data pipeline (crawl) ===
 beautifulsoup4>=4.12.0
-playwright>=1.40.0
-google-api-python-client
+lxml>=5.0.0                    # parser HTML cho extractor
+playwright>=1.40.0             # sau khi cài: playwright install chromium
+pymupdf>=1.24.0                # trích text PDF (biểu phí, điều lệ...)
+aiohttp>=3.9.0                 # chỉ dùng cho site giả lập trong tests/
 
+# Đã bỏ (sót từ thời ReAct/MCP, không còn import ở đâu):
+#   langchain-anthropic, langchain_google_genai, google-genai, langsmith[claude-agent-sdk],
+#   langchain-postgres (PGVector store không dùng), passlib[bcrypt],
+#   pgvector + langchain-text-splitters + google-api-python-client (pipeline cũ, đã thay bằng kb/)
+# Không thấy import trong app/ — giữ lại nếu bạn dùng ở notebook/script ngoài:
 pandas
 openpyxl
 pypdf

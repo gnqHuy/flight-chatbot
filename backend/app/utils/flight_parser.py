@@ -1,5 +1,7 @@
 """
 utils/flight_parser.py
+Parse dữ liệu thô từ Duffel API thành Dictionary chuẩn hóa dùng cho toàn hệ thống.
+Áp dụng nguyên tắc 'None-safe' để tránh sập ứng dụng khi API thiếu trường dữ liệu.
 """
 from datetime import datetime, timezone
 import logging

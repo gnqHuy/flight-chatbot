@@ -1,5 +1,7 @@
 """
 utils/validators.py
+Module kiểm tra tính hợp lệ của dữ liệu đầu vào (Validation) trước khi gọi các Service (Duffel API, Qdrant).
+Được thiết kế cho kiến trúc Modular Monolith và hỗ trợ Generative UI.
 """
 from datetime import datetime, timezone
 from typing import Tuple, List, Dict, Optional

@@ -1,21 +1,30 @@
 """
-app/services/chat_service.py
+app/services/chat_service.py — BẢN SỬA
+
+Lỗi bản cũ:
+  - run_in_threadpool(flight_graph.invoke, ...) với node async → TypeError (xem checkpointer.py).
+    Kể cả khi chạy được, mỗi request chiếm 1 thread (mặc định 40) suốt thời gian chờ LLM → nghẽn ở ~40 user.
+  - resume_message tạo Task(intent=..., parameters=None) — Task không có field `parameters` và THIẾU
+    `query_context` (bắt buộc) → ValidationError, endpoint /resume luôn 500 (đã chạy thử để xác nhận).
+  - Conversation tạo không gắn user_id; không kiểm tra quyền sở hữu (xem routes/conversations.py).
+  - Graph lỗi giữa chừng → tin nhắn user đã lưu nhưng không có tin trả lời; `tasks` dở dang nằm lại
+    trong checkpoint. Bản sửa luôn reset tasks ở input và trả lời fallback khi lỗi.
 """
 import logging
 import uuid
-
-from langgraph.errors import GraphRecursionError
 
 from app.core.enums import ChatIntent, ChatRole
 from app.repositories.conversation_repo import ConversationRepository
 from app.repositories.message_repo import MessageRepository
 from app.schemas.chat_response import ClientAction
 from app.schemas.chat_state import Task
+from app.services.tracing.trace_collector import run_with_trace
+from app.services.tracing.turn_logger import log_turn
 from app.utils.helpers import CLEAR
 
 logger = logging.getLogger(__name__)
 FALLBACK_REPLY = "Xin lỗi, hệ thống đang gặp trục trặc khi xử lý yêu cầu. Bạn thử lại giúp mình sau ít phút nhé."
-RECURSION_LIMIT = 15
+RECURSION_LIMIT = 15  # đủ cho ~5 task/lượt; chặn vòng lặp sớm thay vì mặc định 25
 
 
 class ChatService:
@@ -34,13 +43,13 @@ class ChatService:
             "node_results": [CLEAR],
             "action": None,
             "error_msg": None,
-            "tasks": [],
+            "tasks": [],              # luôn reset: không xử lý task dở dang của lượt trước
             "action_targets": {},
             "response_text": "",
         }
         if ui_context and ui_context.get("active_search_id"):
             inputs["current_search_id"] = ui_context["active_search_id"]
-        return await self._run(conversation_id, inputs)
+        return await self._run(conversation_id, inputs, user_id)
 
     async def resume_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID,
                              selected_flight_ids: list[str]) -> dict:
@@ -54,20 +63,17 @@ class ChatService:
             "node_results": [CLEAR],
             "response_text": "",
         }
-        return await self._run(conversation_id, inputs)
+        return await self._run(conversation_id, inputs, user_id)
 
     # ── private ──────────────────────────────────────────────────────────────
-    async def _run(self, conversation_id: uuid.UUID, inputs: dict) -> dict:
+    async def _run(self, conversation_id: uuid.UUID, inputs: dict, user_id: uuid.UUID | None) -> dict:
         config = {"configurable": {"thread_id": str(conversation_id)}, "recursion_limit": RECURSION_LIMIT}
-        try:
-            final_state = await self.graph.ainvoke(inputs, config=config)
-        except GraphRecursionError:
-            logger.exception("Graph lặp quá giới hạn — có node không consume task (thread=%s)", conversation_id)
-            final_state = {"error_msg": "loop"}
-        except Exception:  # noqa: BLE001 — không để lỗi LLM/DB biến thành 500 trần trụi
-            logger.exception("Graph lỗi (thread=%s)", conversation_id)
-            final_state = {"error_msg": "internal"}
-        return self._format_and_save_response(conversation_id, final_state)
+        final_state, trace = await run_with_trace(self.graph, inputs, config)
+        response = self._format_and_save_response(conversation_id, final_state)
+        log_turn(conversation_id=conversation_id, user_id=user_id,
+                 message_id=uuid.UUID(response["message_id"]), user_message=inputs.get("user_message", ""),
+                 final_state=final_state, trace=trace)
+        return response
 
     def _ensure_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID, create: bool = True) -> None:
         convo = self.conversation_repo.get_by_id(conversation_id)
