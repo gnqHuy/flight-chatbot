@@ -1,4 +1,8 @@
-"""Số liệu báo cáo pipeline (chỉ đọc DB). Định dạng in: render.report_text."""
+"""
+Số liệu báo cáo pipeline (lệnh `report`, và in sau mỗi lần `run`). CHỈ ĐỌC DB:
+crawler_urls + crawler_staging (trạng thái từng URL đang bật), kb_chunks (số chunk / đã nạp Qdrant).
+Định dạng in: render.report_text.
+"""
 from dataclasses import dataclass
 
 from sqlalchemy import func
@@ -20,19 +24,39 @@ class ReportData:
     errors: list[tuple[str, str | None, str | None]]       # (url, error_stage, error_message)
 
 
-def build_report(s: Session) -> ReportData:
-    rows = s.exec(select(CrawlerUrl.category, CrawlerStaging.status, CrawlerStaging.skip_reason, func.count())
-                  .join(CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id, isouter=True)
-                  .where(CrawlerUrl.is_active == True)  # noqa: E712
-                  .group_by(CrawlerUrl.category, CrawlerStaging.status, CrawlerStaging.skip_reason)).all()
-    n_chunks = s.exec(select(func.count()).select_from(KbChunk)).one()
-    n_idx = s.exec(select(func.count()).select_from(KbChunk).where(KbChunk.indexed_at.is_not(None))).one()
-    tokens = s.exec(select(func.coalesce(func.sum(CrawlerStaging.tokens_used), 0))).one()
-    review = s.exec(select(CrawlerUrl.url, CrawlerStaging.validation).join(
-        CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id).where(CrawlerStaging.status == "NEEDS_REVIEW")
-        .where(CrawlerUrl.is_active == True)).all()  # noqa: E712
-    errors = s.exec(select(CrawlerUrl.url, CrawlerStaging.error_stage, CrawlerStaging.error_message).join(
-        CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id).where(CrawlerStaging.status == "ERROR")).all()
-    return ReportData(rows=sorted((tuple(r) for r in rows), key=lambda r: (r[0], str(r[1]), str(r[2]))),
-                      n_chunks=n_chunks, n_indexed=n_idx, tokens=tokens,
-                      needs_review=[tuple(r) for r in review], errors=[tuple(r) for r in errors])
+def build_report(session: Session) -> ReportData:
+    return ReportData(
+        rows=_status_counts(session),
+        n_chunks=session.exec(select(func.count()).select_from(KbChunk)).one(),
+        n_indexed=session.exec(select(func.count()).select_from(KbChunk)
+                               .where(KbChunk.indexed_at.is_not(None))).one(),
+        tokens=session.exec(select(func.coalesce(func.sum(CrawlerStaging.tokens_used), 0))).one(),
+        needs_review=_needs_review_pages(session),
+        errors=_error_pages(session),
+    )
+
+
+def _status_counts(session: Session) -> list[tuple[str, str | None, str | None, int]]:
+    """Số URL đang bật theo (loại, trạng thái, lý do bỏ); URL chưa có staging → status None ("chưa tải")."""
+    query = (select(CrawlerUrl.category, CrawlerStaging.status, CrawlerStaging.skip_reason, func.count())
+             .join(CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id, isouter=True)
+             .where(CrawlerUrl.is_active == True)  # noqa: E712
+             .group_by(CrawlerUrl.category, CrawlerStaging.status, CrawlerStaging.skip_reason))
+    rows = [tuple(row) for row in session.exec(query).all()]
+    # str(): status / reason có thể là None → so sánh được với chuỗi
+    return sorted(rows, key=lambda row: (row[0], str(row[1]), str(row[2])))
+
+
+def _needs_review_pages(session: Session) -> list[tuple[str, dict | None]]:
+    query = (select(CrawlerUrl.url, CrawlerStaging.validation)
+             .join(CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id)
+             .where(CrawlerStaging.status == "NEEDS_REVIEW")
+             .where(CrawlerUrl.is_active == True))  # noqa: E712
+    return [tuple(row) for row in session.exec(query).all()]
+
+
+def _error_pages(session: Session) -> list[tuple[str, str | None, str | None]]:
+    query = (select(CrawlerUrl.url, CrawlerStaging.error_stage, CrawlerStaging.error_message)
+             .join(CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id)
+             .where(CrawlerStaging.status == "ERROR"))
+    return [tuple(row) for row in session.exec(query).all()]

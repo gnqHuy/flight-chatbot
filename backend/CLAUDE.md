@@ -32,6 +32,25 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 - Không có Alembic: `main.py` chạy `create_all` + `ALTER TABLE ... IF NOT EXISTS` bằng tay. `create_all` không sửa
   bảng đã có → đổi cột bảng pipeline thì chạy `python -m app.services.data_pipeline admin reset --yes` (XOÁ bảng).
 
+## Quy ước viết code dễ đọc
+- Tên biến nói rõ nó là gì: `session`, `url_row`, `staging`, `promo` — không dùng `s`, `u`, `st`, `p`, `a`, `fp`
+  (trừ biến đếm vòng lặp ngắn như `i`).
+- Mỗi hàm làm 1 việc; hàm dài → tách hàm con có tên mô tả việc nó làm.
+- Không nhồi điều kiện lồng nhau / comprehension phức tạp vào 1 dòng — tách if/else hoặc đặt thành hàm.
+- Hằng số có tên + comment lý do; không để số "thần kỳ" giữa code.
+- Comment giải thích VÌ SAO (quyết định, ngoại lệ của từng hãng), không lặp lại việc code đang làm. Giữ mọi comment
+  "vì sao" đang có (lịch sử lỗi, lý do chọn ngưỡng…) khi viết lại.
+- Đầu mỗi file: docstring ngắn — file làm gì, ở bước nào của luồng, đọc gì và ghi gì (bảng / file).
+- Dữ liệu có cấu trúc truyền qua nhiều hàm → `@dataclass` thay cho dict.
+- Đọc từ trên xuống: hàm công khai / hàm chính ở đầu file, hàm phụ bên dưới theo thứ tự được gọi.
+- Tên hàm/biến tiếng Anh; comment, docstring, log tiếng Việt.
+- Import ở đầu file. Ngoại lệ (phải có comment lý do): `cli.py` — module nặng / cần .env import ở NHỮNG DÒNG ĐẦU
+  của hàm lệnh (import hết lên đầu: `--help` 4,7 s thay vì 0,2 s, lỗi khi thiếu .env); `pipeline._run_stage` —
+  chạy 1 bước không nạp thư viện bước khác; thư viện nặng chỉ dùng ở nhánh hiếm; tránh vòng phụ thuộc.
+  Hàm test cần thay (monkeypatch, vd `promo_lists.acollect`) → gọi qua tên module, không `from … import hàm`.
+- Viết lại cho dễ đọc thì KHÔNG đổi: logic, ngưỡng, config, prompt (PROMPT_VERSION), câu chữ log / output CLI,
+  schema DB, payload Qdrant, định dạng URL popup `…/monthly-offers#<slug>`.
+
 ## Luồng chat (runtime) — `app/ai_orchestrator/`
 `POST /api/v1/conversations/...` → `services/chat_service.py` → LangGraph `graph/flight_graph.py`
 (checkpointer Postgres, `app.state.flight_graph`, chạy qua `tracing/trace_collector.run_with_trace`).

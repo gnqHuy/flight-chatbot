@@ -1,5 +1,6 @@
 """
-Tham số chung cho mọi bước pipeline (thay cho argparse.Namespace trước đây).
+Tham số chung cho mọi bước pipeline (thay cho argparse.Namespace trước đây). Không đọc / ghi gì.
+CLI tạo từ cờ dòng lệnh (cli._pipeline_options); pipeline.py tự điền only_ids (sample / promo).
 
 Tách khỏi pipeline.py để steps/* import được mà không tạo vòng (pipeline.py import steps/*).
 """
