@@ -19,17 +19,22 @@ Loại trang (category) và cách dùng ở giai đoạn 2:
   destination   Cẩm nang điểm đến (ăn gì, chơi đâu, mùa đẹp)                                → index "gợi ý chuyến đi"
   exclude       Doanh nghiệp, báo chí, đấu thầu, cargo, COVID cũ, rác                       → bỏ
   review        Luật không chắc → xem tay / để LLM đọc nội dung lúc nạp
+
+Hàm thuần (category_of, category_rows) dùng ở steps/importer.py và discovery/compare.py; save_to_db ghi crawler_urls.
 """
 from __future__ import annotations
 
 import csv
 import json
+import logging
 import os
 import re
 import unicodedata
 from collections import Counter
+from datetime import date
 from urllib.parse import unquote, urlparse
 
+logger = logging.getLogger("kb")
 LOG_DIR = "crawler_logs"
 
 # ── Luật theo đường dẫn: (category, regex) — duyệt theo thứ tự, khớp đầu tiên thắng ──────────────
@@ -112,7 +117,10 @@ NEWS_CORP = re.compile(rf"{_B}(bo-nhiem|tong-giam-doc|pho-tong-giam-doc|hoi-dong
                        rf"bao-cao-tai-chinh|loi-nhuan|doanh-thu|tang-truong|ky-ket|hop-tac-chien-luoc|mou|"
                        rf"giai-thuong|vinh-danh|trao-tang|tu-thien|thien-nguyen|ho-tro-dong-bao|cuu-tro|tuyen-dung|nhan-su){_E}")
 NOTICE_MAX_AGE_YEARS = 1   # thông báo có năm trong URL cũ hơn mức này → bỏ (vd quy định nhập cảnh COVID 2021)
-CURRENT_YEAR = __import__("datetime").date.today().year
+CURRENT_YEAR = date.today().year
+YEAR_IN_PATH = re.compile(r"/(20\d\d)/")
+VJ_POST_ID = re.compile(r"-\d{10,}(?=/|$)")          # mã bài VJ cuối đoạn đường dẫn: …-1679390903849
+LANG_PREFIX = re.compile(r"^/(vn/vi|vi|vi-vn)(/|$)")
 
 # Từ khoá dự phòng (path + tiêu đề) khi không luật nào ở trên khớp.
 # Duyệt theo thứ tự, khớp đầu tiên thắng.
@@ -134,87 +142,104 @@ KEYWORD_FALLBACK: list[tuple[str, re.Pattern]] = [(t, re.compile(rf"{_B}({rx}){_
 ]]
 
 
-
-def rel_path(url: str) -> str:
-    p = unquote(urlparse(url.strip()).path).lower()
-    p = re.sub(r"^/(vn/vi|vi|vi-vn)(/|$)", "/", p).strip("/")
-    p = re.sub(r"-\d{10,}(?=/|$)", "", p)  # mã bài VJ
-    return p
-
-
-def _fold(s: str) -> str:
-    """Tiêu đề → không dấu, nối "-" (để khớp cùng regex với path: "Thông báo" → "thong-bao")."""
-    s = unicodedata.normalize("NFD", (s or "").lower().replace("đ", "d"))
-    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+# Thứ tự xét: EARLY_RULES (4 luật loại chắc chắn, thông báo khai thác, trang chặng bay) → tin tức (NEWS_*) →
+# cẩm nang (GUIDE) → LATE_RULES (sân bay, khuyến mãi, hội viên, chính sách, dịch vụ) → KEYWORD_FALLBACK.
+EARLY_RULES = RULES[:6]
+LATE_RULES = RULES[6:]
+NEWS_RULES = (("notice", NEWS_NOTICE), ("policy", NEWS_POLICY), ("promotion", NEWS_PROMO))
 
 
 def category_of(url: str, title: str = "") -> str:
-    p = rel_path(url)
-    text = f"{p} {_fold(title)}"
-    if re.search(DOC_OR_ASSET, p):
+    path = rel_path(url)
+    text = f"{path} {_fold(title)}"
+    if re.search(DOC_OR_ASSET, path):
         return "exclude"                                  # tài liệu: chỉ giữ link trong trang
-    category, from_news = _match(p, text, bool(re.search(DOC, p)))
-    if category == "notice" or from_news:                 # thông báo / tin có năm trong URL, quá cũ → bỏ
-        m = re.search(r"/(20\d\d)/", f"/{p}/")
-        if m and CURRENT_YEAR - int(m.group(1)) > NOTICE_MAX_AGE_YEARS:
-            return "exclude"
+    category, from_news = _match_rules(path, text, bool(re.search(DOC, path)))
+    if (category == "notice" or from_news) and _too_old(path):   # thông báo / tin có năm trong URL, quá cũ → bỏ
+        return "exclude"
     return category
 
 
-def _match(p: str, text: str, is_doc: bool) -> tuple[str, bool]:
-    """→ (category, có phải mục tin tức không)."""
-    for category, rx in RULES[:6]:                  # loại chắc chắn; thông báo khai thác, chặng bay, sân bay
-        if re.search(rx, p):
+def rel_path(url: str) -> str:
+    """Đường dẫn dùng để phân loại + so trùng: bỏ host, tiền tố ngôn ngữ, mã bài VJ; chữ thường, đã giải mã %xx."""
+    path = unquote(urlparse(url.strip()).path).lower()
+    path = LANG_PREFIX.sub("/", path).strip("/")
+    return VJ_POST_ID.sub("", path)
+
+
+def _fold(text: str) -> str:
+    """Tiêu đề → không dấu, nối "-" (để khớp cùng regex với path: "Thông báo" → "thong-bao")."""
+    text = unicodedata.normalize("NFD", (text or "").lower().replace("đ", "d"))
+    text = "".join(c for c in text if unicodedata.category(c) != "Mn")   # Mn = dấu thanh, dấu mũ
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+
+
+def _match_rules(path: str, text: str, is_doc: bool) -> tuple[str, bool]:
+    """→ (category, có phải mục tin tức không). text = đường dẫn + tiêu đề không dấu."""
+    for category, pattern in EARLY_RULES:
+        if re.search(pattern, path):
             return category, False
-    if NEWS.search(p):
-        if NEWS_CORP.search(text):
-            return "exclude", True                  # tin doanh nghiệp
-        for category, rx in (("notice", NEWS_NOTICE), ("policy", NEWS_POLICY), ("promotion", NEWS_PROMO)):
-            if rx.search(text):
-                return category, True
-        return "exclude", True
-    if GUIDE.search(p):
+    if NEWS.search(path):
+        return _news_category(text), True
+    if GUIDE.search(path):
         if AIRPORT_IN_GUIDE.search(text):
             return "airport_guide", False
         return ("travel_tip" if PROCEDURE.search(text) else "destination"), False
-    for category, rx in RULES[6:]:
-        if re.search(rx, p if category != "service" else text):
+    for category, pattern in LATE_RULES:
+        target = text if category == "service" else path      # luật dịch vụ xét cả tiêu đề
+        if re.search(pattern, target):
             return category, False
     if is_doc:
         return "review", False
-    for category, rx in KEYWORD_FALLBACK:
-        if rx.search(text):
+    for category, pattern in KEYWORD_FALLBACK:
+        if pattern.search(text):
             return category, False
     return "review", False
 
 
+def _news_category(text: str) -> str:
+    """Tin tức: tin doanh nghiệp → bỏ; giữ thông báo / chính sách / khuyến mãi; còn lại bỏ."""
+    if NEWS_CORP.search(text):
+        return "exclude"
+    for category, pattern in NEWS_RULES:
+        if pattern.search(text):
+            return category
+    return "exclude"
+
+
+def _too_old(path: str) -> bool:
+    match = YEAR_IN_PATH.search(f"/{path}/")
+    return bool(match) and CURRENT_YEAR - int(match.group(1)) > NOTICE_MAX_AGE_YEARS
+
+
 def load(code: str, path_jsonl: str | None = None) -> list[dict]:
-    with open(path_jsonl or f"{LOG_DIR}/{code}_all.jsonl", encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+    with open(path_jsonl or f"{LOG_DIR}/{code}_all.jsonl", encoding="utf-8") as file:
+        return [json.loads(line) for line in file if line.strip()]
 
 
-def origin_of(it: dict) -> str:
+def origin_of(item: dict) -> str:
     """Nguồn gốc 1 dòng trong {HÃNG}_all.jsonl (discovery/discover.py ghi 3 loại vào cùng file):
     opened   — trang đã MỞ và hợp lệ (có title/h1; trang 404/soft-404 đã bị loại, không có trong file)
     unopened — chỉ THẤY link (từ sitemap, link trong trang, Wayback/Common Crawl) nhưng CHƯA mở → chưa biết còn sống
     document — file PDF/Word… (không mở lúc discovery)"""
-    if it.get("kind") == "document":
+    if item.get("kind") == "document":
         return "document"
-    return "opened" if ("title" in it or "h1" in it) else "unopened"
+    return "opened" if ("title" in item or "h1" in item) else "unopened"
 
 
 HOST_RANK = {"newweb.vietjetair.com": 2}   # bản thử nghiệm site mới của VJ → chỉ dùng khi không có bản www
 
 
-def _keep_score(it: dict) -> tuple:
+ORIGIN_RANK = {"opened": 0, "document": 1, "unopened": 2}
+
+
+def _keep_score(item: dict) -> tuple:
     """Trong các URL trùng nhau, bản nào được giữ (nhỏ hơn = tốt hơn):
     đã mở > tài liệu > chưa mở; host www. > không www > newweb.; không query; URL ngắn hơn."""
-    u = urlparse(it["url"])
-    host = u.netloc.lower()
-    origin_rank = {"opened": 0, "document": 1, "unopened": 2}[origin_of(it)]
+    parsed = urlparse(item["url"])
+    host = parsed.netloc.lower()
     host_rank = HOST_RANK.get(host, 0 if host.startswith("www.") else 1)
-    return origin_rank, host_rank, bool(u.query), len(it["url"]), it["url"]
+    return ORIGIN_RANK[origin_of(item)], host_rank, bool(parsed.query), len(item["url"]), item["url"]
 
 
 def category_rows(code: str, path_jsonl: str | None = None) -> list[dict]:
@@ -225,26 +250,32 @@ def category_rows(code: str, path_jsonl: str | None = None) -> list[dict]:
     Mỗi nhóm trùng giữ 1 bản theo _keep_score (bản cũ giữ bản ĐẦU TIÊN trong file — file sắp theo chữ cái nên
     "https://newweb…" luôn thắng "https://www…" và link chưa mở có thể thắng trang đã mở)."""
     items = load(code, path_jsonl)
+    best, n_dupes = _dedupe(items)
+    rows = []
+    for item in sorted(best.values(), key=lambda x: x["url"]):
+        title = item.get("title") or item.get("h1") or ""
+        rows.append({"url": item["url"], "category": category_of(item["url"], title), "title": title,
+                     "origin": origin_of(item)})
+    logger.info("[import] %s: %d dòng trong file → %d URL sau khi bỏ %d bản trùng", code, len(items), len(rows),
+                n_dupes)
+    return rows
+
+
+def _dedupe(items: list[dict]) -> tuple[dict[str, dict], int]:
+    """rel_path → bản được giữ (theo _keep_score); trả kèm số bản trùng đã bỏ."""
     best: dict[str, dict] = {}
     n_dupes = 0
-    for it in items:
-        if not (it.get("url") or "").strip():
+    for item in items:
+        if not (item.get("url") or "").strip():
             continue
-        key = rel_path(it["url"])
-        if key in best:
-            n_dupes += 1
-            if _keep_score(it) < _keep_score(best[key]):
-                best[key] = it
-        else:
-            best[key] = it
-    rows = []
-    for it in sorted(best.values(), key=lambda x: x["url"]):
-        title = it.get("title") or it.get("h1") or ""
-        rows.append({"url": it["url"], "category": category_of(it["url"], title), "title": title,
-                     "origin": origin_of(it)})
-    __import__("logging").getLogger("kb").info(
-        "[import] %s: %d dòng trong file → %d URL sau khi bỏ %d bản trùng", code, len(items), len(rows), n_dupes)
-    return rows
+        key = rel_path(item["url"])
+        if key not in best:
+            best[key] = item
+            continue
+        n_dupes += 1
+        if _keep_score(item) < _keep_score(best[key]):
+            best[key] = item
+    return best, n_dupes
 
 
 ORDER = ["policy", "service", "travel_tip", "notice", "loyalty", "promotion", "airport_guide", "route",
@@ -253,30 +284,32 @@ ORDER = ["policy", "service", "travel_tip", "notice", "loyalty", "promotion", "a
 
 def summary_table(counts: dict[str, Counter]) -> str:
     codes = list(counts)
-    lines = ["category".ljust(14) + "".join(c.rjust(7) for c in codes)]
-    lines += [t.ljust(14) + "".join(str(counts[c][t]).rjust(7) for c in codes) for t in ORDER]
+    lines = ["category".ljust(14) + "".join(code.rjust(7) for code in codes)]
+    lines += [category.ljust(14) + "".join(str(counts[code][category]).rjust(7) for code in codes)
+              for category in ORDER]
     return "\n".join(lines)
 
 
 def export_csv(code: str, rows: list[dict]) -> str:
     os.makedirs(LOG_DIR, exist_ok=True)
     path = f"{LOG_DIR}/{code}_categories.csv"
-    with open(path, "w", encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["category", "url", "title"], extrasaction="ignore")
-        w.writeheader()
-        w.writerows(sorted(rows, key=lambda r: (r["category"], r["url"])))
+    with open(path, "w", encoding="utf-8-sig", newline="") as file:   # utf-8-sig: Excel mở đúng tiếng Việt
+        writer = csv.DictWriter(file, fieldnames=["category", "url", "title"], extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(sorted(rows, key=lambda row: (row["category"], row["url"])))
     return path
 
 
 def save_to_db(codes: list[str]) -> dict:
     """Phân loại + upsert vào crawler_urls (dùng importer của pipeline kb)."""
+    # import trong hàm: steps/importer import module này (vòng import); phân loại thuần không cần DB / .env
     from sqlmodel import Session
 
     from app.database.database import engine
     from app.services.data_pipeline.options import PipelineOptions
     from app.services.data_pipeline.steps.importer import import_categories
-    with Session(engine) as s:
-        return import_categories(s, PipelineOptions(airlines=codes))
+    with Session(engine) as session:
+        return import_categories(session, PipelineOptions(airlines=codes))
 
 
 def run(codes: list[str], csv_out: bool = True, **paths) -> dict[str, Counter]:
@@ -286,5 +319,5 @@ def run(codes: list[str], csv_out: bool = True, **paths) -> dict[str, Counter]:
         rows = category_rows(code, paths.get(f"{code}_jsonl"))
         if csv_out:
             export_csv(code, rows)
-        summary[code] = Counter(r["category"] for r in rows)
+        summary[code] = Counter(row["category"] for row in rows)
     return summary
