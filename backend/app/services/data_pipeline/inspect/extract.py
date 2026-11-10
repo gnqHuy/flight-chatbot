@@ -186,7 +186,7 @@ def save_trials(s: Session, trials: list[ExtractTrial]) -> dict[int, int | None]
     from app.services.data_pipeline.storage import raw_path, write_raw
 
     out: dict[int, int | None] = {}
-    fetcher = Fetcher(s, PipelineOptions())                    # dùng lại Fetcher._save (upsert crawler_staging)
+    fetcher = Fetcher(s, PipelineOptions())                    # dùng lại Fetcher.save_staging (upsert crawler_staging)
     for p in trials:
         out[p.index] = None
         if not p.code:
@@ -201,13 +201,13 @@ def save_trials(s: Session, trials: list[ExtractTrial]) -> dict[int, int | None]
             continue
         now = datetime.now(timezone.utc)
         if p.error:
-            fetcher._save(u, status="ERROR", error_stage="fetch", error_message=p.error[:2000],
+            fetcher.save_staging(u, status="ERROR", error_stage="fetch", error_message=p.error[:2000],
                           http_status=p.status if isinstance(p.status, int) else None)
         else:
             text, info = p.text or "", p.info
             path = raw_path(p.code, u.url, "html")
             write_raw(path, p.html)                            # HTML gốc: bước extract/format của pipeline đọc file này
-            fetcher._save(
+            fetcher.save_staging(
                 u, http_status=p.status, final_url=p.final_url, fetch_method=p.method, html_path=path,
                 fetched_at=now, extracted_text=p.text, content_hash=hashlib.sha256(line_key(text).encode()).hexdigest(),
                 text_len=info["text_len"], link_density=info["link_density"], n_sentences=info["n_sentences"],
