@@ -364,8 +364,9 @@ def clean_and_measure(lines: list[Line], n_images: int) -> tuple[str, dict]:
 
 
 class Extractor:
-    def __init__(self, session: Session, run_id: str | None = None, force: bool = False):
-        self.s, self.run_id, self.force = session, run_id, force
+    def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
+                 categories: set[str] | None = None):
+        self.s, self.run_id, self.force, self.categories = session, run_id, force, categories
         self.stats: Counter = Counter()
 
     def _load(self, code: str) -> list[Page]:
@@ -373,7 +374,7 @@ class Extractor:
              .where(CrawlerStaging.html_path.is_not(None)).where(CrawlerUrl.is_active == True))  # noqa: E712
         pages = []
         for st, u in self.s.exec(q).all():
-            if u.airline.code != code:
+            if u.airline.code != code or (self.categories and u.category not in self.categories):
                 continue
             if st.fetch_method == "pdf" or u.kind == "document":   # tài liệu tải từ bản cũ → bỏ qua
                 continue

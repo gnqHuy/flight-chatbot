@@ -10,9 +10,7 @@ AIRLINES = {
     "QH": {"name": "Bamboo Airways", "website_url": "https://www.bambooairways.com", "hotline": "1900 1166"},
 }
 
-# Loại được đưa qua pipeline. route để dành cho bước trích dữ kiện chặng sau này; exclude bỏ.
-PIPELINE_CATEGORIES = ("policy", "service", "travel_tip", "notice", "loyalty", "promotion", "airport_guide",
-                  "destination")
+PIPELINE_CATEGORIES = ("policy", "service", "travel_tip", "notice", "loyalty", "airport_guide", "destination")
 # Thứ tự ưu tiên khi chọn bản gốc giữa các trang trùng nội dung, và khi các nguồn mâu thuẫn
 CATEGORY_PRIORITY = {"policy": 1, "service": 2, "notice": 2, "loyalty": 3, "promotion": 3, "travel_tip": 4,
                  "airport_guide": 4, "destination": 5, "route": 6, "exclude": 9}

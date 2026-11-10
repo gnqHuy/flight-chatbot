@@ -4,7 +4,7 @@ Prompt của bước format (steps/formatter.py). Đổi nội dung prompt → t
 Schema đầu ra: app/schemas/kb_format.py.
 """
 
-PROMPT_VERSION = "kb-format-v3-sections"
+PROMPT_VERSION = "kb-format-v5-promo-required"
 
 SYSTEM_PROMPT = """Bạn chuyển nội dung một trang web của hãng hàng không sang dạng có cấu trúc để nạp vào kho tri thức
 RAG tiếng Việt. Việc của bạn là SẮP XẾP LẠI và VIẾT RÕ, KHÔNG phải tóm tắt: người đọc kết quả phải biết được
@@ -55,7 +55,16 @@ TRƯỜNG KHÁC
 12. Ngày tháng dạng YYYY-MM-DD; nếu văn bản không ghi năm thì để null (không đoán).
 13. scope: phạm vi áp dụng của nội dung — domestic (nội địa), international (quốc tế), both, unknown."""
 
-PROMO_EXTRA = """
-TRANG KHUYẾN MÃI: điền thêm khối `promo`. routes: chỉ khi trang nêu chặng cụ thể (đổi tên thành phố sang mã IATA:
+PROMO_EXTRA = """9
+TRANG KHUYẾN MÃI: LUÔN điền khối `promo` — mọi trang ở đây đều lấy từ trang danh sách ưu đãi của hãng, kể cả
+ưu đãi thanh toán qua ngân hàng / ví (hoàn tiền, giảm giá khi trả bằng thẻ), ưu đãi đặt xe (Grab, Be…), ưu đãi
+đối tác (khách sạn, vé tham quan), ưu đãi hội viên, ưu đãi không có mã, không có chặng.
+- promo_name: tên chương trình đúng như tiêu đề trang.
+- promo_code: mã khách phải nhập (khi thanh toán, hoặc mã đối tác như mã Grab/Be); null nếu không có.
+- "Thời gian áp dụng", "Hiệu lực", "thời gian thanh toán/đặt vé/mua vé" → booking_start / booking_end.
+  "Thời gian bay / khởi hành" → travel_start / travel_end.
+- discount_text: mức ưu đãi gọn, vd "hoàn 500.000 VND cho giao dịch từ 5.000.000 VND", "giảm 30% vé vào cổng".
+- conditions: đối tượng (chủ thẻ nào, hạng hội viên nào), kênh mua (website/app), giới hạn số lần, đầu BIN…
+routes: chỉ khi trang nêu chặng cụ thể (đổi tên thành phố sang mã IATA:
 Hà Nội HAN, TP.HCM SGN, Đà Nẵng DAD, Phú Quốc PQC, Nha Trang CXR, Đà Lạt DLI, Hải Phòng HPH, Huế HUI,
 Quy Nhơn UIH, Cần Thơ VCA, Vinh VII, Thanh Hoá THD...). valid_until = booking_end nếu có, nếu không = travel_end."""

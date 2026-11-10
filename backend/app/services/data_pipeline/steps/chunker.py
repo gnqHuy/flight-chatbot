@@ -209,10 +209,32 @@ def build_chunks(doc: dict, u: CrawlerUrl, code: str, doc_type: str) -> list[dic
     return out
 
 
-def _upsert_promotion(s: Session, u: CrawlerUrl, doc: dict) -> bool:
-    p = doc.get("promo")
-    if not p or not p.get("promo_name"):
+APPLY_DATES = re.compile(r"(?:Thời gian áp dụng|Hiệu lực)\s*:?\s*(?:từ\s*)?(\d{1,2}/\d{1,2}/\d{4})\s*"
+                         r"(?:[–-]|đến(?: hết)?)\s*(\d{1,2}/\d{1,2}/\d{4})", re.I)
+
+
+def _dmy(s: str) -> str | None:
+    try:
+        return datetime.strptime(s, "%d/%m/%Y").strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def _upsert_promotion(s: Session, u: CrawlerUrl, doc: dict, text: str = "") -> bool:
+    """1 trang khuyến mãi = 1 dòng flight_promotions. LLM không điền khối promo (coi trang không phải 1 chương
+    trình) → vẫn tạo dòng từ tiêu đề + tóm tắt: trang nào ở luồng khuyến mãi cũng là 1 ưu đãi. Thiếu ngày → lấy
+    "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy" trong văn bản (popup VN luôn có dòng này)."""
+    if doc.get("is_substantive") is False:
         return False
+    p = dict(doc.get("promo") or {})
+    p["promo_name"] = p.get("promo_name") or u.title or doc.get("title")
+    if not p["promo_name"]:
+        return False
+    if not p.get("booking_end"):
+        m = APPLY_DATES.search(text or "")
+        if m:
+            p["booking_start"] = p.get("booking_start") or _dmy(m.group(1))
+            p["booking_end"] = _dmy(m.group(2))
     row = s.exec(select(FlightPromotion).where(FlightPromotion.url_id == u.id)).first() or FlightPromotion(
         airline_id=u.airline_id, url_id=u.id, url=u.url, promo_name=p["promo_name"])
     row.promo_name = p["promo_name"]
@@ -233,8 +255,9 @@ def _upsert_promotion(s: Session, u: CrawlerUrl, doc: dict) -> bool:
 
 class Chunker:
     def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 include_review: bool = False):
+                 include_review: bool = False, categories: set[str] | None = None):
         self.s, self.run_id, self.force, self.include_review = session, run_id, force, include_review
+        self.categories = categories
         self.stats = {"pages": 0, "chunks": 0, "promotions": 0}
 
     def run(self, codes: list[str]) -> dict:
@@ -244,13 +267,13 @@ class Chunker:
              .where(CrawlerStaging.status.in_(states)))
         for st, u in self.s.exec(q).all():
             code = u.airline.code
-            if code not in codes or not st.formatted:
+            if code not in codes or not st.formatted or (self.categories and u.category not in self.categories):
                 continue
             chunks = build_chunks(st.formatted, u, code, "page")
             self.s.exec(delete(KbChunk).where(KbChunk.url_id == u.id))
             for c in chunks:
                 self.s.add(KbChunk(url_id=u.id, airline=code, category=u.category, **c))
-            if u.category == "promotion" and _upsert_promotion(self.s, u, st.formatted):
+            if u.category == "promotion" and _upsert_promotion(self.s, u, st.formatted, st.extracted_text or ""):
                 self.stats["promotions"] += 1
             st.status, st.n_chunks, st.indexed_at = "CHUNKED", len(chunks), None
             st.pipeline_run_id = self.run_id or st.pipeline_run_id

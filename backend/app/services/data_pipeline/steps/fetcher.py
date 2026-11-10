@@ -125,9 +125,11 @@ class FetchError(RuntimeError):
 
 class Fetcher:
     def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 retry_errors: bool = False, limit: int | None = None, only_ids: set[int] | None = None):
+                 retry_errors: bool = False, limit: int | None = None, only_ids: set[int] | None = None,
+                 categories: set[str] | None = None):
         self.s, self.run_id, self.force, self.retry_errors, self.limit = session, run_id, force, retry_errors, limit
-        self.only_ids = only_ids                     # --sample: chỉ tải các URL này
+        self.only_ids = only_ids                     # --sample / run promo: chỉ tải các URL này
+        self.categories = set(categories or PIPELINE_CATEGORIES)
         self._pw = self._browser = None
         self._browser_lock = asyncio.Lock()
         self.stats = {"static": 0, "browser": 0, "error": 0, "skipped_existing": 0}
@@ -135,11 +137,11 @@ class Fetcher:
     # ── chọn URL cần tải ─────────────────────────────────────────────────────
     def _todo(self, codes: list[str]) -> list[CrawlerUrl]:
         q = (select(CrawlerUrl).where(CrawlerUrl.is_active == True)  # noqa: E712
-             .where(CrawlerUrl.category.in_(PIPELINE_CATEGORIES)).order_by(CrawlerUrl.id))
+             .where(CrawlerUrl.category.in_(self.categories)).order_by(CrawlerUrl.id))
         out = []
         for u in self.s.exec(q).all():
-            if u.kind == "document":                 # tài liệu: không tải riêng (link giữ trong trang)
-                continue
+            if u.kind in ("document", "inline"):     # tài liệu: không tải riêng (link giữ trong trang);
+                continue                             # inline: khuyến mãi lấy từ JSON, HTML đã ghi sẵn (promo_lists)
             if u.airline.code not in codes or (self.only_ids is not None and u.id not in self.only_ids):
                 continue
             st = u.staging

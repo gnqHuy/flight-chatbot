@@ -25,7 +25,7 @@ class CrawlerUrl(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     airline_id: int = Field(foreign_key="airlines.id", index=True)
     url: str = Field(sa_column=Column(String(1000), nullable=False))
-    kind: str = Field(default="page", max_length=20)                 # page | document
+    kind: str = Field(default="page", max_length=20)                 # page | document | inline (khuyến mãi lấy từ JSON)
     category: str = Field(default="policy", max_length=30, index=True)   # UrlCategory
     title: Optional[str] = Field(default=None, sa_column=Column(Text))
     is_active: bool = Field(default=True, index=True)

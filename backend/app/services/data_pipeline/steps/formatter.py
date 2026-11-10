@@ -138,19 +138,22 @@ from app.services.data_pipeline.steps.vision import IMAGE_TEXT_MARKER  # noqa: E
 
 class Formatter:
     def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 limit: int | None = None, llm_call: LlmCall | None = None):
-        self.s, self.run_id, self.force, self.limit = session, run_id, force, limit
+                 limit: int | None = None, llm_call: LlmCall | None = None, categories: set[str] | None = None):
+        self.s, self.run_id, self.force, self.limit, self.categories = session, run_id, force, limit, categories
         self.call = llm_call or openai_call()
         self.stats = {"formatted": 0, "needs_review": 0, "llm_empty": 0, "error": 0, "tokens": 0}
+
+    def _want(self, u: CrawlerUrl) -> bool:
+        return not self.categories or u.category in self.categories
 
     def _todo(self, codes: list[str]) -> list[tuple[CrawlerStaging, CrawlerUrl]]:
         states = ["EXTRACTED"] + (["FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED"] if self.force else [])
         q = (select(CrawlerStaging, CrawlerUrl).join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)
              .where(CrawlerStaging.status.in_(states)).order_by(CrawlerUrl.id))
-        rows = [(st, u) for st, u in self.s.exec(q).all() if u.airline.code in codes]
+        rows = [(st, u) for st, u in self.s.exec(q).all() if u.airline.code in codes and self._want(u)]
         errs = (select(CrawlerStaging, CrawlerUrl).join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)
                 .where(CrawlerStaging.status == "ERROR").where(CrawlerStaging.error_stage == "format"))
-        rows += [(st, u) for st, u in self.s.exec(errs).all() if u.airline.code in codes]
+        rows += [(st, u) for st, u in self.s.exec(errs).all() if u.airline.code in codes and self._want(u)]
         return rows[: self.limit] if self.limit else rows
 
     async def _format_one(self, st: CrawlerStaging, u: CrawlerUrl) -> tuple[dict, int]:

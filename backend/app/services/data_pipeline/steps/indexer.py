@@ -27,8 +27,9 @@ def today_int() -> int:
 
 
 class Indexer:
-    def __init__(self, session: Session, run_id: str | None = None, force: bool = False):
-        self.s, self.run_id, self.force = session, run_id, force
+    def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
+                 categories: set[str] | None = None):
+        self.s, self.run_id, self.force, self.categories = session, run_id, force, categories
         self.stats = {"chunks": 0, "skipped_expired": 0, "pages": 0, "pruned_expired": 0}
 
     def run(self, codes: list[str]) -> dict:
@@ -43,6 +44,8 @@ class Indexer:
             client.delete(COLLECTION_NAME, points_selector=models.FilterSelector(filter=expired))
 
         q = select(KbChunk).where(KbChunk.airline.in_(codes))
+        if self.categories:
+            q = q.where(KbChunk.category.in_(self.categories))
         if not self.force:
             q = q.where(KbChunk.indexed_at.is_(None))
         chunks = list(self.s.exec(q.order_by(KbChunk.url_id, KbChunk.chunk_index)).all())

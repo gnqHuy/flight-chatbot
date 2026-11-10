@@ -39,7 +39,13 @@ def import_categories(session: Session, codes: list[str], csv_paths: dict[str, s
         airline = session.exec(select(Airline).where(Airline.code == code)).first()
         if not airline:
             raise RuntimeError(f"Chưa có hãng {code} trong bảng airlines — chạy kb.reset_tables (tự seed)")
-        rows = _rows(code, (csv_paths or {}).get(code))
+        csv_path = (csv_paths or {}).get(code)
+        rows = _rows(code, csv_path)
+        if not csv_path:     # khuyến mãi đi luồng riêng (run promo, lấy từ trang danh sách) → bỏ khỏi luồng chính
+            n_promo = sum(1 for r in rows if (r.get("category") or "") == "promotion")
+            rows = [r for r in rows if (r.get("category") or "") != "promotion"]
+            if n_promo:
+                logger.info("[import] %s: bỏ %d URL khuyến mãi (khuyến mãi lấy riêng bằng `run promo`)", code, n_promo)
         origin = Counter(r.get("origin") or "csv" for r in rows)
         active_origin = Counter(r.get("origin") or "csv" for r in rows
                                 if (r.get("category") or "review") not in ("exclude", "review"))
@@ -75,7 +81,7 @@ def import_categories(session: Session, codes: list[str], csv_paths: dict[str, s
         keep = {(r.get("url") or "").strip() for r in rows}
         deactivated = 0
         for url, obj in existing.items():
-            if url not in keep and obj.is_active:
+            if url not in keep and obj.is_active and obj.category != "promotion":   # khuyến mãi do run promo quản
                 obj.is_active, obj.updated_at = False, now
                 session.add(obj)
                 deactivated += 1

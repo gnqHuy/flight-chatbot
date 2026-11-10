@@ -23,7 +23,7 @@ class Route(BaseModel):
 
 
 class Promo(BaseModel):
-    promo_name: str
+    promo_name: str = Field(description="Tên chương trình, đúng như tiêu đề trang")
     promo_code: Optional[str] = Field(description="Mã nhập khi thanh toán; null nếu không có")
     booking_start: Optional[str] = Field(description="Ngày bắt đầu đặt vé YYYY-MM-DD; null nếu không ghi")
     booking_end: Optional[str] = Field(description="Ngày kết thúc đặt vé YYYY-MM-DD; null nếu không ghi")
@@ -32,8 +32,10 @@ class Promo(BaseModel):
     routes: list[Route] = Field(description="Các chặng áp dụng nếu trang liệt kê cụ thể; [] nếu không")
     markets: list[str] = Field(description="Thị trường/quốc gia áp dụng nếu nêu chung, vd ['Hàn Quốc']; [] nếu không")
     fare_classes: list[str] = Field(description="Hạng vé áp dụng, vd ['Economy']; [] nếu không nêu")
-    discount_text: Optional[str] = Field(description="Mức ưu đãi, vd 'giảm 30%', 'đồng giá 499.000 VND'")
-    conditions: str = Field(description="Điều kiện áp dụng chính, tóm gọn")
+    discount_text: Optional[str] = Field(description="Mức ưu đãi cụ thể, vd 'giảm 30%', 'đồng giá 499.000 VND', "
+                                                     "'hoàn 200.000 VND cho hoá đơn từ 5.000.000 VND'")
+    conditions: str = Field(description="Điều kiện áp dụng chính, tóm gọn: đối tượng (chủ thẻ nào, hạng hội viên), "
+                                        "kênh mua, đầu BIN, giới hạn số lần, chặng / hạng vé…")
 
 
 class PageDoc(BaseModel):
@@ -47,9 +49,18 @@ class PageDoc(BaseModel):
     sections: list[Section]
 
 
-class PromoPageDoc(PageDoc):
-    promo: Optional[Promo] = Field(description="Thông tin chương trình khuyến mãi; null nếu trang không phải "
-                                               "1 chương trình cụ thể")
+class PromoPageDoc(BaseModel):
+    """Trang khuyến mãi. `promo` BẮT BUỘC (không Optional) và đứng TRƯỚC sections: khi được phép null, gpt-4o-mini
+    trả null cho hầu hết ưu đãi thanh toán / đối tác (VN 11/2026: 28/34 trang) dù trang ghi rõ mức hoàn, đầu BIN…"""
+    title: str
+    summary: str = Field(description="1–2 câu (≤ 40 từ): trang nói về gì, của hãng nào")
+    is_substantive: bool = Field(description="false nếu trang không có thông tin thực chất (chỉ danh sách link, "
+                                             "lời chào, trang lỗi) — khi đó sections = []")
+    scope: Literal["domestic", "international", "both", "unknown"]
+    effective_date: Optional[str] = Field(description="Ngày bắt đầu hiệu lực YYYY-MM-DD nếu trang ghi rõ; null")
+    valid_until: Optional[str] = Field(description="Ngày hết hiệu lực YYYY-MM-DD nếu trang ghi rõ; null")
+    promo: Promo = Field(description="Thông tin chương trình ưu đãi của trang (luôn điền)")
+    sections: list[Section]
 
 
 class PartDoc(BaseModel):

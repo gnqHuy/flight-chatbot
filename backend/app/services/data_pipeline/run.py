@@ -11,6 +11,12 @@ Chạy pipeline xây kho tri thức.
     python -m app.services.data_pipeline.run all --sample 9 --until extract   # 3 URL/hãng, chỉ tải + trích (không LLM)
     python -m app.services.data_pipeline.run all --sample 30 --category policy  # 10 URL policy/hãng, đủ luồng
 
+    python -m app.services.data_pipeline.run promo                # LUỒNG KHUYẾN MÃI: đọc trang danh sách khuyến mãi
+                                                                   # → thêm/tắt URL → fetch … index (chỉ khuyến mãi)
+    python -m app.services.data_pipeline.run promo --until extract # tìm + tải + trích, chưa gọi LLM
+    python -m app.services.data_pipeline.run promo --airline VN --page https://www.vietnamairlines.com/vn/vi/monthly-offers
+                                                                  # chạy thử 1 trang danh sách (không tắt bài nào)
+
 Kết quả mỗi bước nằm trong DB (crawler_urls, crawler_staging, kb_chunks, flight_promotions, pipeline_runs) + Qdrant.
 
 Mỗi bước chỉ xử lý URL đang ở trạng thái phù hợp → bị ngắt giữa chừng chạy lại đúng lệnh là đi tiếp.
@@ -35,6 +41,7 @@ from app.database.models.pipeline_run import PipelineRun
 
 logger = logging.getLogger("kb")
 STAGES = ["import", "fetch", "extract", "format", "chunk", "index"]
+PROMO_STAGES = STAGES[1:]          # run promo: tìm link khuyến mãi (thay cho import) → fetch → … → index
 
 
 def _run_stage(stage: str, s: Session, codes: list[str], a: argparse.Namespace, run_id: str) -> dict:
@@ -44,19 +51,19 @@ def _run_stage(stage: str, s: Session, codes: list[str], a: argparse.Namespace, 
         return import_categories(s, codes, csv_paths, a.verified_only)
     if stage == "fetch":
         from app.services.data_pipeline.steps.fetcher import Fetcher
-        return asyncio.run(Fetcher(s, run_id, a.force, a.retry_errors, a.limit, a.sample_ids).run(codes))
+        return asyncio.run(Fetcher(s, run_id, a.force, a.retry_errors, a.limit, a.sample_ids, a.categories).run(codes))
     if stage == "extract":
         from app.services.data_pipeline.steps.extractor import Extractor
-        return Extractor(s, run_id, a.force).run(codes)
+        return Extractor(s, run_id, a.force, a.categories).run(codes)
     if stage == "format":
         from app.services.data_pipeline.steps.formatter import Formatter
-        return asyncio.run(Formatter(s, run_id, a.force, a.limit).run(codes))
+        return asyncio.run(Formatter(s, run_id, a.force, a.limit, categories=a.categories).run(codes))
     if stage == "chunk":
         from app.services.data_pipeline.steps.chunker import Chunker
-        return Chunker(s, run_id, a.force, a.include_review).run(codes)
+        return Chunker(s, run_id, a.force, a.include_review, a.categories).run(codes)
     if stage == "index":
         from app.services.data_pipeline.steps.indexer import Indexer
-        return Indexer(s, run_id, a.force).run(codes)
+        return Indexer(s, run_id, a.force, a.categories).run(codes)
     raise ValueError(stage)
 
 
@@ -129,7 +136,7 @@ def report(s: Session) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Pipeline xây kho tri thức hãng bay")
-    ap.add_argument("stage", choices=STAGES + ["all", "report"])
+    ap.add_argument("stage", choices=STAGES + ["all", "promo", "report"])
     ap.add_argument("--airline", nargs="*", default=["VN", "VJ", "QH"])
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--retry-errors", action="store_true")
@@ -141,13 +148,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--until", choices=STAGES, help="(all) dừng sau bước này, vd --until extract: không gọi LLM")
     ap.add_argument("--seed", type=int, default=42, help="(--sample) đổi seed để lấy mẫu khác")
     ap.add_argument("--category", nargs="+", metavar="CAT",
-                    help="(fetch) chỉ tải URL thuộc các category này, vd --category policy service. "
-                         "Các bước sau xử lý những gì đã tải")
+                    help="chỉ xử lý URL thuộc các category này ở mọi bước, vd --category policy service")
+    ap.add_argument("--page", nargs="+", metavar="URL",
+                    help="(promo) chỉ đọc các trang danh sách khuyến mãi này; không tắt khuyến mãi ở trang khác")
     ap.add_argument("--from-csv", metavar="DIR", help="(import) nạp {DIR}/{HÃNG}_categories.csv đã sửa tay thay vì "
                                                      "tự phân loại từ crawler_logs")
     a = ap.parse_args(argv)
     codes = [c.upper() for c in a.airline]
     a.sample_ids = None
+    a.categories = set(a.category) if a.category else None
+    if a.stage == "promo":
+        a.categories = {"promotion"}
 
     with Session(engine) as s:
         if a.stage == "report":
@@ -159,12 +170,19 @@ def main(argv: list[str] | None = None) -> int:
         stats: dict = {}
         try:
             stages = STAGES[: STAGES.index(a.until) + 1] if a.until else STAGES
-            for stage in (stages if a.stage == "all" else [a.stage]):
+            if a.stage == "promo":
+                logger.info("━━━ PROMO: TÌM LINK TỪ TRANG DANH SÁCH KHUYẾN MÃI ━━━")
+                from app.services.data_pipeline.discovery.promo_lists import acollect, sync_to_db
+                a.sample_ids, stats["promo"] = sync_to_db(s, asyncio.run(acollect(codes, pages=a.page)),
+                                                          deactivate=not a.page)
+                run.pipeline_type = "promo"
+            for stage in ([x for x in stages if x in PROMO_STAGES] if a.stage == "promo"
+                          else stages if a.stage == "all" else [a.stage]):
                 logger.info("━━━ %s ━━━", stage.upper())
-                if stage == "fetch" and a.sample:
+                if stage == "fetch" and a.stage == "promo":
+                    pass                                   # sample_ids = các bài khuyến mãi đang chạy
+                elif stage == "fetch" and a.sample:
                     a.sample_ids = pick_sample(s, codes, a.sample, a.seed, a.category)
-                elif stage == "fetch" and a.category:
-                    a.sample_ids = set(s.exec(select(CrawlerUrl.id).where(CrawlerUrl.category.in_(a.category))).all())
                 stats[stage] = _run_stage(stage, s, codes, a, run.id)
                 run.stage_stats = dict(stats)
                 s.add(run)
