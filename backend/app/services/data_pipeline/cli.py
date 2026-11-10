@@ -342,9 +342,11 @@ def _inspect_extract(argv: list[str]) -> int:
     parser.add_argument("--file", help="file chứa URL, 1 dòng 1 URL (dòng bắt đầu bằng # bị bỏ qua)")
     parser.add_argument("--brief", action="store_true", help="chỉ in bảng tóm tắt, không in toàn văn")
     parser.add_argument("--vision", action="store_true",
-                        help="trang bị đánh IMAGE_ONLY → đọc chữ trong ảnh bằng LLM thị giác (tốn token, xem vision.py)")
+                        help="trang bị đánh IMAGE_ONLY → đọc chữ trong ảnh bằng LLM thị giác "
+                             "(tốn token, xem vision.py)")
     parser.add_argument("--debug", action="store_true",
-                        help="in cấu trúc HTML nhận được (độ dài chữ theo từng vùng) — để tìm vì sao trang bị trích rỗng")
+                        help="in cấu trúc HTML nhận được (độ dài chữ theo từng vùng) — "
+                             "để tìm vì sao trang bị trích rỗng")
     parser.add_argument("--save", action="store_true",
                         help="ghi kết quả vào crawler_staging cho URL đã có trong crawler_urls (không thêm URL mới)")
     args = parser.parse_args(argv)
