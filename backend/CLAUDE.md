@@ -76,9 +76,11 @@ dp inspect search "câu hỏi" --airline VN
 dp inspect trace "câu hỏi" --out trace.txt  # rerank chậm: ~1,5–3 phút/câu trên CPU
 dp discover crawl|categorize|compare …
 ```
-Hàm soát lỗi ở `inspect/` (chỉ đọc, trả dataclass), chữ in ở `render.py`, argparse chỉ ở `cli.py`.
-`tools/*` và `run.py` chỉ còn chuyển sang CLI (xoá ở G5). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk
-cùng điểm KHÔNG cố định giữa các lần gọi.
+3 lớp: logic (`steps/`, `discovery/`, `inspect/` — chỉ đọc, trả dataclass; `admin.py` — reset bảng) →
+`pipeline.py` (điều phối) → `cli.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; chữ in ở `render.py`).
+Thêm lệnh mới: hàm trả dữ liệu ở module logic + hàm `render.*_text` + handler trong `cli.COMMANDS`
+(`tests/test_cli.py` tự kiểm `--help` mọi lệnh). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk cùng điểm
+KHÔNG cố định giữa các lần gọi.
 
 ## Luồng khuyến mãi riêng — `discovery/promo_lists.py`
 Khuyến mãi KHÔNG đi luồng chính. `run promo` đọc trang danh sách khuyến mãi (`PROMO_LIST_PAGES`), lấy:
@@ -101,7 +103,7 @@ Test offline: `tests/test_inspect_promos.py` dùng `tests/fixtures/vn_monthly_of
 ## Trạng thái (10/11/2026)
 - VN monthly-offers: chạy thật OK — 21 trang + 13 popup, 35 dòng `flight_promotions`, index xong.
 - Test: 43/43 qua (kb e2e + admin + cli/parsing/inspect promos). `tests/` bị `.gitignore` (dòng 67 file gốc)
-  → test KHÔNG nằm trong commit.
+  — CỐ Ý, không đưa test vào repo; đừng `git add -f` test.
 
 ## Việc còn mở
 1. Chạy thử khuyến mãi VJ, QH (`dp promo list VJ QH --html`), sửa selector / PROMO_PATH nếu thiếu; rồi `run promo`
@@ -111,8 +113,6 @@ Test offline: `tests/test_inspect_promos.py` dùng `tests/fixtures/vn_monthly_of
    dọn URL VJ trùng newweb/www; xem trang VJ "Mua trước hành lý" (chunk điểm ~0).
 3. gpt-4o-mini đôi khi không tách section theo mục đánh số / bảng → cân nhắc tách chunk theo mục đánh số hoặc
    đổi gpt-4.1-mini.
-4. Refactor pipeline theo `REFACTOR_PLAN.md` (nhánh `refactor/pipeline-cli`): G1 xong (cửa vào
-   `python -m app.services.data_pipeline <nhóm> <lệnh>`, lệnh cũ vẫn chạy); G2 xong (`storage.py`, `parsing.py`,
-   hết import vòng); G3 xong (`pipeline.py`, `options.py`, `report.py`, `render.py`; `run.py` chỉ còn chuyển
-   sang CLI); G4 xong (`inspect/`, `discovery/compare.py`, bỏ `main()` trong discovery); tiếp theo G5 (xoá
-   `run.py`, `tools/`; `tools/reset_tables.py` → `admin.py`).
+4. Refactor pipeline theo `REFACTOR_PLAN.md` (nhánh `refactor/pipeline-cli`): G1–G5 xong (lệnh cũ
+   `….run`, `….tools.*`, `….discovery.*` đã bỏ). Còn G6 (tuỳ chọn): API admin chạy nền `pipeline.run_promo`,
+   xem tiến độ qua `pipeline_runs.stage_stats`.

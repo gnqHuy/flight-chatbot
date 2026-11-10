@@ -1,6 +1,6 @@
 """
 Dựng chữ để in (CLI). Không đọc DB, không gọi mạng — nhận dữ liệu đã tính sẵn (report.py, inspect/*, discovery/*).
-Mỗi hàm trả 1 chuỗi (nhiều dòng); định dạng giữ đúng như các tool cũ trong tools/.
+Mỗi hàm trả 1 chuỗi (nhiều dòng); định dạng giữ đúng như các tool cũ (tools/, trước refactor).
 """
 from __future__ import annotations
 

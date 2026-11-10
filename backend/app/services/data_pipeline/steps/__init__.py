@@ -1,5 +1,5 @@
 """
-6 bước pipeline kho tri thức, theo thứ tự chạy (điều phối: data_pipeline/run.py):
+6 bước pipeline kho tri thức, theo thứ tự chạy (điều phối: data_pipeline/pipeline.py):
 
     importer.py   1. import   crawler_logs/{HÃNG}_all.jsonl → bảng crawler_urls (kèm category)
     fetcher.py    2. fetch    tải HTML (HTTP tĩnh / Playwright)

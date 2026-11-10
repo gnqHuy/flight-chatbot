@@ -1,12 +1,11 @@
 """
-Xoá & tạo lại các bảng của pipeline kho tri thức (DB hiện không có dữ liệu cần giữ).
+Quản trị bảng pipeline kho tri thức. GHI / XOÁ DỮ LIỆU — CLI bắt buộc --yes:
 
-    python -m app.services.data_pipeline.tools.reset_tables            # bảng Postgres
-    python -m app.services.data_pipeline.tools.reset_tables --qdrant   # + xoá collection Qdrant
+    python -m app.services.data_pipeline admin reset --yes            # xoá & tạo lại bảng Postgres
+    python -m app.services.data_pipeline admin reset --qdrant --yes   # + xoá collection Qdrant
 
 create_all() KHÔNG sửa bảng đã có → phải drop rồi tạo lại khi đổi cột.
 """
-import argparse
 import logging
 
 from sqlalchemy import text
@@ -29,7 +28,8 @@ def seed_airlines(session: Session) -> None:
     session.commit()
 
 
-def reset(qdrant: bool = False) -> None:
+def reset_tables(qdrant: bool = False) -> None:
+    """DROP + tạo lại TABLES (mất toàn bộ dữ liệu kho tri thức), seed bảng airlines; qdrant=True: xoá collection."""
     with engine.begin() as conn:
         for t in TABLES:
             conn.execute(text(f'DROP TABLE IF EXISTS "{t}" CASCADE'))
@@ -43,10 +43,3 @@ def reset(qdrant: bool = False) -> None:
         if get_client().collection_exists(COLLECTION_NAME):
             get_client().delete_collection(COLLECTION_NAME)
         logger.info("Đã xoá collection Qdrant %s", COLLECTION_NAME)
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--qdrant", action="store_true", help="xoá luôn collection Qdrant")
-    reset(ap.parse_args().qdrant)

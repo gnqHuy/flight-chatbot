@@ -12,43 +12,15 @@ Cờ chung (đặt TRƯỚC tên nhóm): -q chỉ in cảnh báo, -v in cả DEB
 `<lệnh> --help` in trợ giúp của lệnh đó.
 
 Chỉ file này dùng argparse / print: mỗi lệnh đọc tham số → gọi pipeline.py / report.py / inspect/* /
-discovery/* → in bằng render.py. Riêng `admin reset` còn gọi khối __main__ của tools/reset_tables.py
-(G5 chuyển sang admin.py).
+discovery/* / admin.py → in bằng render.py.
 """
 import argparse
-import importlib
 import logging
-import runpy
 import sys
 from collections.abc import Callable
 
 PKG = "app.services.data_pipeline"
 PROG = f"python -m {PKG}"
-
-
-def _exit_code(code) -> int:
-    if code is None:
-        return 0
-    if isinstance(code, int):
-        return code
-    print(code, file=sys.stderr)          # sys.exit("thông báo") → in ra như Python vẫn làm
-    return 1
-
-
-def _legacy(module: str, prog: str, argv: list[str], *, call_main: bool = True) -> int:
-    """Chạy điểm vào cũ với argv đã cho. sys.argv được đặt tạm vì các main() cũ tự đọc sys.argv."""
-    old_argv = sys.argv
-    sys.argv = [f"{PROG} {prog}", *argv]
-    try:
-        if call_main:
-            main = importlib.import_module(f"{PKG}.{module}").main
-            return _exit_code(main())
-        runpy.run_module(f"{PKG}.{module}", run_name="__main__", alter_sys=False)   # file chỉ có khối __main__
-        return 0
-    except SystemExit as e:
-        return _exit_code(e.code)
-    finally:
-        sys.argv = old_argv
 
 
 # ── lệnh con ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -414,7 +386,7 @@ def _admin_reset(argv: list[str]) -> int:
     ap.add_argument("--qdrant", action="store_true", help="xoá luôn collection Qdrant")
     ap.add_argument("--yes", action="store_true", help="xác nhận xoá; thiếu cờ này chỉ in những gì sẽ bị xoá")
     a = ap.parse_args(argv)
-    from app.services.data_pipeline.tools.reset_tables import TABLES
+    from app.services.data_pipeline.admin import TABLES, reset_tables
     targets = [f"bảng {t}" for t in TABLES]
     if a.qdrant:
         from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME
@@ -423,7 +395,8 @@ def _admin_reset(argv: list[str]) -> int:
         print("Sẽ XOÁ (rồi tạo lại rỗng):\n" + "\n".join(f"  - {t}" for t in targets)
               + "\nChạy lại kèm --yes để thực hiện.")
         return 1
-    return _legacy("tools.reset_tables", "admin reset", ["--qdrant"] if a.qdrant else [], call_main=False)
+    reset_tables(qdrant=a.qdrant)
+    return 0
 
 
 # nhóm → {lệnh → (mô tả, hàm)};  nhóm có lệnh "" là lệnh không có lệnh con (run, report)
