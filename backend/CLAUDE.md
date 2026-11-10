@@ -25,7 +25,7 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
   `kb_chunks`, `flight_promotions`, `pipeline_runs`) của DB trong `.env` (`flight_chatbot` — dữ liệu thử);
   Qdrant dùng `:memory:` nên không đụng collection thật. Không có `ALLOW_DESTRUCTIVE_TESTS=1` → test kb tự skip.
 - Không ghi log ra file trong pipeline. Không in / commit mật khẩu, `OPENAI_API_KEY` (ví dụ lệnh: dùng `***`).
-- Thử extract không thêm URL vào DB: `tools/try_extract` KHÔNG kèm `--save`.
+- Thử extract không thêm URL vào DB: `dp inspect extract` KHÔNG kèm `--save`.
 - Windows: psycopg async (checkpointer LangGraph) cần SelectorEventLoop, Playwright cần ProactorEventLoop
   (đã xử lý trong `run_dev.py`, `tests/conftest.py::selector_event_loop` — đừng đặt SelectorEventLoop toàn cục).
 - Dùng Git Bash; không có `psql` → query bằng pgAdmin hoặc script Python.
@@ -66,13 +66,19 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
   Mọi bước có chữ ký `Bước(session, opts: PipelineOptions, run_id)` + `.run()` (`options.py`). `categories=None`:
   fetch → `PIPELINE_CATEGORIES`, các bước sau → KHÔNG lọc (gồm cả promotion). Báo cáo: `report.py` + `render.py`.
 
-Lệnh hay dùng:
+Lệnh hay dùng — MỘT cửa vào `python -m app.services.data_pipeline <nhóm> <lệnh>` (viết tắt `dp`; `dp --help`):
 ```
-python -m app.services.data_pipeline.run all --sample 30 --category policy
-python -m app.services.data_pipeline.run report
-python -m app.services.data_pipeline.tools.review_page <phần URL> --show
-python -m app.services.data_pipeline.tools.trace_query "câu hỏi" --out trace.txt
+dp run all --sample 30 --category policy
+dp report
+dp inspect page <phần URL> --show          # vì sao NEEDS_REVIEW (--needs-review: mọi trang)
+dp inspect extract URL… [--debug]          # thử fetch + extract, không ghi DB (trừ --save)
+dp inspect search "câu hỏi" --airline VN
+dp inspect trace "câu hỏi" --out trace.txt  # rerank chậm: ~1,5–3 phút/câu trên CPU
+dp discover crawl|categorize|compare …
 ```
+Hàm soát lỗi ở `inspect/` (chỉ đọc, trả dataclass), chữ in ở `render.py`, argparse chỉ ở `cli.py`.
+`tools/*` và `run.py` chỉ còn chuyển sang CLI (xoá ở G5). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk
+cùng điểm KHÔNG cố định giữa các lần gọi.
 
 ## Luồng khuyến mãi riêng — `discovery/promo_lists.py`
 Khuyến mãi KHÔNG đi luồng chính. `run promo` đọc trang danh sách khuyến mãi (`PROMO_LIST_PAGES`), lấy:
@@ -84,18 +90,21 @@ Khuyến mãi KHÔNG đi luồng chính. `run promo` đọc trang danh sách khu
 - Khuyến mãi không còn trên trang danh sách → tắt + xoá chunk, điểm Qdrant, dòng `flight_promotions`
   (trừ khi chạy `--page`, hoặc trang danh sách không trả về gì).
 ```
-python -m app.services.data_pipeline.discovery.promo_lists VJ QH --html     # chạy thử, không ghi DB
-python -m app.services.data_pipeline.run promo                               # đủ luồng 3 hãng
-python -m app.services.data_pipeline.run promo --airline VN --page https://www.vietnamairlines.com/vn/vi/monthly-offers
-python -m app.services.data_pipeline.tools.show_promos VN --dump promo.json
+dp promo list VJ QH --html                  # chạy thử, không ghi DB
+dp run promo                                # đủ luồng 3 hãng
+dp run promo --airline VN --page https://www.vietnamairlines.com/vn/vi/monthly-offers
+dp promo status VN [--full --off --url X --dump promo.json]
+dp promo check-vn [--html FILE --show --db] # đối chiếu từng thẻ trang VN với code
 ```
+Test offline: `tests/test_inspect_promos.py` dùng `tests/fixtures/vn_monthly_offers.html` (cắt từ trang thật 11/2026).
 
 ## Trạng thái (10/11/2026)
 - VN monthly-offers: chạy thật OK — 21 trang + 13 popup, 35 dòng `flight_promotions`, index xong.
-- Test: 9/9 qua (kb e2e + admin).
+- Test: 43/43 qua (kb e2e + admin + cli/parsing/inspect promos). `tests/` bị `.gitignore` (dòng 67 file gốc)
+  → test KHÔNG nằm trong commit.
 
 ## Việc còn mở
-1. Chạy thử khuyến mãi VJ, QH (`promo_lists VJ QH --html`), sửa selector / PROMO_PATH nếu thiếu; rồi `run promo`
+1. Chạy thử khuyến mãi VJ, QH (`dp promo list VJ QH --html`), sửa selector / PROMO_PATH nếu thiếu; rồi `run promo`
    để tắt 391 URL khuyến mãi cũ từ jsonl.
 2. Node policy (đề xuất, chưa duyệt): rerank chậm 25–63 s/câu trên CPU → rerank 12 ứng viên, max_length 512;
    chọn chunk: luôn giữ hybrid #1 + ngưỡng tương đối ≥ 30% điểm cao nhất (3–6 chunk) thay MIN_RERANK_SCORE 0.05;
@@ -105,4 +114,5 @@ python -m app.services.data_pipeline.tools.show_promos VN --dump promo.json
 4. Refactor pipeline theo `REFACTOR_PLAN.md` (nhánh `refactor/pipeline-cli`): G1 xong (cửa vào
    `python -m app.services.data_pipeline <nhóm> <lệnh>`, lệnh cũ vẫn chạy); G2 xong (`storage.py`, `parsing.py`,
    hết import vòng); G3 xong (`pipeline.py`, `options.py`, `report.py`, `render.py`; `run.py` chỉ còn chuyển
-   sang CLI); tiếp theo G4 (`inspect/`, bỏ `main()` trong discovery).
+   sang CLI); G4 xong (`inspect/`, `discovery/compare.py`, bỏ `main()` trong discovery); tiếp theo G5 (xoá
+   `run.py`, `tools/`; `tools/reset_tables.py` → `admin.py`).

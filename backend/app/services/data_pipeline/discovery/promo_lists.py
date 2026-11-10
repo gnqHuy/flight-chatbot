@@ -4,9 +4,9 @@ Luồng KHUYẾN MÃI — tìm link bài khuyến mãi đang chạy từ trang d
 Tách khỏi luồng chính sách vì: khuyến mãi đổi hằng tuần, và crawl cả site (discover.py) bỏ sót nhiều bài
 (VN gần như không có link bài khuyến mãi trong sitemap / menu). Trang danh sách = nguồn đầy đủ + mới nhất.
 
-    python -m app.services.data_pipeline.discovery.promo_lists            # chỉ IN link tìm được (không ghi DB)
-    python -m app.services.data_pipeline.discovery.promo_lists VN --html  # + lưu HTML trang danh sách để soát
-    python -m app.services.data_pipeline.run promo                        # tìm + ghi DB + xử lý đủ luồng
+    python -m app.services.data_pipeline promo list            # chỉ IN link tìm được (không ghi DB)
+    python -m app.services.data_pipeline promo list VN --html  # + lưu HTML trang danh sách để soát
+    python -m app.services.data_pipeline run promo                        # tìm + ghi DB + xử lý đủ luồng
 
 Mỗi trang danh sách: mở bằng trình duyệt, cuộn + bấm "Xem thêm", rồi gom link từ 3 nguồn:
   1. selector riêng của hãng (thẻ khuyến mãi, như bản cũ),
@@ -15,8 +15,6 @@ Mỗi trang danh sách: mở bằng trình duyệt, cuộn + bấm "Xem thêm", 
 """
 from __future__ import annotations
 
-import argparse
-import asyncio
 import json
 import logging
 import re
@@ -410,25 +408,3 @@ def _drop_index(url_ids: list[int]) -> None:
             models.FieldCondition(key="url_id", match=models.MatchAny(any=url_ids))])))
     except Exception as e:  # noqa: BLE001
         logger.warning("[promo] không xoá được point Qdrant của khuyến mãi đã tắt: %s", e)
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description="In link bài khuyến mãi tìm được từ trang danh sách (không ghi DB)")
-    ap.add_argument("airline", nargs="*", default=["VN", "VJ", "QH"])
-    ap.add_argument("--html", action="store_true", help="lưu HTML trang danh sách ra promo_list_{HÃNG}_{i}.html")
-    a = ap.parse_args()
-    found = asyncio.run(acollect([c.upper() for c in a.airline], a.html))
-    for code, items in found.items():
-        pages = [p for p in items if isinstance(p, str)]
-        inline = [p for p in items if isinstance(p, dict)]
-        print(f"\n{code}: {len(pages)} trang khuyến mãi (sẽ tải)")
-        for u in pages:
-            print("  " + u)
-        print(f"{code}: {len(inline)} khuyến mãi không có trang riêng (lấy nội dung từ JSON trang danh sách)")
-        for p in inline:
-            print(f"  {p['title'][:90]}  →  {p['url']}")
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    main()

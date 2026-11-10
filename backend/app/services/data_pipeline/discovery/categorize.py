@@ -2,9 +2,9 @@
 
 Không cần crawl lại: đọc crawler_logs/{HÃNG}_all.jsonl (url, title, h1, …). Chỉ dựa vào URL + tiêu đề.
 
-    python -m app.services.data_pipeline.discovery.categorize VN VJ QH          # → lưu thẳng vào DB (crawler_urls)
-    python -m app.services.data_pipeline.discovery.categorize VN --csv          # + xuất CSV để soát bằng Excel
-    python -m app.services.data_pipeline.discovery.categorize VN --no-db --csv  # chỉ xuất CSV, không đụng DB
+    python -m app.services.data_pipeline discover categorize VN VJ QH          # → lưu thẳng vào DB (crawler_urls)
+    python -m app.services.data_pipeline discover categorize VN --csv          # + xuất CSV để soát bằng Excel
+    python -m app.services.data_pipeline discover categorize VN --no-db --csv  # chỉ xuất CSV, không đụng DB
     (discovery/discover.py tự gọi bước này + lưu DB khi crawl xong.)
 
 Loại trang (category) và cách dùng ở giai đoạn 2:
@@ -288,21 +288,3 @@ def run(codes: list[str], csv_out: bool = True, **paths) -> dict[str, Counter]:
             export_csv(code, rows)
         summary[code] = Counter(r["category"] for r in rows)
     return summary
-
-
-if __name__ == "__main__":
-    import argparse
-    import logging
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    ap = argparse.ArgumentParser(description="phân loại URL đã crawl → lưu DB (crawler_urls)")
-    ap.add_argument("codes", nargs="*", default=["VN", "VJ", "QH"])
-    ap.add_argument("--csv", action="store_true", help="xuất thêm crawler_logs/{HÃNG}_categories.csv để soát")
-    ap.add_argument("--no-db", action="store_true", help="không lưu DB")
-    a = ap.parse_args()
-    codes = [c.upper() for c in a.codes]
-    counts = run(codes, csv_out=a.csv)
-    print(summary_table(counts))
-    if a.csv:
-        print(f"→ CSV: {LOG_DIR}/{{HÃNG}}_categories.csv")
-    if not a.no_db:
-        print("→ DB crawler_urls:", save_to_db(codes))

@@ -1,10 +1,10 @@
 """
 Tìm URL website hãng bay (VN, QH, VJ).
 
-    python -m app.services.data_pipeline.discovery.discover VN QH VJ
-    python -m app.services.data_pipeline.discovery.discover VJ --max-pages 500 --no-db
-    python -m app.services.data_pipeline.discovery.discover VN QH VJ --out-dir crawler_logs/new   # chạy thử, so sánh
-    python -m app.services.data_pipeline.discovery.discover VN --seed-file crawler_logs/old/VN_all.jsonl
+    python -m app.services.data_pipeline discover crawl VN QH VJ
+    python -m app.services.data_pipeline discover crawl VJ --max-pages 500 --no-db
+    python -m app.services.data_pipeline discover crawl VN QH VJ --out-dir crawler_logs/new   # chạy thử, so sánh
+    python -m app.services.data_pipeline discover crawl VN --seed-file crawler_logs/old/VN_all.jsonl
         # mở lại + kiểm tra danh sách URL cũ (kể cả URL bản cũ lấy từ API/tab/kho lưu trữ) và tìm thêm từ đó
 
 Luồng cho mỗi hãng:
@@ -334,35 +334,3 @@ async def adiscover_urls(code: str, max_pages: int | None = None, max_depth: int
 
 def discover_urls(code: str, **kw) -> list[dict]:
     return asyncio.run(adiscover_urls(code, **kw))
-
-
-def main() -> None:
-    import argparse
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    ap = argparse.ArgumentParser(description="Tìm URL website hãng bay")
-    ap.add_argument("codes", nargs="+", choices=list(SITES), help="VN QH VJ")
-    ap.add_argument("--max-pages", type=int, help="số trang tối đa được mở (mặc định theo config)")
-    ap.add_argument("--max-depth", type=int, help="độ sâu tối đa (mặc định theo config)")
-    ap.add_argument("--no-sitemap", action="store_true", help="không đọc sitemap, chỉ crawl từ seeds")
-    ap.add_argument("--no-db", action="store_true", help="chỉ ghi file, không lưu bảng crawler_urls")
-    ap.add_argument("--seed-file", help="thêm URL từ file (vd crawler_logs/old/VN_all.jsonl) làm điểm xuất phát; "
-                                        "có thể dùng {code} trong đường dẫn khi chạy nhiều hãng")
-    ap.add_argument("--out-dir", help="ghi kết quả vào thư mục khác (vd crawler_logs/new) để so với lần trước; "
-                                      "kèm --out-dir thì không lưu DB")
-    a = ap.parse_args()
-    if a.out_dir:
-        sites.LOG_DIR, a.no_db = a.out_dir, True
-    for code in a.codes:
-        discover_urls(code, max_pages=a.max_pages, max_depth=a.max_depth, use_sitemap=not a.no_sitemap,
-                      seed_file=a.seed_file.format(code=code) if a.seed_file else None)
-        if not a.no_db:
-            try:
-                from app.services.data_pipeline.discovery.categorize import save_to_db
-                save_to_db([code])
-            except Exception as e:  # noqa: BLE001 — DB chưa sẵn sàng: file vẫn còn, import sau
-                logger.warning(f"[discovery] {code}: chưa lưu được DB ({e}) — chạy sau: "
-                               f"python -m app.services.data_pipeline.run import --airline {code}")
-
-
-if __name__ == "__main__":
-    main()
