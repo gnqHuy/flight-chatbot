@@ -9,6 +9,8 @@ So với ingester cũ (cắt cứng 1.200 ký tự):
   - Khuyến mãi: thêm 1 chunk "thẻ chương trình" (tên, mã, thời gian đặt/bay, chặng, mức ưu đãi).
   - embed_text = tiền tố ngữ cảnh [Hãng | Loại | Trang > Mục | phạm vi] + tóm tắt trang + nội dung.
   - Metadata: airline, category, scope, valid_until(_int), priority, section, url... → lọc ở Qdrant.
+Đọc: crawler_staging FORMATTED (+ NEEDS_REVIEW khi --include-review, + đã chunk khi --force).
+Ghi: kb_chunks (xoá chunk cũ của trang rồi thêm), flight_promotions (trang khuyến mãi), crawler_staging CHUNKED.
 """
 import logging
 import re
@@ -28,48 +30,176 @@ from app.services.data_pipeline.config import (
 from app.services.data_pipeline.options import PipelineOptions
 
 logger = logging.getLogger(__name__)
-NAMESPACE = uuid.UUID("6f1c2a52-6f0e-4f7e-9a3b-6c1f0d2b9e11")
 
-
+NAMESPACE = uuid.UUID("6f1c2a52-6f0e-4f7e-9a3b-6c1f0d2b9e11")   # id chunk = uuid5(NAMESPACE, "url#i") — ổn định
+LOWEST_PRIORITY = 9                  # category không có trong CATEGORY_PRIORITY
+PROMO_CODE_MAX_CHARS = 50            # độ dài cột flight_promotions.promo_code
 URL_IN_PARENS = re.compile(r"\s*\(https?://[^\s)]+\)")
+HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+HEADING_AFTER_FIRST_LINE = re.compile(r"\n\s*#{1,6}\s")
+SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+# "Thời gian áp dụng: 01/01/2026 – 31/12/2026", "Hiệu lực từ 1/1/2026 đến hết 31/3/2026"
+APPLY_DATES = re.compile(r"(?:Thời gian áp dụng|Hiệu lực)\s*:?\s*(?:từ\s*)?(\d{1,2}/\d{1,2}/\d{4})\s*"
+                         r"(?:[–-]|đến(?: hết)?)\s*(\d{1,2}/\d{1,2}/\d{4})", re.I)
+PROMO_CARD_PATH = ["Thông tin chương trình"]
 
 
-def ntok(text: str) -> int:
-    return int(len(text or "") / CHARS_PER_TOKEN) + 1
+class Chunker:
+    def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        self.session, self.run_id, self.codes = session, run_id, opts.airlines
+        self.force, self.include_review = opts.force, opts.include_review
+        self.categories = opts.categories                                # None = mọi category
+        self.stats = {"pages": 0, "chunks": 0, "promotions": 0}
+
+    def run(self) -> dict:
+        for staging, url_row in self.session.exec(self._query()).all():
+            code = url_row.airline.code
+            if code not in self.codes or not staging.formatted:
+                continue
+            if self.categories and url_row.category not in self.categories:
+                continue
+            self._chunk_page(staging, url_row, code)
+        logger.info("[chunk] %s", self.stats)
+        return dict(self.stats)
+
+    def _query(self):
+        states = ["FORMATTED"]
+        if self.include_review:
+            states += ["NEEDS_REVIEW"]
+        if self.force:
+            states += ["CHUNKED", "INDEXED"]
+        return (select(CrawlerStaging, CrawlerUrl)
+                .join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)
+                .where(CrawlerStaging.status.in_(states)))
+
+    def _chunk_page(self, staging: CrawlerStaging, url_row: CrawlerUrl, code: str) -> None:
+        chunks = build_chunks(staging.formatted, url_row, code, "page")
+        self.session.exec(delete(KbChunk).where(KbChunk.url_id == url_row.id))
+        for chunk in chunks:
+            self.session.add(KbChunk(url_id=url_row.id, airline=code, category=url_row.category, **chunk))
+        if url_row.category == "promotion" and _upsert_promotion(self.session, url_row, staging.formatted,
+                                                                 staging.extracted_text or ""):
+            self.stats["promotions"] += 1
+        staging.status, staging.n_chunks, staging.indexed_at = "CHUNKED", len(chunks), None
+        staging.pipeline_run_id = self.run_id or staging.pipeline_run_id
+        staging.updated_at = datetime.now(timezone.utc)
+        self.session.add(staging)
+        self.session.commit()
+        self.stats["pages"] += 1
+        self.stats["chunks"] += len(chunks)
 
 
-def parse_date(s) -> date | None:
-    if not s:
-        return None
-    try:
-        return datetime.strptime(str(s)[:10], "%Y-%m-%d").date()
-    except ValueError:
-        return None
+# ── dựng chunk ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def build_chunks(doc: dict, url_row: CrawlerUrl, code: str, doc_type: str) -> list[dict]:
+    """JSON 1 trang → danh sách chunk (cột của kb_chunks: id, text, parent_text, embed_text, meta…)."""
+    title = doc.get("title") or url_row.title or ""
+    scope = doc.get("scope") or "unknown"
+    if url_row.category == "promotion":
+        valid_until = promo_valid_until(doc)
+    else:
+        valid_until = _date_str(doc.get("valid_until"))
+    page = {
+        "title": title, "scope": scope, "valid_until": valid_until,
+        "valid_until_int": int(valid_until.replace("-", "")) if valid_until else NO_EXPIRY,
+        "airline_name": AIRLINES.get(code, {}).get("name", code),
+        "summary": (doc.get("summary") or "").strip(),
+    }
+    pieces = _pieces(doc, url_row, title)
+    return [_chunk(i, path, text, parent, doc, url_row, code, doc_type, page)
+            for i, (path, text, parent) in enumerate(pieces)]
 
 
-def _is_faq(text: str) -> bool:
-    return text.lstrip().startswith("Hỏi:")
+def _pieces(doc: dict, url_row: CrawlerUrl, title: str) -> list[tuple[list[str], str, str | None]]:
+    """(path, text, parent_text) theo thứ tự: thẻ chương trình (khuyến mãi) → các section (gộp nhỏ, cắt lớn)."""
+    pieces: list[tuple[list[str], str, str | None]] = []
+    if url_row.category == "promotion" and doc.get("promo"):
+        pieces.append((PROMO_CARD_PATH, _promo_card(doc["promo"]), None))
+    for section in _merge_small(_split_headings(doc.get("sections") or [], title)):
+        if ntok(section["text"]) <= CHUNK_MAX_TOKENS:
+            pieces.append((section["path"], section["text"], None))
+            continue
+        parts = _split_large(section["text"])
+        for i, part in enumerate(parts):
+            parent = _parent_window(parts, i) if len(parts) > 1 else None
+            pieces.append((section["path"], part, parent))
+    return pieces
 
 
-def _common_prefix(a: list[str], b: list[str]) -> list[str]:
-    out = []
-    for x, y in zip(a, b):
-        if x != y:
-            break
-        out.append(x)
+def _chunk(i: int, path: list[str], text: str, parent: str | None, doc: dict, url_row: CrawlerUrl, code: str,
+           doc_type: str, page: dict) -> dict:
+    section = " > ".join(path)
+    category_label = CATEGORY_LABEL.get(url_row.category, url_row.category)
+    header_parts = [page["airline_name"], category_label,
+                    f"{page['title']} > {section}" if section else page["title"],
+                    SCOPE_LABEL.get(page["scope"], "")]
+    header = " | ".join(part for part in header_parts if part)
+    body = URL_IN_PARENS.sub("", text)        # link tài liệu: giữ trong text/parent_text, bỏ khỏi vector
+    if page["summary"]:
+        embed_text = f"[{header}]\n{page['summary']}\n{body}"
+    else:
+        embed_text = f"[{header}]\n{body}"
+    meta = {
+        "airline": code, "airline_name": page["airline_name"], "category": url_row.category,
+        "scope": page["scope"], "title": page["title"], "section": section, "source_url": url_row.url,
+        "url_id": url_row.id, "doc_type": doc_type, "effective_date": doc.get("effective_date"),
+        "valid_until": page["valid_until"], "valid_until_int": page["valid_until_int"],
+        "priority": CATEGORY_PRIORITY.get(url_row.category, LOWEST_PRIORITY), "is_faq": _is_faq(text),
+        "chunk_index": i,
+    }
+    return {
+        "id": uuid.uuid5(NAMESPACE, f"{url_row.url}#{i}"), "chunk_index": i, "section_path": section,
+        "text": text, "parent_text": parent, "embed_text": embed_text, "meta": meta,
+        "token_count": ntok(embed_text), "valid_until": page["valid_until"],
+    }
+
+
+def _split_headings(sections: list[dict], title: str) -> list[dict]:
+    """Phòng khi LLM viết dòng tiêu đề (#, ##) bên trong `text` thay vì tách section: tách lại theo các dòng đó,
+    tên mục đưa vào path. Dòng tiêu đề trùng tiêu đề trang thì bỏ."""
+    out: list[dict] = []
+    for section in sections:
+        base_path, text = list(section.get("path") or []), section.get("text") or ""
+        has_heading = HEADING.search(text.split("\n", 1)[0]) or HEADING_AFTER_FIRST_LINE.search(text)
+        if not has_heading:
+            out.append(section)
+            continue
+        path, buffer = base_path, []
+        for line in text.split("\n"):
+            match = HEADING.match(line)
+            if not match:
+                buffer.append(line)
+                continue
+            _append_if_text(out, path, buffer)
+            buffer = []
+            if not _same_heading(match.group(1), title):
+                path = base_path + [match.group(1)]
+        _append_if_text(out, path, buffer)
     return out
 
 
+def _append_if_text(out: list[dict], path: list[str], lines: list[str]) -> None:
+    text = "\n".join(lines).strip()
+    if text:
+        out.append({"path": path, "text": text})
+
+
+def _same_heading(a: str, b: str) -> bool:
+    """Tiêu đề trùng (chứa nhau, không phân biệt hoa thường) — vd dòng "# Hành lý" trong trang "Hành lý xách tay"."""
+    a, b = a.lower().strip(), b.lower().strip()
+    return bool(a) and (a in b or b in a)
+
+
 def _merge_small(sections: list[dict]) -> list[dict]:
-    max_c = CHUNK_MAX_TOKENS
+    """Gộp section nhỏ (< CHUNK_MIN_TOKENS) vào section kế trước cùng mục cấp 1, miễn tổng ≤ CHUNK_MAX_TOKENS.
+    Không gộp hỏi–đáp. Section sau mang tên mục riêng → thêm dòng "Tên mục:" trước nội dung."""
     merged: list[dict] = []
-    for s in sections:
-        path, text = list(s.get("path") or []), (s.get("text") or "").strip()
+    for section in sections:
+        path, text = list(section.get("path") or []), (section.get("text") or "").strip()
         if not text:
             continue
         last = merged[-1] if merged else None
-        if (last and not _is_faq(text) and not _is_faq(last["text"]) and ntok(last["text"]) < CHUNK_MIN_TOKENS
-                and ntok(last["text"]) + ntok(text) <= max_c and last["path"][:1] == path[:1]):
+        if last and _can_merge(last, path, text):
             label = path[-1] if path and path != last["path"] else ""
             last["text"] += "\n" + (f"{label}:\n" if label else "") + text
             last["path"] = _common_prefix(last["path"], path) or last["path"][:1]
@@ -78,36 +208,21 @@ def _merge_small(sections: list[dict]) -> list[dict]:
     return merged
 
 
-HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+def _can_merge(last: dict, path: list[str], text: str) -> bool:
+    if _is_faq(text) or _is_faq(last["text"]):
+        return False
+    last_tokens = ntok(last["text"])
+    return (last_tokens < CHUNK_MIN_TOKENS and last_tokens + ntok(text) <= CHUNK_MAX_TOKENS
+            and last["path"][:1] == path[:1])
 
 
-def _split_headings(sections: list[dict], title: str) -> list[dict]:
-    """Phòng khi LLM viết dòng tiêu đề (#, ##) bên trong `text` thay vì tách section: tách lại theo các dòng đó,
-    tên mục đưa vào path. Dòng tiêu đề trùng tiêu đề trang thì bỏ."""
-    def same(a: str, b: str) -> bool:
-        a, b = a.lower().strip(), b.lower().strip()
-        return bool(a) and (a in b or b in a)
-
-    out: list[dict] = []
-    for s in sections:
-        base, text = list(s.get("path") or []), s.get("text") or ""
-        if not HEADING.search(text.split("\n", 1)[0]) and not re.search(r"\n\s*#{1,6}\s", text):
-            out.append(s)
-            continue
-        path, buf = base, []
-        for line in text.split("\n"):
-            m = HEADING.match(line)
-            if not m:
-                buf.append(line)
-                continue
-            if "\n".join(buf).strip():
-                out.append({"path": path, "text": "\n".join(buf).strip()})
-            buf = []
-            if not same(m.group(1), title):
-                path = base + [m.group(1)]
-        if "\n".join(buf).strip():
-            out.append({"path": path, "text": "\n".join(buf).strip()})
-    return out
+def _common_prefix(a: list[str], b: list[str]) -> list[str]:
+    prefix = []
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        prefix.append(x)
+    return prefix
 
 
 def _split_large(text: str) -> list[str]:
@@ -117,172 +232,139 @@ def _split_large(text: str) -> list[str]:
         if ntok(line) <= CHUNK_MAX_TOKENS:
             units.append(line)
         else:
-            units += [u for u in re.split(r"(?<=[.!?;])\s+", line) if u]
-    parts, buf = [], []
-    for u in units:
-        if buf and ntok("\n".join(buf + [u])) > CHUNK_MAX_TOKENS:
-            parts.append("\n".join(buf))
-            buf = []
-        buf.append(u)
-    if buf:
-        parts.append("\n".join(buf))
-    return [p.strip() for p in parts if p.strip()]
+            units += [sentence for sentence in SENTENCE_END.split(line) if sentence]
+    parts, buffer = [], []
+    for unit in units:
+        if buffer and ntok("\n".join(buffer + [unit])) > CHUNK_MAX_TOKENS:
+            parts.append("\n".join(buffer))
+            buffer = []
+        buffer.append(unit)
+    if buffer:
+        parts.append("\n".join(buffer))
+    return [part.strip() for part in parts if part.strip()]
 
 
 def _parent_window(parts: list[str], i: int) -> str:
     """Đoạn xung quanh phần i (trước + nó + sau), giới hạn PARENT_MAX_TOKENS."""
-    window = parts[max(0, i - 1): i + 2]
-    text = "\n".join(window)
+    text = "\n".join(parts[max(0, i - 1): i + 2])
     limit = int(PARENT_MAX_TOKENS * CHARS_PER_TOKEN)
-    return text if len(text) <= limit else "\n".join(parts[i: i + 2])[:limit]
+    if len(text) <= limit:
+        return text
+    return "\n".join(parts[i: i + 2])[:limit]         # quá dài → bỏ phần trước, cắt cứng
 
 
-def _promo_card(p: dict) -> str:
-    def d(x):
-        dt = parse_date(x)
-        return dt.strftime("%d/%m/%Y") if dt else "không ghi"
-    routes = ", ".join(f"{r.get('from_code') or '?'}–{r.get('to_code') or '?'}" for r in p.get("routes") or [])
-    lines = [f"Chương trình khuyến mãi: {p.get('promo_name')}"]
-    if p.get("discount_text"):
-        lines.append(f"- Ưu đãi: {p['discount_text']}")
-    lines.append(f"- Mã khuyến mãi: {p.get('promo_code') or 'không cần mã'}")
-    lines.append(f"- Thời gian đặt vé: {d(p.get('booking_start'))} – {d(p.get('booking_end'))}")
-    lines.append(f"- Thời gian bay: {d(p.get('travel_start'))} – {d(p.get('travel_end'))}")
+def _is_faq(text: str) -> bool:
+    return text.lstrip().startswith("Hỏi:")
+
+
+# ── khuyến mãi ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _promo_card(promo: dict) -> str:
+    routes = ", ".join(f"{route.get('from_code') or '?'}–{route.get('to_code') or '?'}"
+                       for route in promo.get("routes") or [])
+    lines = [f"Chương trình khuyến mãi: {promo.get('promo_name')}"]
+    if promo.get("discount_text"):
+        lines.append(f"- Ưu đãi: {promo['discount_text']}")
+    lines.append(f"- Mã khuyến mãi: {promo.get('promo_code') or 'không cần mã'}")
+    lines.append(f"- Thời gian đặt vé: {_dmy_or_unknown(promo.get('booking_start'))} – "
+                 f"{_dmy_or_unknown(promo.get('booking_end'))}")
+    lines.append(f"- Thời gian bay: {_dmy_or_unknown(promo.get('travel_start'))} – "
+                 f"{_dmy_or_unknown(promo.get('travel_end'))}")
     if routes:
         lines.append(f"- Chặng áp dụng: {routes}")
-    if p.get("markets"):
-        lines.append(f"- Thị trường: {', '.join(p['markets'])}")
-    if p.get("fare_classes"):
-        lines.append(f"- Hạng vé: {', '.join(p['fare_classes'])}")
-    if p.get("conditions"):
-        lines.append(f"- Điều kiện: {p['conditions']}")
+    if promo.get("markets"):
+        lines.append(f"- Thị trường: {', '.join(promo['markets'])}")
+    if promo.get("fare_classes"):
+        lines.append(f"- Hạng vé: {', '.join(promo['fare_classes'])}")
+    if promo.get("conditions"):
+        lines.append(f"- Điều kiện: {promo['conditions']}")
     return "\n".join(lines)
 
 
 def promo_valid_until(doc: dict) -> str | None:
-    p = doc.get("promo") or {}
-    for k in ("booking_end", "travel_end"):
-        if parse_date(p.get(k)):
-            return str(parse_date(p.get(k)))
-    return str(parse_date(doc.get("valid_until"))) if parse_date(doc.get("valid_until")) else None
+    """Hạn của trang khuyến mãi: hạn đặt vé → hạn bay → valid_until của trang (yyyy-mm-dd)."""
+    promo = doc.get("promo") or {}
+    for key in ("booking_end", "travel_end"):
+        if parse_date(promo.get(key)):
+            return str(parse_date(promo.get(key)))
+    return _date_str(doc.get("valid_until"))
 
 
-def build_chunks(doc: dict, u: CrawlerUrl, code: str, doc_type: str) -> list[dict]:
-    title = doc.get("title") or u.title or ""
-    scope = doc.get("scope") or "unknown"
-    valid_until = promo_valid_until(doc) if u.category == "promotion" else (
-        str(parse_date(doc.get("valid_until"))) if parse_date(doc.get("valid_until")) else None)
-    vu_int = int(valid_until.replace("-", "")) if valid_until else NO_EXPIRY
-    airline_name = AIRLINES.get(code, {}).get("name", code)
-    summary = (doc.get("summary") or "").strip()
-
-    pieces: list[tuple[list[str], str, str | None]] = []   # (path, text, parent_text)
-    if u.category == "promotion" and doc.get("promo"):
-        pieces.append((["Thông tin chương trình"], _promo_card(doc["promo"]), None))
-    for sec in _merge_small(_split_headings(doc.get("sections") or [], title)):
-        if ntok(sec["text"]) <= CHUNK_MAX_TOKENS:
-            pieces.append((sec["path"], sec["text"], None))
-        else:
-            parts = _split_large(sec["text"])
-            for i, part in enumerate(parts):
-                pieces.append((sec["path"], part, _parent_window(parts, i) if len(parts) > 1 else None))
-
-    out = []
-    for i, (path, text, parent) in enumerate(pieces):
-        section = " > ".join(path)
-        header = " | ".join(x for x in [airline_name, CATEGORY_LABEL.get(u.category, u.category),
-                                         f"{title} > {section}" if section else title,
-                                         SCOPE_LABEL.get(scope, "")] if x)
-        body = URL_IN_PARENS.sub("", text)        # link tài liệu: giữ trong text/parent_text, bỏ khỏi vector
-        embed_text = f"[{header}]\n{summary}\n{body}" if summary else f"[{header}]\n{body}"
-        meta = {
-            "airline": code, "airline_name": airline_name, "category": u.category,
-            "scope": scope, "title": title, "section": section, "source_url": u.url, "url_id": u.id,
-            "doc_type": doc_type, "effective_date": doc.get("effective_date"), "valid_until": valid_until,
-            "valid_until_int": vu_int, "priority": CATEGORY_PRIORITY.get(u.category, 9), "is_faq": _is_faq(text),
-            "chunk_index": i,
-        }
-        out.append({
-            "id": uuid.uuid5(NAMESPACE, f"{u.url}#{i}"), "chunk_index": i, "section_path": section,
-            "text": text, "parent_text": parent, "embed_text": embed_text, "meta": meta,
-            "token_count": ntok(embed_text), "valid_until": valid_until,
-        })
-    return out
-
-
-APPLY_DATES = re.compile(r"(?:Thời gian áp dụng|Hiệu lực)\s*:?\s*(?:từ\s*)?(\d{1,2}/\d{1,2}/\d{4})\s*"
-                         r"(?:[–-]|đến(?: hết)?)\s*(\d{1,2}/\d{1,2}/\d{4})", re.I)
-
-
-def _dmy(s: str) -> str | None:
-    try:
-        return datetime.strptime(s, "%d/%m/%Y").strftime("%Y-%m-%d")
-    except ValueError:
-        return None
-
-
-def _upsert_promotion(s: Session, u: CrawlerUrl, doc: dict, text: str = "") -> bool:
+def _upsert_promotion(session: Session, url_row: CrawlerUrl, doc: dict, text: str = "") -> bool:
     """1 trang khuyến mãi = 1 dòng flight_promotions. LLM không điền khối promo (coi trang không phải 1 chương
     trình) → vẫn tạo dòng từ tiêu đề + tóm tắt: trang nào ở luồng khuyến mãi cũng là 1 ưu đãi. Thiếu ngày → lấy
     "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy" trong văn bản (popup VN luôn có dòng này)."""
     if doc.get("is_substantive") is False:
         return False
-    p = dict(doc.get("promo") or {})
-    p["promo_name"] = p.get("promo_name") or u.title or doc.get("title")
-    if not p["promo_name"]:
+    promo = dict(doc.get("promo") or {})
+    promo["promo_name"] = promo.get("promo_name") or url_row.title or doc.get("title")
+    if not promo["promo_name"]:
         return False
-    if not p.get("booking_end"):
-        m = APPLY_DATES.search(text or "")
-        if m:
-            p["booking_start"] = p.get("booking_start") or _dmy(m.group(1))
-            p["booking_end"] = _dmy(m.group(2))
-    row = s.exec(select(FlightPromotion).where(FlightPromotion.url_id == u.id)).first() or FlightPromotion(
-        airline_id=u.airline_id, url_id=u.id, url=u.url, promo_name=p["promo_name"])
-    row.promo_name = p["promo_name"]
-    row.promo_code = (p.get("promo_code") or None) and p["promo_code"][:50]
-    row.booking_start_date, row.booking_end_date = parse_date(p.get("booking_start")), parse_date(p.get("booking_end"))
-    row.travel_start_date, row.travel_end_date = parse_date(p.get("travel_start")), parse_date(p.get("travel_end"))
-    row.scope = doc.get("scope") or "unknown"
-    row.routes = [{"from": r.get("from_code"), "to": r.get("to_code")} for r in p.get("routes") or []
-                  if r.get("from_code") or r.get("to_code")]
-    row.markets, row.fare_classes = p.get("markets") or [], p.get("fare_classes") or []
-    row.discount_text = p.get("discount_text")
-    row.description = doc.get("summary") or ""
-    row.conditions = p.get("conditions") or ""
-    row.updated_at = datetime.now(timezone.utc)
-    s.add(row)
+    if not promo.get("booking_end"):
+        _fill_dates_from_text(promo, text)
+    row = session.exec(select(FlightPromotion).where(FlightPromotion.url_id == url_row.id)).first()
+    if row is None:
+        row = FlightPromotion(airline_id=url_row.airline_id, url_id=url_row.id, url=url_row.url,
+                              promo_name=promo["promo_name"])
+    _fill_promotion_row(row, promo, doc)
+    session.add(row)
     return True
 
 
-class Chunker:
-    def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
-        self.s, self.run_id, self.codes = session, run_id, opts.airlines
-        self.force, self.include_review = opts.force, opts.include_review
-        self.categories = opts.categories                                # None = mọi category
-        self.stats = {"pages": 0, "chunks": 0, "promotions": 0}
+def _fill_dates_from_text(promo: dict, text: str) -> None:
+    match = APPLY_DATES.search(text or "")
+    if match:
+        promo["booking_start"] = promo.get("booking_start") or _dmy_to_iso(match.group(1))
+        promo["booking_end"] = _dmy_to_iso(match.group(2))
 
-    def run(self) -> dict:
-        codes = self.codes
-        states = ["FORMATTED"] + (["NEEDS_REVIEW"] if self.include_review else []) + (
-            ["CHUNKED", "INDEXED"] if self.force else [])
-        q = (select(CrawlerStaging, CrawlerUrl).join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)
-             .where(CrawlerStaging.status.in_(states)))
-        for st, u in self.s.exec(q).all():
-            code = u.airline.code
-            if code not in codes or not st.formatted or (self.categories and u.category not in self.categories):
-                continue
-            chunks = build_chunks(st.formatted, u, code, "page")
-            self.s.exec(delete(KbChunk).where(KbChunk.url_id == u.id))
-            for c in chunks:
-                self.s.add(KbChunk(url_id=u.id, airline=code, category=u.category, **c))
-            if u.category == "promotion" and _upsert_promotion(self.s, u, st.formatted, st.extracted_text or ""):
-                self.stats["promotions"] += 1
-            st.status, st.n_chunks, st.indexed_at = "CHUNKED", len(chunks), None
-            st.pipeline_run_id = self.run_id or st.pipeline_run_id
-            st.updated_at = datetime.now(timezone.utc)
-            self.s.add(st)
-            self.s.commit()
-            self.stats["pages"] += 1
-            self.stats["chunks"] += len(chunks)
-        logger.info("[chunk] %s", self.stats)
-        return dict(self.stats)
+
+def _fill_promotion_row(row: FlightPromotion, promo: dict, doc: dict) -> None:
+    row.promo_name = promo["promo_name"]
+    row.promo_code = (promo.get("promo_code") or None) and promo["promo_code"][:PROMO_CODE_MAX_CHARS]
+    row.booking_start_date = parse_date(promo.get("booking_start"))
+    row.booking_end_date = parse_date(promo.get("booking_end"))
+    row.travel_start_date = parse_date(promo.get("travel_start"))
+    row.travel_end_date = parse_date(promo.get("travel_end"))
+    row.scope = doc.get("scope") or "unknown"
+    row.routes = [{"from": route.get("from_code"), "to": route.get("to_code")}
+                  for route in promo.get("routes") or [] if route.get("from_code") or route.get("to_code")]
+    row.markets, row.fare_classes = promo.get("markets") or [], promo.get("fare_classes") or []
+    row.discount_text = promo.get("discount_text")
+    row.description = doc.get("summary") or ""
+    row.conditions = promo.get("conditions") or ""
+    row.updated_at = datetime.now(timezone.utc)
+
+
+# ── tiện ích ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def ntok(text: str) -> int:
+    """Ước lượng số token (CHARS_PER_TOKEN ký tự / token), luôn ≥ 1."""
+    return int(len(text or "") / CHARS_PER_TOKEN) + 1
+
+
+def parse_date(value) -> date | None:
+    """'yyyy-mm-dd…' → date; rỗng / sai định dạng → None."""
+    if not value:
+        return None
+    try:
+        return datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _date_str(value) -> str | None:
+    parsed = parse_date(value)
+    return str(parsed) if parsed else None
+
+
+def _dmy_or_unknown(value) -> str:
+    parsed = parse_date(value)
+    return parsed.strftime("%d/%m/%Y") if parsed else "không ghi"
+
+
+def _dmy_to_iso(text: str) -> str | None:
+    """'dd/mm/yyyy' → 'yyyy-mm-dd'."""
+    try:
+        return datetime.strptime(text, "%d/%m/%Y").strftime("%Y-%m-%d")
+    except ValueError:
+        return None

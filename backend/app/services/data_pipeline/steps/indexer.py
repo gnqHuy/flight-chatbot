@@ -4,6 +4,8 @@ Bước 6 — kb_chunks → Qdrant (vector dense + sparse), đánh dấu INDEXED
 - Xoá point cũ của các URL được nạp lại trước khi upsert (số chunk có thể đổi) → không còn chunk mồ côi.
 - Chunk đã hết hạn (khuyến mãi/thông báo có valid_until < hôm nay) không nạp; point hết hạn cũ bị dọn.
 - ID point = kb_chunks.id (uuid5 theo url + thứ tự) → chạy lại không sinh bản trùng.
+Đọc: kb_chunks (chưa nạp, hoặc tất cả khi --force). Ghi: Qdrant, kb_chunks.indexed_at / embed_model,
+crawler_staging (INDEXED / SKIPPED EXPIRED).
 """
 import logging
 from datetime import datetime, timezone
@@ -11,16 +13,20 @@ from datetime import datetime, timezone
 from qdrant_client import models
 from sqlmodel import Session, select
 
+# embed_documents gọi qua tên trong module này: test thay indexer.embed_documents bằng hàm giả
 from app.ai_orchestrator.rag.embeddings import EMBED_MODEL_NAME, embed_documents
 from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, DENSE, SPARSE, ensure_collection, get_client
 from app.ai_orchestrator.rag.sparse import avg_len, doc_sparse
 from app.core.constants import now
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.kb_chunk import KbChunk
-from app.services.data_pipeline.config import EMBED_BATCH
+from app.services.data_pipeline.config import EMBED_BATCH, NO_EXPIRY
 from app.services.data_pipeline.options import PipelineOptions
 
 logger = logging.getLogger(__name__)
+
+DELETE_BATCH_URLS = 200              # xoá point cũ: mỗi lệnh delete lọc tối đa 200 url_id
+PROGRESS_EVERY_BATCHES = 20
 
 
 def today_int() -> int:
@@ -29,70 +35,88 @@ def today_int() -> int:
 
 class Indexer:
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
-        self.s, self.run_id, self.codes = session, run_id, opts.airlines
+        self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.categories = opts.force, opts.categories       # None = mọi category
         self.stats = {"chunks": 0, "skipped_expired": 0, "pages": 0, "pruned_expired": 0}
 
     def run(self) -> dict:
-        codes = self.codes
         client = get_client()
         ensure_collection(client)
-        t = today_int()
+        today = today_int()
+        self._prune_expired_points(client, today)
 
-        # dọn point đã hết hạn (khuyến mãi/thông báo qua hạn từ lần chạy trước)
-        expired = models.Filter(must=[models.FieldCondition(key="valid_until_int", range=models.Range(lt=t))])
+        chunks = self._chunks_to_index()
+        live = [chunk for chunk in chunks if chunk.meta.get("valid_until_int", NO_EXPIRY) >= today]
+        self.stats["skipped_expired"] = len(chunks) - len(live)
+        url_ids = sorted({chunk.url_id for chunk in chunks})
+        logger.info("[index] %d chunk cần nạp (%d trang), bỏ %d chunk đã hết hạn",
+                    len(live), len(url_ids), self.stats["skipped_expired"])
+
+        _delete_points_of_urls(client, url_ids)       # xoá point cũ của các trang nạp lại
+        stamp = datetime.now(timezone.utc)
+        self._upload(client, live, stamp)
+        self._mark_pages(url_ids, {chunk.url_id for chunk in live}, stamp)
+        logger.info("[index] %s", self.stats)
+        return dict(self.stats)
+
+    def _prune_expired_points(self, client, today: int) -> None:
+        """Dọn point đã hết hạn (khuyến mãi/thông báo qua hạn từ lần chạy trước)."""
+        expired = models.Filter(must=[models.FieldCondition(key="valid_until_int", range=models.Range(lt=today))])
         self.stats["pruned_expired"] = client.count(COLLECTION_NAME, count_filter=expired).count
         if self.stats["pruned_expired"]:
             client.delete(COLLECTION_NAME, points_selector=models.FilterSelector(filter=expired))
 
-        q = select(KbChunk).where(KbChunk.airline.in_(codes))
+    def _chunks_to_index(self) -> list[KbChunk]:
+        query = select(KbChunk).where(KbChunk.airline.in_(self.codes))
         if self.categories:
-            q = q.where(KbChunk.category.in_(self.categories))
+            query = query.where(KbChunk.category.in_(self.categories))
         if not self.force:
-            q = q.where(KbChunk.indexed_at.is_(None))
-        chunks = list(self.s.exec(q.order_by(KbChunk.url_id, KbChunk.chunk_index)).all())
-        live = [c for c in chunks if c.meta.get("valid_until_int", 99991231) >= t]
-        self.stats["skipped_expired"] = len(chunks) - len(live)
-        url_ids = sorted({c.url_id for c in chunks})
-        logger.info("[index] %d chunk cần nạp (%d trang), bỏ %d chunk đã hết hạn",
-                    len(live), len(url_ids), self.stats["skipped_expired"])
+            query = query.where(KbChunk.indexed_at.is_(None))
+        return list(self.session.exec(query.order_by(KbChunk.url_id, KbChunk.chunk_index)).all())
 
-        for i in range(0, len(url_ids), 200):      # xoá point cũ của các trang nạp lại
-            client.delete(COLLECTION_NAME, points_selector=models.FilterSelector(filter=models.Filter(must=[
-                models.FieldCondition(key="url_id", match=models.MatchAny(any=url_ids[i:i + 200]))])))
-
+    def _upload(self, client, live: list[KbChunk], stamp: datetime) -> None:
         # avgdl cho BM25: tính trên toàn bộ chunk của kho (không chỉ lô này) để trọng số ổn định
-        all_texts = [c.embed_text for c in self.s.exec(select(KbChunk)).all()] or [c.embed_text for c in live]
-        avgdl = avg_len(all_texts)
-        stamp = datetime.now(timezone.utc)
-        for i in range(0, len(live), EMBED_BATCH):
-            batch = live[i:i + EMBED_BATCH]
-            dense = embed_documents([c.embed_text for c in batch])
-            points = []
-            for c, vec in zip(batch, dense):
-                idx, val = doc_sparse(c.embed_text, avgdl)
-                payload = {**c.meta, "chunk_id": str(c.id), "text": c.text, "parent_text": c.parent_text}
-                points.append(models.PointStruct(id=str(c.id), payload=payload, vector={
-                    DENSE: vec, SPARSE: models.SparseVector(indices=idx, values=val)}))
-            client.upsert(COLLECTION_NAME, points=points, wait=True)
-            for c in batch:
-                c.indexed_at, c.embed_model = stamp, EMBED_MODEL_NAME
-                self.s.add(c)
-            self.s.commit()
+        all_texts = [chunk.embed_text for chunk in self.session.exec(select(KbChunk)).all()]
+        avgdl = avg_len(all_texts or [chunk.embed_text for chunk in live])
+        for start in range(0, len(live), EMBED_BATCH):
+            batch = live[start:start + EMBED_BATCH]
+            client.upsert(COLLECTION_NAME, points=_points(batch, avgdl), wait=True)
+            for chunk in batch:
+                chunk.indexed_at, chunk.embed_model = stamp, EMBED_MODEL_NAME
+                self.session.add(chunk)
+            self.session.commit()
             self.stats["chunks"] += len(batch)
-            if (i // EMBED_BATCH) % 20 == 0:
+            if (start // EMBED_BATCH) % PROGRESS_EVERY_BATCHES == 0:
                 logger.info("[index] %d/%d chunk", self.stats["chunks"], len(live))
 
-        live_urls = {c.url_id for c in live}
-        for st in self.s.exec(select(CrawlerStaging).where(CrawlerStaging.url_id.in_(url_ids))).all():
-            if st.url_id in live_urls:
-                st.status, st.indexed_at, st.skip_reason = "INDEXED", stamp, None
-            else:                                   # mọi chunk đã hết hạn (khuyến mãi cũ) → không nạp
-                st.status, st.skip_reason = "SKIPPED", "EXPIRED"
-            st.pipeline_run_id = self.run_id or st.pipeline_run_id
-            st.updated_at = datetime.now(timezone.utc)
-            self.s.add(st)
+    def _mark_pages(self, url_ids: list[int], live_url_ids: set[int], stamp: datetime) -> None:
+        """Trang có chunk còn hạn → INDEXED; mọi chunk đã hết hạn (khuyến mãi cũ) → SKIPPED EXPIRED."""
+        for staging in self.session.exec(select(CrawlerStaging).where(CrawlerStaging.url_id.in_(url_ids))).all():
+            if staging.url_id in live_url_ids:
+                staging.status, staging.indexed_at, staging.skip_reason = "INDEXED", stamp, None
+            else:
+                staging.status, staging.skip_reason = "SKIPPED", "EXPIRED"
+            staging.pipeline_run_id = self.run_id or staging.pipeline_run_id
+            staging.updated_at = datetime.now(timezone.utc)
+            self.session.add(staging)
             self.stats["pages"] += 1
-        self.s.commit()
-        logger.info("[index] %s", self.stats)
-        return dict(self.stats)
+        self.session.commit()
+
+
+def _points(batch: list[KbChunk], avgdl: float) -> list[models.PointStruct]:
+    """Chunk → point Qdrant: vector dense (embed) + sparse (BM25), payload = meta + text + parent_text."""
+    dense_vectors = embed_documents([chunk.embed_text for chunk in batch])
+    points = []
+    for chunk, dense in zip(batch, dense_vectors):
+        indices, values = doc_sparse(chunk.embed_text, avgdl)
+        payload = {**chunk.meta, "chunk_id": str(chunk.id), "text": chunk.text, "parent_text": chunk.parent_text}
+        points.append(models.PointStruct(id=str(chunk.id), payload=payload, vector={
+            DENSE: dense, SPARSE: models.SparseVector(indices=indices, values=values)}))
+    return points
+
+
+def _delete_points_of_urls(client, url_ids: list[int]) -> None:
+    for start in range(0, len(url_ids), DELETE_BATCH_URLS):
+        url_filter = models.Filter(must=[models.FieldCondition(
+            key="url_id", match=models.MatchAny(any=url_ids[start:start + DELETE_BATCH_URLS]))])
+        client.delete(COLLECTION_NAME, points_selector=models.FilterSelector(filter=url_filter))
