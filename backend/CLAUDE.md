@@ -1,0 +1,101 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# Backend chatbot hãng bay (khoá luận)
+
+Chatbot RAG cho 3 hãng: VN (Vietnam Airlines), VJ (Vietjet), QH (Bamboo Airways). FastAPI + PostgreSQL + Qdrant
+(+ Redis), LangGraph điều phối. Frontend Next.js ở `../frontend`.
+Người dùng nói tiếng Việt → trả lời tiếng Việt, GIẢI THÍCH rõ vì sao sửa (không chỉ đưa code).
+
+## Chạy & test
+```
+docker compose -f ../docker-compose.yml up -d     # postgres (pgvector) :5432, redis :6379, qdrant :6333
+python run_dev.py                                  # server :8000, KHÔNG dùng `uvicorn app.main:app` (xem dưới)
+ALLOW_DESTRUCTIVE_TESTS=1 python -m pytest tests/ -v                         # pytest.ini: test_*.py + e2e_*.py
+python -m pytest tests/e2e_admin_phase1.py -v -k <tên_test>                 # chạy 1 test
+cd ../frontend && npm run dev                      # / npm run build, npm run lint
+```
+`.env` bắt buộc: `OPENAI_API_KEY`, `DUFFEL_ACCESS_TOKEN` (tìm chuyến bay), `SECRET_KEY`, `DATABASE_URL`;
+tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng lên admin mỗi lần khởi động).
+
+## Quy ước bắt buộc
+- Trước khi XOÁ dữ liệu / URL / file: liệt kê ra cho người dùng duyệt trước.
+- Test kb (`tests/e2e_kb_pipeline.py`) DROP + tạo lại 5 bảng pipeline (`crawler_urls`, `crawler_staging`,
+  `kb_chunks`, `flight_promotions`, `pipeline_runs`) của DB trong `.env` (`flight_chatbot` — dữ liệu thử);
+  Qdrant dùng `:memory:` nên không đụng collection thật. Không có `ALLOW_DESTRUCTIVE_TESTS=1` → test kb tự skip.
+- Không ghi log ra file trong pipeline. Không in / commit mật khẩu, `OPENAI_API_KEY` (ví dụ lệnh: dùng `***`).
+- Thử extract không thêm URL vào DB: `tools/try_extract` KHÔNG kèm `--save`.
+- Windows: psycopg async (checkpointer LangGraph) cần SelectorEventLoop, Playwright cần ProactorEventLoop
+  (đã xử lý trong `run_dev.py`, `tests/conftest.py::selector_event_loop` — đừng đặt SelectorEventLoop toàn cục).
+- Dùng Git Bash; không có `psql` → query bằng pgAdmin hoặc script Python.
+- Không có Alembic: `main.py` chạy `create_all` + `ALTER TABLE ... IF NOT EXISTS` bằng tay. `create_all` không sửa
+  bảng đã có → đổi cột bảng pipeline thì chạy `python -m app.services.data_pipeline admin reset --yes` (XOÁ bảng).
+
+## Luồng chat (runtime) — `app/ai_orchestrator/`
+`POST /api/v1/conversations/...` → `services/chat_service.py` → LangGraph `graph/flight_graph.py`
+(checkpointer Postgres, `app.state.flight_graph`, chạy qua `tracing/trace_collector.run_with_trace`).
+- `extract_intent` tách câu hỏi thành danh sách `tasks`; `route_tasks` lần lượt chuyển tới node theo `ChatIntent`:
+  `search_flights` (Duffel), `filter_sort_flights`, `analyze_flights`, `policy_retrieval`, `promo_retrieval`
+  (file `pomo_retrieval_node.py`), hết task → `final_response`.
+- Chọn chuyến bay dùng interrupt → client gọi `/{conversation_id}/resume` với `selected_flight_ids`.
+- RAG: `rag/kb_search.py::hybrid_search` trên Qdrant (dữ liệu do pipeline dưới đây tạo); promo lấy thêm
+  bảng `flight_promotions` theo `url_id`.
+- Admin API ở `api/routes/admin/*`, `admin_crawler.py`; phân quyền `api/permissions.py` (cột `users.role`).
+
+## Pipeline kho tri thức — `app/services/data_pipeline/`
+`discovery` → `import` → `fetch` → `extract` → `format` (LLM) → `chunk` → `index` (Qdrant).
+- `discovery/categorize.py`: `category_of` phân loại URL (RULES, NEWS_*, GUIDE, KEYWORD_FALLBACK, tiêu đề bỏ dấu).
+  Cột `crawler_urls.category` (trước tên là tier; đã bỏ tier_rule).
+- `config.py`: `PIPELINE_CATEGORIES` (KHÔNG có promotion), `FORMAT_PART_CHARS=6000`, `FORMAT_RETRY_PART_CHARS=2500`,
+  `FORMAT_RETRY_MIN_CHARS=1500`, `LENGTH_RATIO_RANGE=(0.6, 2.5)`.
+- `steps/extractor.py`: `MAIN_SELECTORS` theo hãng (VJ: `.MuiGrid-container:has(h1)`), `SHARED_BLOCKS["VN"]`
+  bỏ header/footer/popup AEM; trang chỉ có ảnh → vision.
+- `steps/formatter.py` + `steps/prompts.py` (PROMPT_VERSION `kb-format-v5-promo-required`) + `app/schemas/kb_format.py`:
+  gpt-4o-mini structured output, KHÔNG được tóm tắt bớt nội dung; trang dài chia phần, kết quả ngắn < 0.6 → chia
+  nhỏ hơn và format lại. Validate chỉ còn `length_ratio`, `llm_empty_long_page`, `from_image` (đã bỏ kiểm số).
+  Trang khuyến mãi dùng `PromoPageDoc`: `promo` BẮT BUỘC, đứng trước `sections`.
+- `steps/chunker.py`: chunk theo section; trang khuyến mãi → 1 dòng `flight_promotions` (LLM không điền promo →
+  tạo từ tiêu đề + "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy").
+- `steps/indexer.py`: Qdrant hybrid (dense `AITeamVN/Vietnamese_Embedding` + sparse BM25), RRF, rerank
+  `AITeamVN/Vietnamese_Reranker` (cần `sentencepiece`).
+- Mọi bước nhận `--category`; `--force` để làm lại trang đã xử lý.
+
+Lệnh hay dùng:
+```
+python -m app.services.data_pipeline.run all --sample 30 --category policy
+python -m app.services.data_pipeline.run report
+python -m app.services.data_pipeline.tools.review_page <phần URL> --show
+python -m app.services.data_pipeline.tools.trace_query "câu hỏi" --out trace.txt
+```
+
+## Luồng khuyến mãi riêng — `discovery/promo_lists.py`
+Khuyến mãi KHÔNG đi luồng chính. `run promo` đọc trang danh sách khuyến mãi (`PROMO_LIST_PAGES`), lấy:
+- TRANG: thẻ có link trang đích → fetch như thường (VN: trang đích ở `/vi-vn/<slug>`, `/vi-sg/<slug>`…).
+- POPUP (VN): thẻ chỉ có "Xem chi tiết" → nội dung lấy từ JSON `data-promotion` (`shortDescription`), lưu thành
+  `crawler_urls.kind="inline"`, URL `.../monthly-offers#<slug>`, HTML ghi sẵn → fetch bỏ qua. Popup dài
+  (≥ 500 ký tự) dù có trang đích (Mandai, Phố Xưa) → lấy cả hai. Lọc hết hạn theo `effectiveEndDate`.
+- Selector thẻ phải HẸP (selector rộng từng dính 125 link menu). VJ/QH: link phải khớp `PROMO_PATH`.
+- Khuyến mãi không còn trên trang danh sách → tắt + xoá chunk, điểm Qdrant, dòng `flight_promotions`
+  (trừ khi chạy `--page`, hoặc trang danh sách không trả về gì).
+```
+python -m app.services.data_pipeline.discovery.promo_lists VJ QH --html     # chạy thử, không ghi DB
+python -m app.services.data_pipeline.run promo                               # đủ luồng 3 hãng
+python -m app.services.data_pipeline.run promo --airline VN --page https://www.vietnamairlines.com/vn/vi/monthly-offers
+python -m app.services.data_pipeline.tools.show_promos VN --dump promo.json
+```
+
+## Trạng thái (10/11/2026)
+- VN monthly-offers: chạy thật OK — 21 trang + 13 popup, 35 dòng `flight_promotions`, index xong.
+- Test: 9/9 qua (kb e2e + admin).
+
+## Việc còn mở
+1. Chạy thử khuyến mãi VJ, QH (`promo_lists VJ QH --html`), sửa selector / PROMO_PATH nếu thiếu; rồi `run promo`
+   để tắt 391 URL khuyến mãi cũ từ jsonl.
+2. Node policy (đề xuất, chưa duyệt): rerank chậm 25–63 s/câu trên CPU → rerank 12 ứng viên, max_length 512;
+   chọn chunk: luôn giữ hybrid #1 + ngưỡng tương đối ≥ 30% điểm cao nhất (3–6 chunk) thay MIN_RERANK_SCORE 0.05;
+   dọn URL VJ trùng newweb/www; xem trang VJ "Mua trước hành lý" (chunk điểm ~0).
+3. gpt-4o-mini đôi khi không tách section theo mục đánh số / bảng → cân nhắc tách chunk theo mục đánh số hoặc
+   đổi gpt-4.1-mini.
+4. Refactor pipeline theo `REFACTOR_PLAN.md` (nhánh `refactor/pipeline-cli`): G1 xong (cửa vào
+   `python -m app.services.data_pipeline <nhóm> <lệnh>`, lệnh cũ vẫn chạy); tiếp theo G2.

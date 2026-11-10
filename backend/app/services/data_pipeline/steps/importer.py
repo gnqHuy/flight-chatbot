@@ -38,7 +38,7 @@ def import_categories(session: Session, codes: list[str], csv_paths: dict[str, s
     for code in codes:
         airline = session.exec(select(Airline).where(Airline.code == code)).first()
         if not airline:
-            raise RuntimeError(f"Chưa có hãng {code} trong bảng airlines — chạy kb.reset_tables (tự seed)")
+            raise RuntimeError(f"Chưa có hãng {code} trong bảng airlines — chạy: python -m app.services.data_pipeline admin reset --yes (tự seed)")
         csv_path = (csv_paths or {}).get(code)
         rows = _rows(code, csv_path)
         if not csv_path:     # khuyến mãi đi luồng riêng (run promo, lấy từ trang danh sách) → bỏ khỏi luồng chính
