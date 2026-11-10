@@ -1,5 +1,5 @@
 """
-Bước 2 — Tải HTML/PDF gốc của các URL active → file .gz trong KB_DIR, trạng thái vào crawler_staging.
+Bước 2 — Tải HTML gốc của các URL active → file .gz trong KB_DIR, trạng thái vào crawler_staging.
 
 - HTML tĩnh trước (nhanh); quá ít chữ / bị chặn / site React (VJ) → mở bằng trình duyệt.
 - Trong trình duyệt: bấm mở accordion ([aria-expanded=false], <details>) và bấm từng tab ([role=tab]) rồi
@@ -22,9 +22,9 @@ from sqlmodel import Session, select
 
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.crawler_url import CrawlerUrl
-from app.services.data_pipeline.kb.config import (
+from app.services.data_pipeline.config import (
     BROWSER_AIRLINES, FETCH_CONCURRENCY, FETCH_DELAY_S, FETCH_TIMEOUT_S, HEADERS, KB_DIR, MAX_EXPAND_CLICKS,
-    PIPELINE_TIERS, STATIC_MIN_TEXT,
+    PIPELINE_CATEGORIES, STATIC_MIN_TEXT,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,16 +91,36 @@ def _write_raw(path: str, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def _text_len(html: str) -> int:
-    soup = BeautifulSoup(html, "lxml")
-    for t in soup(["script", "style", "noscript", "svg"]):
-        t.decompose()
-    return len(soup.get_text(" ", strip=True))
+def _text_len(html: str, code: str) -> int:
+    """Số ký tự của VÙNG NỘI DUNG (cùng cách bước extract chọn), không phải cả trang: trang VN có header/footer
+    hàng nghìn chữ trong HTML tĩnh dù nội dung chính chỉ render bằng JS → đếm cả trang sẽ không mở trình duyệt."""
+    from app.services.data_pipeline.steps.extractor import html_to_lines   # import muộn: extractor import fetcher
+    lines, _, _ = html_to_lines(html, code)
+    return sum(len(line.text) for line in lines)
 
 
 def _static_get(url: str) -> tuple[int, str, bytes, str]:
     r = requests.get(url, headers=HEADERS, timeout=FETCH_TIMEOUT_S, allow_redirects=True)
     return r.status_code, r.url, r.content, r.headers.get("content-type", "")
+
+
+# Host chỉ trả về khung trang (không có nội dung) → tải bản tương ứng trên host chính, cùng đường dẫn.
+# newweb.vietjetair.com: site thử nghiệm của VJ, trang nào cũng trả tiêu đề trang chủ + ~400 ký tự menu;
+# www.vietjetair.com cùng path có đủ nội dung (kiểm tra 11/2026: điều lệ vận chuyển 959 vs 62.880 ký tự).
+FETCH_HOST_ALIAS = {"newweb.vietjetair.com": "www.vietjetair.com"}
+
+
+def fetch_url(url: str) -> str:
+    """URL thật sẽ tải (đổi host theo FETCH_HOST_ALIAS)."""
+    for bad, good in FETCH_HOST_ALIAS.items():
+        url = url.replace(f"://{bad}/", f"://{good}/", 1)
+    return url
+
+
+class FetchError(RuntimeError):
+    def __init__(self, msg: str, status: int | None = None):
+        super().__init__(msg)
+        self.status = status
 
 
 class Fetcher:
@@ -110,14 +130,16 @@ class Fetcher:
         self.only_ids = only_ids                     # --sample: chỉ tải các URL này
         self._pw = self._browser = None
         self._browser_lock = asyncio.Lock()
-        self.stats = {"static": 0, "browser": 0, "pdf": 0, "error": 0, "skipped_existing": 0}
+        self.stats = {"static": 0, "browser": 0, "error": 0, "skipped_existing": 0}
 
     # ── chọn URL cần tải ─────────────────────────────────────────────────────
     def _todo(self, codes: list[str]) -> list[CrawlerUrl]:
         q = (select(CrawlerUrl).where(CrawlerUrl.is_active == True)  # noqa: E712
-             .where(CrawlerUrl.tier.in_(PIPELINE_TIERS)).order_by(CrawlerUrl.id))
+             .where(CrawlerUrl.category.in_(PIPELINE_CATEGORIES)).order_by(CrawlerUrl.id))
         out = []
         for u in self.s.exec(q).all():
+            if u.kind == "document":                 # tài liệu: không tải riêng (link giữ trong trang)
+                continue
             if u.airline.code not in codes or (self.only_ids is not None and u.id not in self.only_ids):
                 continue
             st = u.staging
@@ -164,27 +186,39 @@ class Fetcher:
             await asyncio.wait_for(ctx.close(), timeout=15)
 
     # ── 1 URL ────────────────────────────────────────────────────────────────
+    async def download(self, url: str, code: str) -> tuple[int, str, bytes, str]:
+        """Tải 1 trang, KHÔNG đụng DB → (http_status, final_url, html_bytes, "static" | "browser").
+        HTML tĩnh trước; hãng SPA (VJ) hoặc trang ít chữ / bị chặn → Playwright (bấm mở accordion/tab).
+        Lỗi → FetchError (kèm mã HTTP nếu có). Host trong FETCH_HOST_ALIAS được đổi sang host chính."""
+        url = fetch_url(url)
+        method, status, final_url, data = None, None, url, b""
+        if code not in BROWSER_AIRLINES:
+            status, final_url, data, ctype = await asyncio.to_thread(_static_get, url)
+            if status in (404, 410):
+                raise FetchError(f"HTTP {status}", status)
+            if status == 200 and "html" not in (ctype or "html").lower():
+                raise FetchError(f"không phải trang HTML ({ctype}) — tài liệu không được xử lý riêng", status)
+            method = "static"
+            if status != 200 or _text_len(data.decode("utf-8", "ignore"), code) < STATIC_MIN_TEXT:
+                method = None  # ít chữ / bị chặn → thử trình duyệt
+        if method is None:
+            status, final_url, data = await asyncio.wait_for(self._browser_fetch(url), PAGE_HARD_TIMEOUT_S)
+            method = "browser"
+        if status is None or status >= 400 or not data:
+            raise FetchError(f"HTTP {status}", status)
+        return status, final_url, data, method
+
+    async def close(self) -> None:
+        if self._browser:
+            await self._browser.close()
+            await self._pw.stop()
+            self._browser = self._pw = None
+
     async def _one(self, u: CrawlerUrl, code: str) -> None:
         url = u.url
-        method, status, final_url, data = None, None, url, b""
         try:
-            if u.kind == "document":
-                status, final_url, data, ctype = await asyncio.to_thread(_static_get, url)
-                method = "pdf" if ("pdf" in ctype or url.lower().split("?")[0].endswith(".pdf")) else "static"
-                ext = "pdf" if method == "pdf" else "bin"
-            else:
-                ext = "html"
-                if code not in BROWSER_AIRLINES:
-                    status, final_url, data, _ = await asyncio.to_thread(_static_get, url)
-                    method = "static"
-                    if status != 200 or _text_len(data.decode("utf-8", "ignore")) < STATIC_MIN_TEXT:
-                        method = None  # ít chữ / bị chặn → thử trình duyệt
-                if method is None:
-                    status, final_url, data = await asyncio.wait_for(self._browser_fetch(url), PAGE_HARD_TIMEOUT_S)
-                    method = "browser"
-            if status is None or status >= 400 or not data:
-                raise RuntimeError(f"HTTP {status}")
-            path = raw_path(code, url, ext)
+            status, final_url, data, method = await self.download(url, code)
+            path = raw_path(code, url, "html")
             _write_raw(path, data)
             self._save(u, status="FETCHED", http_status=status, final_url=final_url, fetch_method=method,
                        html_path=path, fetched_at=datetime.now(timezone.utc), error_stage=None,
@@ -192,13 +226,13 @@ class Fetcher:
             u.last_crawled_at = datetime.now(timezone.utc)
             self.s.add(u)
             self.s.commit()
-            self.stats[method if method in self.stats else "static"] += 1
+            self.stats[method] += 1
         except Exception as e:  # noqa: BLE001
             self.stats["error"] += 1
             msg = str(e) or e.__class__.__name__
             logger.warning("[fetch] %s ✗ %s", url, msg[:200])
             self._save(u, status="ERROR", error_stage="fetch", error_message=msg[:2000],
-                       http_status=status if isinstance(status, int) else None)
+                       http_status=getattr(e, "status", None))
             self.s.commit()
 
     def _save(self, u: CrawlerUrl, **fields) -> CrawlerStaging:

@@ -1,7 +1,7 @@
 """
-flight_promotions — dữ liệu CÓ CẤU TRÚC của khuyến mãi (trích cùng lúc LLM format trang tier=promotion).
+flight_promotions — dữ liệu CÓ CẤU TRÚC của khuyến mãi (trích cùng lúc LLM format trang category=promotion).
 
-Tìm kiếm ngữ nghĩa đi qua Qdrant (chung collection, tier=promotion). Bảng này dùng cho lọc CHÍNH XÁC:
+Tìm kiếm ngữ nghĩa đi qua Qdrant (chung collection, category=promotion). Bảng này dùng cho lọc CHÍNH XÁC:
 promo_injector (gợi ý khuyến mãi khớp hãng + chặng + ngày bay của kết quả tìm vé) và danh sách trên admin.
 """
 from datetime import date, datetime, timezone

@@ -21,7 +21,7 @@ def add_crawler_urls_bulk(request: BulkUrlCreateRequest, session: Session = Depe
     for url in urls:
         if url in existing:
             continue
-        session.add(CrawlerUrl(airline_id=airline.id, url=url, tier=request.tier.value, category=request.category,
+        session.add(CrawlerUrl(airline_id=airline.id, url=url, tier=request.tier.value,
                                tier_rule="manual", kind="document" if url.lower().split("?")[0].endswith(".pdf")
                                else "page", is_active=request.tier.value != "exclude"))
         added += 1

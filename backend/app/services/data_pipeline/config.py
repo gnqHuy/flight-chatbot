@@ -1,7 +1,7 @@
 """Cấu hình chung của pipeline xây kho tri thức."""
 import os
 
-KB_DIR = os.getenv("KB_DIR", "kb_data")                  # HTML/PDF gốc (.gz) lưu ở đây
+KB_DIR = os.getenv("KB_DIR", "kb_data")                  # HTML gốc (.gz) lưu ở đây
 CRAWLER_LOG_DIR = os.getenv("CRAWLER_LOG_DIR", "crawler_logs")
 
 AIRLINES = {
@@ -10,13 +10,13 @@ AIRLINES = {
     "QH": {"name": "Bamboo Airways", "website_url": "https://www.bambooairways.com", "hotline": "1900 1166"},
 }
 
-# Tầng được đưa qua pipeline. route để dành cho bước trích dữ kiện chặng sau này; exclude bỏ.
-PIPELINE_TIERS = ("policy", "service", "travel_tip", "notice", "loyalty", "promotion", "airport_guide",
+# Loại được đưa qua pipeline. route để dành cho bước trích dữ kiện chặng sau này; exclude bỏ.
+PIPELINE_CATEGORIES = ("policy", "service", "travel_tip", "notice", "loyalty", "promotion", "airport_guide",
                   "destination")
 # Thứ tự ưu tiên khi chọn bản gốc giữa các trang trùng nội dung, và khi các nguồn mâu thuẫn
-TIER_PRIORITY = {"policy": 1, "service": 2, "notice": 2, "loyalty": 3, "promotion": 3, "travel_tip": 4,
+CATEGORY_PRIORITY = {"policy": 1, "service": 2, "notice": 2, "loyalty": 3, "promotion": 3, "travel_tip": 4,
                  "airport_guide": 4, "destination": 5, "route": 6, "exclude": 9}
-TIER_LABEL = {"policy": "Chính sách", "service": "Dịch vụ & hướng dẫn", "travel_tip": "Cẩm nang thủ tục bay",
+CATEGORY_LABEL = {"policy": "Chính sách", "service": "Dịch vụ & hướng dẫn", "travel_tip": "Cẩm nang thủ tục bay",
               "notice": "Thông báo", "loyalty": "Hội viên", "promotion": "Khuyến mãi",
               "airport_guide": "Sân bay", "destination": "Cẩm nang điểm đến", "route": "Chặng bay"}
 SCOPE_LABEL = {"domestic": "nội địa", "international": "quốc tế", "both": "nội địa + quốc tế", "unknown": ""}
@@ -35,19 +35,26 @@ HEADERS = {
 }
 
 # ── extract ──
-BOILERPLATE_MIN_PAGES = 8          # ít trang hơn → không lọc theo tần suất (không đủ thống kê)
-BOILERPLATE_DF = 0.3               # dòng xuất hiện ở >30% trang cùng hãng = menu/footer
-BOILERPLATE_DF_HEADING = 0.6       # tiêu đề cần ngưỡng cao hơn (dễ là tiêu đề mục thật)
 HUB_LINK_DENSITY = 0.5
 HUB_MAX_SENTENCES = 5
 MIN_TEXT_CHARS = 150
 IMAGE_ONLY_MAX_CHARS = 300
 
+# ── đọc ảnh (trang IMAGE_ONLY: nội dung nằm trong infographic) ──
+VISION_ENABLED = os.getenv("KB_VISION", "1") == "1"
+VISION_MODEL = os.getenv("KB_VISION_MODEL", "gpt-4o")      # đọc số nhỏ trong bảng: gpt-4o chính xác hơn bản mini
+VISION_CATEGORIES = {"policy", "service", "notice", "loyalty", "travel_tip", "airport_guide"}   # không đọc ảnh banner KM
+VISION_MAX_IMAGES = 6              # tối đa N ảnh nội dung / trang
+VISION_MIN_SIDE = 400              # ảnh có cạnh nhỏ hơn (px) → bỏ (huy hiệu, ảnh thu nhỏ)
+VISION_CONCURRENCY = 3
+
 # ── format (LLM) ──
 FORMAT_MODEL = os.getenv("KB_FORMAT_MODEL", "gpt-4o-mini")
 FORMAT_CONCURRENCY = int(os.getenv("KB_FORMAT_CONCURRENCY", "5"))
-FORMAT_PART_CHARS = 16_000         # ~5k token/lần gọi; trang dài hơn được chia theo tiêu đề
-LENGTH_RATIO_RANGE = (0.2, 2.5)    # độ dài output/input ngoài khoảng này → NEEDS_REVIEW
+FORMAT_PART_CHARS = 6_000          # ~2k token/lần gọi; trang dài hơn được chia theo tiêu đề (16k: LLM hay bỏ dở)
+FORMAT_RETRY_PART_CHARS = 2_500    # kết quả quá ngắn (< LENGTH_RATIO_RANGE[0]) → format lại với phần nhỏ hơn
+FORMAT_RETRY_MIN_CHARS = 1_500     # chỉ thử lại với trang từ ngần này ký tự
+LENGTH_RATIO_RANGE = (0.6, 2.5)    # độ dài output/input ngoài khoảng này → NEEDS_REVIEW (<0.6: nghi bị tóm tắt)
 
 # ── chunk ──
 CHARS_PER_TOKEN = 3.5              # ước lượng cho tiếng Việt

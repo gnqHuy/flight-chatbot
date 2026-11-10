@@ -42,7 +42,7 @@ def _cached(key: str, build):
         hit = None
     value = build()
     try:
-        redis_service.client.setex(key, CACHE_TTL, json.dumps(value, default=str))
+        redis_service.client.set(key, json.dumps(value, default=str), ex=CACHE_TTL)
     except Exception:  # noqa: BLE001
         pass
     return value

@@ -1,12 +1,11 @@
-from typing import List, Optional
+from typing import List
 
 from pydantic import BaseModel, Field
 
-from app.core.enums import UrlTier
+from app.core.enums import UrlCategory
 
 
 class BulkUrlCreateRequest(BaseModel):
     airline_code: str
-    tier: UrlTier = UrlTier.POLICY
-    category: Optional[str] = None
+    tier: UrlCategory = UrlCategory.POLICY
     urls: List[str] = Field(min_length=1)

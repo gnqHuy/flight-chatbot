@@ -1,6 +1,8 @@
-from sqlmodel import SQLModel, Field, Relationship
-from sqlalchemy import TIMESTAMP, Column, String, Enum as SaEnum
-from typing import Optional
+"""
+crawler_urls — danh sách URL đã crawl + loại trang (category), nạp từ crawler_logs/{HÃNG}_all.jsonl.
+
+1 dòng / URL (UNIQUE url). Trang bị loại vẫn giữ lại với is_active=false (category = exclude / review, hoặc không còn trong danh sách).
+"""
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
@@ -24,9 +26,7 @@ class CrawlerUrl(SQLModel, table=True):
     airline_id: int = Field(foreign_key="airlines.id", index=True)
     url: str = Field(sa_column=Column(String(1000), nullable=False))
     kind: str = Field(default="page", max_length=20)                 # page | document
-    tier: str = Field(default="policy", max_length=30, index=True)   # UrlTier
-    tier_rule: Optional[str] = Field(default=None, max_length=100)   # luật đã xếp tầng (để soát)
-    category: Optional[str] = Field(default=None, max_length=50)     # nhãn LLM lúc crawl
+    category: str = Field(default="policy", max_length=30, index=True)   # UrlCategory
     title: Optional[str] = Field(default=None, sa_column=Column(Text))
     is_active: bool = Field(default=True, index=True)
 

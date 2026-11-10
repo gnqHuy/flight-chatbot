@@ -1,0 +1,10 @@
+"""
+6 bước pipeline kho tri thức, theo thứ tự chạy (điều phối: data_pipeline/run.py):
+
+    importer.py   1. import   crawler_logs/{HÃNG}_all.jsonl → bảng crawler_urls (kèm category)
+    fetcher.py    2. fetch    tải HTML (HTTP tĩnh / Playwright)
+    extractor.py  3. extract  HTML → văn bản sạch; vision.py đọc chữ trong ảnh
+    formatter.py  4. format   LLM chuẩn hoá → JSON theo section; prompt ở prompts.py, schema ở app/schemas/kb_format.py
+    chunker.py    5. chunk    cắt đoạn → bảng kb_chunks (+ flight_promotions)
+    indexer.py    6. index    embed + nạp Qdrant
+"""

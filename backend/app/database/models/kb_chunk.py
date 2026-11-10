@@ -25,7 +25,7 @@ class KbChunk(SQLModel, table=True):
     url_id: int = Field(sa_column=Column(Integer, ForeignKey("crawler_urls.id", ondelete="CASCADE"),
                                          nullable=False, index=True))
     airline: str = Field(max_length=10, index=True)
-    tier: str = Field(max_length=30, index=True)
+    category: str = Field(max_length=30, index=True)
     chunk_index: int
     section_path: Optional[str] = Field(default=None, sa_column=Column(Text))
     text: str = Field(sa_column=Column(Text, nullable=False))            # trả cho LLM

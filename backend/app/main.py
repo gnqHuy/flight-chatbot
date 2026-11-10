@@ -30,12 +30,13 @@ def _init_db() -> None:
     with engine.begin() as conn:
         # Bảng pipeline kho tri thức đổi schema (đợt kb) — create_all KHÔNG sửa bảng đã có
         old_schema = conn.execute(text(
-            "SELECT 1 FROM information_schema.tables WHERE table_name='crawler_urls' AND NOT EXISTS ("
-            "SELECT 1 FROM information_schema.columns WHERE table_name='crawler_urls' AND column_name='tier')"
+            "SELECT 1 FROM information_schema.columns WHERE table_name='crawler_urls' AND column_name='tier' "
+            "UNION SELECT 1 FROM information_schema.tables WHERE table_name='crawler_urls' AND NOT EXISTS ("
+            "SELECT 1 FROM information_schema.columns WHERE table_name='crawler_urls' AND column_name='kind')"
         )).first()
     if old_schema:
         logger.warning("Bảng crawler_urls/crawler_staging/flight_promotions đang là schema CŨ. Chạy: "
-                       "python -m app.services.data_pipeline.kb.reset_tables  (xoá & tạo lại các bảng pipeline)")
+                       "python -m app.services.data_pipeline.tools.reset_tables  (xoá & tạo lại các bảng pipeline)")
     SQLModel.metadata.create_all(engine)  # tạo các bảng MỚI; TODO giai đoạn 2: chuyển sang Alembic
     with engine.begin() as conn:
         # create_all không thêm cột vào bảng đã có → thêm tay cột role cho database đang chạy

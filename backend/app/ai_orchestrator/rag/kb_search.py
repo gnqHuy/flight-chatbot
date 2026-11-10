@@ -1,5 +1,5 @@
 """
-Tìm kiếm hybrid trên kho tri thức: dense + sparse, gộp bằng RRF ngay trong Qdrant, lọc theo tầng/hãng/phạm vi/hạn.
+Tìm kiếm hybrid trên kho tri thức: dense + sparse, gộp bằng RRF ngay trong Qdrant, lọc theo loại/hãng/phạm vi/hạn.
 
 Dùng chung cho policy_retrieval_node và promo_retrieval_node.
 """
@@ -12,9 +12,9 @@ from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, DENSE, SPARSE,
 from app.ai_orchestrator.rag.sparse import query_sparse
 from app.core.constants import now
 
-POLICY_TIERS = ["policy", "service", "travel_tip", "notice", "loyalty", "airport_guide"]
-PROMO_TIERS = ["promotion"]
-DESTINATION_TIERS = ["destination"]
+POLICY_CATEGORIES = ["policy", "service", "travel_tip", "notice", "loyalty", "airport_guide"]
+PROMO_CATEGORIES = ["promotion"]
+DESTINATION_CATEGORIES = ["destination"]
 
 _INTL = re.compile(r"quốc tế|nước ngoài|international|đi (hàn|nhật|úc|thái|singapore|đài loan|mỹ|châu âu)", re.I)
 _DOM = re.compile(r"nội địa|trong nước|domestic", re.I)
@@ -30,9 +30,9 @@ def detect_scope(query: str) -> str | None:
     return None
 
 
-def build_filter(tiers: list[str], airlines: list[str] | None = None, scope: str | None = None) -> models.Filter:
+def build_filter(categories: list[str], airlines: list[str] | None = None, scope: str | None = None) -> models.Filter:
     today = int(now().strftime("%Y%m%d"))
-    must = [models.FieldCondition(key="tier", match=models.MatchAny(any=tiers)),
+    must = [models.FieldCondition(key="category", match=models.MatchAny(any=categories)),
             models.FieldCondition(key="valid_until_int", range=models.Range(gte=today))]
     if airlines:
         must.append(models.FieldCondition(key="airline", match=models.MatchAny(any=airlines)))
@@ -41,9 +41,9 @@ def build_filter(tiers: list[str], airlines: list[str] | None = None, scope: str
     return models.Filter(must=must)
 
 
-async def hybrid_search(query: str, tiers: list[str], airlines: list[str] | None = None,
+async def hybrid_search(query: str, categories: list[str], airlines: list[str] | None = None,
                         scope: str | None = None, limit: int = 30, candidates: int = 40) -> list:
-    flt = build_filter(tiers, airlines, scope)
+    flt = build_filter(categories, airlines, scope)
     idx, val = query_sparse(query)
     prefetch = [models.Prefetch(query=await aembed_query(query), using=DENSE, filter=flt, limit=candidates)]
     if idx:

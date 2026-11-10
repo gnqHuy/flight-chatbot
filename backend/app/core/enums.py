@@ -42,8 +42,8 @@ class AnalysisCriteria(str, Enum):
     FLEXIBILITY = "FLEXIBILITY"  
     AIRLINE_REPUTATION = "AIRLINE" 
 
-class UrlTier(str, Enum):
-    """Tầng nội dung của 1 URL (xem crawling/tier_pages.py). Lưu dạng VARCHAR, không dùng ENUM Postgres."""
+class UrlCategory(str, Enum):
+    """Loại nội dung của 1 URL (xem data_pipeline/discovery/categorize.py). Lưu dạng VARCHAR, không dùng ENUM Postgres."""
     POLICY = "policy"                # chính sách, quy định
     SERVICE = "service"              # dịch vụ, FAQ, hướng dẫn
     TRAVEL_TIP = "travel_tip"        # cẩm nang dạng thủ tục bay

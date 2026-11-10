@@ -33,7 +33,7 @@ class RedisService:
 
     def save_flight_offers(self, flights: FlightData) -> str:
         search_id = f"search_{uuid.uuid4().hex[:12]}"
-        self.client.setex(search_id, self.ttl_seconds, json.dumps(flights, ensure_ascii=False))
+        self.client.set(search_id, json.dumps(flights, ensure_ascii=False), ex=self.ttl_seconds)
         logger.info("[Redis] Saved %d flights -> %s", len(flights), search_id)
         return search_id
 

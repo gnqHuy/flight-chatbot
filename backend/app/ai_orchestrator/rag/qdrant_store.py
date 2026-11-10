@@ -4,7 +4,7 @@ app/ai_orchestrator/rag/qdrant_store.py — collection kho tri thức (chính s�
 1 collection, 2 loại vector đặt tên:
   "dense"  — AITeamVN/Vietnamese_Embedding (1024 chiều, cosine)
   "sparse" — BM25-like (rag/sparse.py), Qdrant tự tính IDF (Modifier.IDF)
-Payload index để lọc nhanh theo hãng, tầng, phạm vi, hạn hiệu lực.
+Payload index để lọc nhanh theo hãng, loại, phạm vi, hạn hiệu lực.
 """
 import os
 from functools import lru_cache
@@ -16,7 +16,7 @@ from app.ai_orchestrator.rag.embeddings import EMBED_DIM
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 COLLECTION_NAME = os.getenv("KB_COLLECTION", "airline_kb_vi")
 DENSE, SPARSE = "dense", "sparse"
-KEYWORD_FIELDS = ("airline", "tier", "category", "scope")
+KEYWORD_FIELDS = ("airline", "category", "scope")
 INTEGER_FIELDS = ("url_id", "valid_until_int")
 
 

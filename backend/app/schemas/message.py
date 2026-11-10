@@ -8,17 +8,17 @@ from app.core.enums import ChatRole
 
 class MessageCreate(SQLModel):
     conversation_id: UUID
-    role: ChatRole = Field(index=True)
+    role: ChatRole
     content: str
 
 class MessageRead(SQLModel):
     id: UUID
     conversation_id: UUID
-    role: ChatRole = Field(index=True)
+    role: ChatRole
     content: str
     created_at: datetime
     action: dict | None = None
-    my_feedback: int | None = None      # +1 / -1 / None — chỉ có ở tin nhắn của bot
+    my_feedback: int | None = None
 
 
 class FeedbackBody(BaseModel):

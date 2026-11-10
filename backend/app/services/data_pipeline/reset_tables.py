@@ -1,8 +1,8 @@
 """
 Xoá & tạo lại các bảng của pipeline kho tri thức (DB hiện không có dữ liệu cần giữ).
 
-    python -m app.services.data_pipeline.kb.reset_tables            # bảng Postgres
-    python -m app.services.data_pipeline.kb.reset_tables --qdrant   # + xoá collection Qdrant
+    python -m app.services.data_pipeline.tools.reset_tables            # bảng Postgres
+    python -m app.services.data_pipeline.tools.reset_tables --qdrant   # + xoá collection Qdrant
 
 create_all() KHÔNG sửa bảng đã có → phải drop rồi tạo lại khi đổi cột.
 """
@@ -15,7 +15,7 @@ from sqlmodel import Session, SQLModel, select
 import app.database.models  # noqa: F401  (đăng ký mọi model)
 from app.database.database import engine
 from app.database.models.airline import Airline
-from app.services.data_pipeline.kb.config import AIRLINES
+from app.services.data_pipeline.config import AIRLINES
 
 logger = logging.getLogger(__name__)
 TABLES = ["kb_chunks", "flight_promotions", "crawler_staging", "crawler_urls", "pipeline_runs"]

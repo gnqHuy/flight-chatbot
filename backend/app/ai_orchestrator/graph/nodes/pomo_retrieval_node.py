@@ -1,5 +1,19 @@
 """
-app/ai_orchestrator/graph/nodes/pomo_retrieval_node.py
+app/ai_orchestrator/graph/nodes/pomo_retrieval_node.py — BẢN SỬA
+
+Lỗi bản cũ:
+  - Dùng CURRENT_TIME cứng (15/05/2026) để lọc khuyến mãi hết hạn → sai trên production.
+  - Query = toàn bộ user_message (câu nhiều ý bị nhiễu) → dùng task.query_context.
+  - Mã hãng không tồn tại trong DB → bộ lọc hãng bị bỏ qua ÂM THẦM → trả khuyến mãi của hãng khác.
+  - Lọc theo booking_end_date nhưng không lọc booking_start_date (khuyến mãi chưa mở bán vẫn hiện).
+  - Embedding OpenAI + query DB sync chạy trực tiếp trong node → chặn event loop.
+
+Đợt 2 (pipeline kho tri thức mới):
+  - Bỏ pgvector + embedding OpenAI (text-embedding-3-small): khuyến mãi nằm chung collection Qdrant
+    (category=promotion), cùng model embedding với chính sách → chỉ còn 1 model, không gọi API OpenAI để embed.
+  - Hybrid search + lọc hãng + bỏ chương trình hết hạn ngay trong Qdrant; thông tin có cấu trúc (mã, ngày,
+    chặng) lấy từ bảng flight_promotions theo url_id.
+  - Khuyến mãi không ghi hạn → báo khách kiểm tra lại trên website hãng (không coi là còn hạn mãi mãi).
 """
 
 import logging
@@ -8,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session, select
 
 from app.ai_orchestrator.graph.state import ChatState
-from app.ai_orchestrator.rag.kb_search import PROMO_TIERS, hybrid_search
+from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES, hybrid_search
 from app.core.constants import SUPPORTED_AIRLINES_SET, ContextTag, now, now_str
 from app.core.enums import ChatIntent
 from app.database.database import engine
@@ -50,7 +64,7 @@ async def promo_retrieval_node(state: ChatState) -> dict:
     airlines = _target_airlines(task, state)
 
     try:
-        hits = await hybrid_search(query, PROMO_TIERS, airlines, limit=20)
+        hits = await hybrid_search(query, PROMO_CATEGORIES, airlines, limit=20)
         order: list[int] = []
         chunks: dict[int, list[dict]] = {}
         for h in hits:                                # gom theo chương trình (1 trang = 1 chương trình)
@@ -102,6 +116,6 @@ async def promo_retrieval_node(state: ChatState) -> dict:
             lines.append("   - Chi tiết: " + " ".join(extra)[:800])
         lines.append(f"   - Link chi tiết: {first.get('source_url')}")
     trace = {"retrieved": [{"chunk_id": p.get("chunk_id"), "airline": p.get("airline"), "section": p.get("section"),
-                            "url": p.get("source_url"), "tier": "promotion", "dense": None, "rerank": None,
+                            "url": p.get("source_url"), "category": "promotion", "dense": None, "rerank": None,
                             "used": True} for uid in order for p in chunks[uid][:1]]}
     return {"node_results": ["\n".join(lines)], "tasks": remaining, "_trace": trace}

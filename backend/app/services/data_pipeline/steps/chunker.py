@@ -7,8 +7,8 @@ So với ingester cũ (cắt cứng 1.200 ký tự):
     trả lời đủ điều kiện liền kề.
   - Câu hỏi thường gặp: mỗi cặp hỏi–đáp luôn là 1 chunk riêng.
   - Khuyến mãi: thêm 1 chunk "thẻ chương trình" (tên, mã, thời gian đặt/bay, chặng, mức ưu đãi).
-  - embed_text = tiền tố ngữ cảnh [Hãng | Tầng | Trang > Mục | phạm vi] + tóm tắt trang + nội dung.
-  - Metadata: airline, tier, scope, valid_until(_int), priority, section, url... → lọc ở Qdrant.
+  - embed_text = tiền tố ngữ cảnh [Hãng | Loại | Trang > Mục | phạm vi] + tóm tắt trang + nội dung.
+  - Metadata: airline, category, scope, valid_until(_int), priority, section, url... → lọc ở Qdrant.
 """
 import logging
 import re
@@ -21,13 +21,16 @@ from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.crawler_url import CrawlerUrl
 from app.database.models.flight_promotion import FlightPromotion
 from app.database.models.kb_chunk import KbChunk
-from app.services.data_pipeline.kb.config import (
+from app.services.data_pipeline.config import (
     AIRLINES, CHARS_PER_TOKEN, CHUNK_MAX_TOKENS, CHUNK_MIN_TOKENS, NO_EXPIRY, PARENT_MAX_TOKENS, SCOPE_LABEL,
-    TIER_LABEL, TIER_PRIORITY,
+    CATEGORY_LABEL, CATEGORY_PRIORITY,
 )
 
 logger = logging.getLogger(__name__)
 NAMESPACE = uuid.UUID("6f1c2a52-6f0e-4f7e-9a3b-6c1f0d2b9e11")
+
+
+URL_IN_PARENS = re.compile(r"\s*\(https?://[^\s)]+\)")
 
 
 def ntok(text: str) -> int:
@@ -72,6 +75,38 @@ def _merge_small(sections: list[dict]) -> list[dict]:
         else:
             merged.append({"path": path, "text": text})
     return merged
+
+
+HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+
+
+def _split_headings(sections: list[dict], title: str) -> list[dict]:
+    """Phòng khi LLM viết dòng tiêu đề (#, ##) bên trong `text` thay vì tách section: tách lại theo các dòng đó,
+    tên mục đưa vào path. Dòng tiêu đề trùng tiêu đề trang thì bỏ."""
+    def same(a: str, b: str) -> bool:
+        a, b = a.lower().strip(), b.lower().strip()
+        return bool(a) and (a in b or b in a)
+
+    out: list[dict] = []
+    for s in sections:
+        base, text = list(s.get("path") or []), s.get("text") or ""
+        if not HEADING.search(text.split("\n", 1)[0]) and not re.search(r"\n\s*#{1,6}\s", text):
+            out.append(s)
+            continue
+        path, buf = base, []
+        for line in text.split("\n"):
+            m = HEADING.match(line)
+            if not m:
+                buf.append(line)
+                continue
+            if "\n".join(buf).strip():
+                out.append({"path": path, "text": "\n".join(buf).strip()})
+            buf = []
+            if not same(m.group(1), title):
+                path = base + [m.group(1)]
+        if "\n".join(buf).strip():
+            out.append({"path": path, "text": "\n".join(buf).strip()})
+    return out
 
 
 def _split_large(text: str) -> list[str]:
@@ -134,16 +169,16 @@ def promo_valid_until(doc: dict) -> str | None:
 def build_chunks(doc: dict, u: CrawlerUrl, code: str, doc_type: str) -> list[dict]:
     title = doc.get("title") or u.title or ""
     scope = doc.get("scope") or "unknown"
-    valid_until = promo_valid_until(doc) if u.tier == "promotion" else (
+    valid_until = promo_valid_until(doc) if u.category == "promotion" else (
         str(parse_date(doc.get("valid_until"))) if parse_date(doc.get("valid_until")) else None)
     vu_int = int(valid_until.replace("-", "")) if valid_until else NO_EXPIRY
     airline_name = AIRLINES.get(code, {}).get("name", code)
     summary = (doc.get("summary") or "").strip()
 
     pieces: list[tuple[list[str], str, str | None]] = []   # (path, text, parent_text)
-    if u.tier == "promotion" and doc.get("promo"):
+    if u.category == "promotion" and doc.get("promo"):
         pieces.append((["Thông tin chương trình"], _promo_card(doc["promo"]), None))
-    for sec in _merge_small(doc.get("sections") or []):
+    for sec in _merge_small(_split_headings(doc.get("sections") or [], title)):
         if ntok(sec["text"]) <= CHUNK_MAX_TOKENS:
             pieces.append((sec["path"], sec["text"], None))
         else:
@@ -154,15 +189,16 @@ def build_chunks(doc: dict, u: CrawlerUrl, code: str, doc_type: str) -> list[dic
     out = []
     for i, (path, text, parent) in enumerate(pieces):
         section = " > ".join(path)
-        header = " | ".join(x for x in [airline_name, TIER_LABEL.get(u.tier, u.tier),
+        header = " | ".join(x for x in [airline_name, CATEGORY_LABEL.get(u.category, u.category),
                                          f"{title} > {section}" if section else title,
                                          SCOPE_LABEL.get(scope, "")] if x)
-        embed_text = f"[{header}]\n{summary}\n{text}" if summary else f"[{header}]\n{text}"
+        body = URL_IN_PARENS.sub("", text)        # link tài liệu: giữ trong text/parent_text, bỏ khỏi vector
+        embed_text = f"[{header}]\n{summary}\n{body}" if summary else f"[{header}]\n{body}"
         meta = {
-            "airline": code, "airline_name": airline_name, "tier": u.tier, "category": u.category or "",
+            "airline": code, "airline_name": airline_name, "category": u.category,
             "scope": scope, "title": title, "section": section, "source_url": u.url, "url_id": u.id,
             "doc_type": doc_type, "effective_date": doc.get("effective_date"), "valid_until": valid_until,
-            "valid_until_int": vu_int, "priority": TIER_PRIORITY.get(u.tier, 9), "is_faq": _is_faq(text),
+            "valid_until_int": vu_int, "priority": CATEGORY_PRIORITY.get(u.category, 9), "is_faq": _is_faq(text),
             "chunk_index": i,
         }
         out.append({
@@ -210,11 +246,11 @@ class Chunker:
             code = u.airline.code
             if code not in codes or not st.formatted:
                 continue
-            chunks = build_chunks(st.formatted, u, code, "pdf" if st.fetch_method == "pdf" else "page")
+            chunks = build_chunks(st.formatted, u, code, "page")
             self.s.exec(delete(KbChunk).where(KbChunk.url_id == u.id))
             for c in chunks:
-                self.s.add(KbChunk(url_id=u.id, airline=code, tier=u.tier, **c))
-            if u.tier == "promotion" and _upsert_promotion(self.s, u, st.formatted):
+                self.s.add(KbChunk(url_id=u.id, airline=code, category=u.category, **c))
+            if u.category == "promotion" and _upsert_promotion(self.s, u, st.formatted):
                 self.stats["promotions"] += 1
             st.status, st.n_chunks, st.indexed_at = "CHUNKED", len(chunks), None
             st.pipeline_run_id = self.run_id or st.pipeline_run_id

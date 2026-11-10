@@ -17,7 +17,7 @@ from app.ai_orchestrator.rag.sparse import avg_len, doc_sparse
 from app.core.constants import now
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.kb_chunk import KbChunk
-from app.services.data_pipeline.kb.config import EMBED_BATCH
+from app.services.data_pipeline.config import EMBED_BATCH
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,7 @@ class Indexer:
             else:                                   # mọi chunk đã hết hạn (khuyến mãi cũ) → không nạp
                 st.status, st.skip_reason = "SKIPPED", "EXPIRED"
             st.pipeline_run_id = self.run_id or st.pipeline_run_id
+            st.updated_at = datetime.now(timezone.utc)
             self.s.add(st)
             self.stats["pages"] += 1
         self.s.commit()

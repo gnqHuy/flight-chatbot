@@ -1,16 +1,16 @@
 """
-Bước 3 — Trích nội dung sạch từ HTML/PDF gốc.
+Bước 3 — Trích nội dung sạch từ HTML gốc.
 
 So với content_extractor cũ (get_text cả trang, chỉ xoá <nav>/<header>/<footer>):
   1. Chọn vùng nội dung chính (selector theo hãng → <main>/[role=main]/article → body).
   2. HTML → text có cấu trúc: "# tiêu đề", "- mục", bảng giữ NGUYÊN DÒNG "| ô | ô |" (bản cũ tách mỗi ô
      1 dòng → mất liên hệ "7 kg" thuộc hạng vé nào), nút accordion → "### câu hỏi" ngay trên câu trả lời
      (bản cũ xoá phần bị ẩn), icon ✓/✗ của VJ → [Bao gồm]/[Không bao gồm].
-  3. Lọc boilerplate THEO TẦN SUẤT: dòng xuất hiện ở >30% số trang cùng hãng = menu/footer → xoá.
-     Không phụ thuộc selector, không hỏng khi site đổi giao diện.
+  3. Bỏ khối toàn link trong vùng chính (menu cạnh bên, "bài liên quan") — xem _drop_link_blocks.
   4. Gắn cờ: HUB (toàn link, không có câu hoàn chỉnh), EMPTY, IMAGE_ONLY, DUPLICATE (trùng nội dung).
-  5. PDF: pymupdf, bỏ header/footer lặp ở mỗi trang.
-Chạy 2 lượt cho mỗi hãng: lượt 1 parse mọi trang để thống kê tần suất dòng, lượt 2 lọc + gắn cờ + ghi DB.
+  5. Link tới tài liệu (PDF/Word/Excel, /content/dam/ của VN) GIỮ NGUYÊN trong nội dung dạng "tên link (URL)"
+     — tài liệu không được tải/trích riêng; chatbot đưa link cho người dùng mở.
+Mỗi trang xử lý độc lập (cùng kết quả khi chạy 1 trang bằng try_extract hay cả kho).
 """
 import hashlib
 import logging
@@ -20,23 +20,34 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from urllib.parse import unquote, urljoin
+
 from bs4 import BeautifulSoup, NavigableString, Tag
 from sqlmodel import Session, select
 
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.crawler_url import CrawlerUrl
-from app.services.data_pipeline.kb.config import (
-    BOILERPLATE_DF, BOILERPLATE_DF_HEADING, BOILERPLATE_MIN_PAGES, HUB_LINK_DENSITY, HUB_MAX_SENTENCES,
-    IMAGE_ONLY_MAX_CHARS, MIN_TEXT_CHARS, TIER_PRIORITY,
+from app.services.data_pipeline.config import (
+    HUB_LINK_DENSITY, HUB_MAX_SENTENCES,
+    IMAGE_ONLY_MAX_CHARS, MIN_TEXT_CHARS, CATEGORY_PRIORITY, VISION_CONCURRENCY, VISION_ENABLED, VISION_MODEL,
+    VISION_CATEGORIES,
 )
-from app.services.data_pipeline.kb.fetcher import read_raw
+from app.services.data_pipeline.steps.fetcher import read_raw
 
 logger = logging.getLogger(__name__)
 
 MAIN_SELECTORS = {
     "QH": ["#main-content", "#content"],
     "VN": ["main", "#main-content", ".root.responsivegrid"],
-    "VJ": ["main", "#root"],
+    # VJ (React + MUI): #root chứa cả header, menu, ô đặt vé; nội dung bài nằm trong lưới MUI có <h1>.
+    # Class jss123 sinh ngẫu nhiên → dùng class MUI cố định. Trang không có <h1> trong lưới → main / #root như cũ.
+    "VJ": [".MuiGrid-container:has(h1)", "main", "#root"],
+}
+# Khối dùng chung (header, footer, form đánh giá, popup...) nằm BÊN TRONG vùng chính → bỏ, trừ khối chứa <h1>.
+# VN (AEM): <main> chứa cả header/footer dưới dạng experience fragment; nội dung nằm ở container.responsivegrid.
+SHARED_BLOCKS = {
+    "VN": [".experiencefragment", ".cmp-experiencefragment",
+           "[role=dialog]", "[aria-modal=true]", "[class*=modal]", "[class*=popup]"],   # popup "You are about to leave…"
 }
 GENERIC_MAIN = ["main", "[role=main]", "article", "#main-content", "#content", ".main-content"]
 DROP_TAGS = ["script", "style", "noscript", "svg", "iframe", "canvas", "template", "select", "input", "textarea",
@@ -64,7 +75,6 @@ class Page:
     url: CrawlerUrl
     lines: list[Line] = field(default_factory=list)
     n_images: int = 0
-    is_pdf: bool = False
     error: str | None = None
 
 
@@ -99,6 +109,21 @@ def _pick_main(soup: BeautifulSoup, code: str) -> Tag:
         if el and size(el) > 100:
             return el
     return body
+
+
+def _drop_shared_blocks(main: Tag, code: str, apply: bool = True) -> list[tuple[str, int, str]]:
+    """Bỏ khối dùng chung của hãng trong vùng chính (SHARED_BLOCKS). Trả [(mô tả, số ký tự, đoạn đầu)] để debug."""
+    out = []
+    for sel in SHARED_BLOCKS.get(code, []):
+        for el in main.select(sel):
+            if getattr(el, "decomposed", False) or el.find("h1"):   # đã bỏ theo khối cha / chứa tiêu đề trang → giữ
+                continue
+            text = el.get_text(" ", strip=True)
+            cls = ".".join((el.get("class") or [])[:3])
+            out.append((f"{el.name}.{cls}", len(text), text[:60]))
+            if apply:
+                el.decompose()
+    return out
 
 
 def _prepare(soup: BeautifulSoup) -> int:
@@ -214,11 +239,70 @@ class _Walker:
                 self.walk(ch)
 
 
-def html_to_lines(html: str, code: str) -> tuple[list[Line], int, str]:
+DOC_LINK = re.compile(r"\.(pdf|docx?|xlsx?|pptx?)(?=$|[?#])|/content/dam/(?!.*\.(jpe?g|png|gif|svg|webp|mp4)(?=$|[?#]))",
+                      re.I)
+
+
+def _keep_doc_links(soup: BeautifulSoup, base_url: str) -> int:
+    """<a href="…pdf">Điều lệ vận chuyển</a> → chữ thường "Điều lệ vận chuyển (https://…pdf)".
+    Thay thẻ <a> bằng chữ thường → không bị tính là link khi đo mật độ link (trang liệt kê biểu mẫu/tài liệu
+    không bị coi là HUB)."""
+    n = 0
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        if not href or href.startswith(("javascript:", "mailto:", "tel:", "#")) or not DOC_LINK.search(href):
+            continue
+        url = urljoin(base_url, href) if base_url else href
+        text = _norm_ws(a.get_text(" ", strip=True)) or unquote(url.rstrip("/").rsplit("/", 1)[-1])
+        a.replace_with(NavigableString(text if url in text else f"{text} ({url})"))
+        n += 1
+    return n
+
+
+LINK_BLOCK_TAGS = ["nav", "aside", "ul", "ol", "div", "section"]
+LINK_BLOCK_MIN_LINKS = 5           # khối có ≥ N link …
+LINK_BLOCK_RATIO = 0.7             # … và chữ của link chiếm ≥ 70% chữ của khối → menu / "bài liên quan" / "xem thêm"
+
+
+def _drop_link_blocks(main: Tag, apply: bool = True) -> list[tuple[str, int, str]]:
+    """Bỏ các khối toàn link nằm TRONG vùng nội dung chính (menu cạnh bên, "thông tin hữu ích", "bài liên quan").
+    Chỉ bỏ khi phần còn lại vẫn đủ nội dung (≥ 2 × MIN_TEXT_CHARS) — trang mục lục giữ nguyên để bị đánh HUB.
+    Trả [(mô tả khối, số ký tự, 60 ký tự đầu)] — dùng cho try_extract --debug."""
+    total = len(main.get_text(" ", strip=True))
+    picked: list[Tag] = []
+    for el in main.find_all(LINK_BLOCK_TAGS):
+        if any(p in picked for p in el.parents):
+            continue                                   # đã nằm trong một khối bị bỏ
+        links = el.find_all("a", href=True)
+        if len(links) < LINK_BLOCK_MIN_LINKS:
+            continue
+        size = len(el.get_text(" ", strip=True))
+        if not size or size > 0.8 * total:
+            continue                                   # khối bao gần hết trang = chính nội dung
+        link_chars = sum(len(a.get_text(" ", strip=True)) for a in links)
+        if link_chars >= LINK_BLOCK_RATIO * size:
+            picked.append(el)
+    removed = sum(len(el.get_text(" ", strip=True)) for el in picked)
+    if not picked or total - removed < 2 * MIN_TEXT_CHARS:
+        return []
+    out = []
+    for el in picked:
+        ident = el.name + ("#" + el["id"] if el.get("id") else "") + \
+            ("." + ".".join(el.get("class", [])[:2]) if el.get("class") else "")
+        out.append((ident, len(el.get_text(" ", strip=True)), _norm_ws(el.get_text(" ", strip=True))[:60]))
+        if apply:
+            el.decompose()
+    return out
+
+
+def html_to_lines(html: str, code: str, base_url: str = "") -> tuple[list[Line], int, str]:
     soup = BeautifulSoup(html, "lxml")
     title = _norm_ws(soup.title.get_text()) if soup.title else ""
     n_images = _prepare(soup)
+    _keep_doc_links(soup, base_url)
     main = _pick_main(soup, code)
+    _drop_shared_blocks(main, code)
+    _drop_link_blocks(main)
     w = _Walker()
     w.walk(main)
     w.flush()
@@ -229,31 +313,6 @@ def html_to_lines(html: str, code: str) -> tuple[list[Line], int, str]:
             w.walk(box)
             w.flush()
     return w.lines, n_images, title
-
-
-def pdf_to_lines(data: bytes) -> list[Line]:
-    import pymupdf
-    doc = pymupdf.open(stream=data, filetype="pdf")
-    pages = [[_norm_ws(l) for l in p.get_text("text").splitlines() if _norm_ws(l)] for p in doc]
-    # header/footer: chỉ xét dòng ở MÉP trang (2 đầu + 2 cuối; trang < 10 dòng: 1 + 1), lặp ở ≥ 50% số trang:
-    # lặp nguyên văn, hoặc là dòng số trang ("Trang 3/12", "Page 3"). Giữa trang không bao giờ bị xoá.
-    if len(pages) >= 2:
-        page_no = re.compile(r"(trang|page)\s*\d+|^\d+\s*/\s*\d+$|^- ?\d+ ?-$", re.I)
-
-        def edges(pg):
-            k = 2 if len(pg) >= 10 else 1
-            return set(range(min(k, len(pg)))) | set(range(max(0, len(pg) - k), len(pg)))
-
-        def key(l):
-            return re.sub(r"\d+", "#", l) if page_no.search(l) else l
-
-        df: Counter = Counter()
-        for pg in pages:
-            for k in {key(pg[i]) for i in edges(pg)}:
-                df[k] += 1
-        repeated = {k for k, c in df.items() if c >= max(2, len(pages) * 0.5)}
-        pages = [[l for i, l in enumerate(pg) if not (i in edges(pg) and key(l) in repeated)] for pg in pages]
-    return [Line(l) for pg in pages for l in pg]
 
 
 # ── chỉ số chất lượng ────────────────────────────────────────────────────────
@@ -285,6 +344,25 @@ def _render(lines: list[Line]) -> str:
 
 # ── bước extract ─────────────────────────────────────────────────────────────
 
+def clean_and_measure(lines: list[Line], n_images: int) -> tuple[str, dict]:
+    """Dòng đã tách của 1 trang → (văn bản sạch, chỉ số + lý do bỏ nếu có). Hàm thuần, không đụng DB."""
+    # bỏ dòng trùng liền nhau (menu render 2 lần, tab lặp tiêu đề)
+    lines = [l for i, l in enumerate(lines) if i == 0 or _key(l.text) != _key(lines[i - 1].text)]
+    total, density, sentences = _metrics(lines)
+    text = _render(lines)
+    reason = None
+    if total < IMAGE_ONLY_MAX_CHARS and n_images >= 3:
+        reason = "IMAGE_ONLY"
+    elif total < MIN_TEXT_CHARS:
+        reason = "EMPTY"
+    elif density > HUB_LINK_DENSITY and sentences < HUB_MAX_SENTENCES:
+        reason = "HUB"
+    elif total > 800 and len(VI_CHARS.findall(text)) < total * 0.005:
+        reason = "NOT_VIETNAMESE"
+    return text, {"text_len": total, "link_density": round(density, 3), "n_sentences": sentences,
+                  "n_images": n_images, "reason": reason}
+
+
 class Extractor:
     def __init__(self, session: Session, run_id: str | None = None, force: bool = False):
         self.s, self.run_id, self.force = session, run_id, force
@@ -297,37 +375,60 @@ class Extractor:
         for st, u in self.s.exec(q).all():
             if u.airline.code != code:
                 continue
-            p = Page(st, u, is_pdf=st.fetch_method == "pdf")
+            if st.fetch_method == "pdf" or u.kind == "document":   # tài liệu tải từ bản cũ → bỏ qua
+                continue
+            p = Page(st, u)
             try:
                 data = read_raw(st.html_path)
-                if p.is_pdf:
-                    p.lines = pdf_to_lines(data)
-                else:
-                    p.lines, p.n_images, title = html_to_lines(data.decode("utf-8", "ignore"), code)
-                    if title and not u.title:
-                        u.title = re.sub(r"\s*[|–-]\s*(Bamboo Airways|Vietjet Air|Vietnam Airlines).*$", "", title)
-                        self.s.add(u)
+                p.lines, p.n_images, title = html_to_lines(data.decode("utf-8", "ignore"), code,
+                                                           st.final_url or u.url)
+                if title and not u.title:
+                    u.title = re.sub(r"\s*[|–-]\s*(Bamboo Airways|Vietjet Air|Vietnam Airlines).*$", "", title)
+                    self.s.add(u)
             except Exception as e:  # noqa: BLE001
                 p.error = f"{e.__class__.__name__}: {e}"
             pages.append(p)
         return pages
 
-    @staticmethod
-    def _boilerplate(pages: list[Page]) -> set[str]:
-        html_pages = [p for p in pages if not p.is_pdf and not p.error]
-        n = len(html_pages)
-        if n < BOILERPLATE_MIN_PAGES:
-            return set()
-        df: Counter = Counter()
-        for p in html_pages:
-            for key in {_key(l.text) for l in p.lines}:
-                df[key] += 1
-        bp = set()
-        for key, c in df.items():
-            is_heading = key.startswith("#")
-            if c >= max(3, n * (BOILERPLATE_DF_HEADING if is_heading else BOILERPLATE_DF)) and len(key) < 300:
-                bp.add(key)
-        return bp
+    def _vision(self, code: str, results: list) -> list:
+        """IMAGE_ONLY + loại trong VISION_CATEGORIES + sẽ được ghi → chép chữ từ ảnh nội dung bằng LLM thị giác."""
+        import asyncio
+
+        from app.services.data_pipeline.steps.vision import content_image_urls, transcribe
+        todo = [i for i, (p, text, info) in enumerate(results)
+                if info.get("reason") == "IMAGE_ONLY" and p.url.category in VISION_CATEGORIES and self._should_write(p.staging)]
+        if not todo:
+            return results
+        logger.info("[extract] %s: %d trang chỉ có ảnh → đọc ảnh bằng %s", code, len(todo), VISION_MODEL)
+        sem = asyncio.Semaphore(VISION_CONCURRENCY)
+
+        async def one(i):
+            p = results[i][0]
+            async with sem:
+                html = read_raw(p.staging.html_path).decode("utf-8", "ignore")
+                base = p.staging.final_url or p.url.url
+                urls = content_image_urls(html, code, base)
+                return i, await transcribe(urls, p.url.title or "", base)
+
+        async def run_all():
+            return await asyncio.gather(*(one(i) for i in todo), return_exceptions=True)
+
+        out = list(results)
+        for res in asyncio.run(run_all()):
+            if isinstance(res, Exception):
+                logger.warning("[extract] đọc ảnh lỗi: %s", res)
+                continue
+            i, (text, tokens, n_img) = res
+            p, _, info = out[i]
+            self.stats["vision_tokens"] += tokens
+            if text:
+                lines = [l for l in text.splitlines() if l.strip()]
+                out[i] = (p, text, {**info, "reason": None, "text_len": len(text), "n_sentences": len(lines)})
+                self.stats["vision_pages"] += 1
+                logger.info("[extract] đọc ảnh ✓ %s — %d ảnh, %d ký tự, %d token", p.url.url, n_img, len(text), tokens)
+            else:
+                logger.info("[extract] đọc ảnh: không có thông tin — %s (%d ảnh)", p.url.url, n_img)
+        return out
 
     def _should_write(self, st: CrawlerStaging) -> bool:
         if self.force:
@@ -337,41 +438,27 @@ class Extractor:
     def run(self, codes: list[str]) -> dict:
         for code in codes:
             pages = self._load(code)
-            bp = self._boilerplate(pages)
-            logger.info("[extract] %s: %d trang, %d dòng boilerplate", code, len(pages), len(bp))
+            logger.info("[extract] %s: %d trang", code, len(pages))
             results = []
             for p in pages:
                 if p.error:
                     results.append((p, None, {}))
                     continue
-                lines = [l for l in p.lines if _key(l.text) not in bp]
-                # bỏ dòng trùng liền nhau (menu render 2 lần, tab lặp tiêu đề)
-                lines = [l for i, l in enumerate(lines) if i == 0 or _key(l.text) != _key(lines[i - 1].text)]
-                total, density, sentences = _metrics(lines)
-                text = _render(lines)
-                info = {"text_len": total, "link_density": round(density, 3), "n_sentences": sentences,
-                        "n_images": p.n_images}
-                reason = None
-                if p.is_pdf:
-                    reason = "EMPTY" if total < MIN_TEXT_CHARS else None
-                elif total < IMAGE_ONLY_MAX_CHARS and p.n_images >= 3:
-                    reason = "IMAGE_ONLY"
-                elif total < MIN_TEXT_CHARS:
-                    reason = "EMPTY"
-                elif density > HUB_LINK_DENSITY and sentences < HUB_MAX_SENTENCES:
-                    reason = "HUB"
-                elif total > 800 and len(VI_CHARS.findall(text)) < total * 0.005:
-                    reason = "NOT_VIETNAMESE"
-                results.append((p, text, {**info, "reason": reason}))
+                text, info = clean_and_measure(p.lines, p.n_images)
+                results.append((p, text, info))
 
-            # trùng nội dung: giữ bản có tầng ưu tiên cao nhất / URL ngắn nhất
+            # trang chỉ có ảnh ở loại quan trọng → đọc chữ trong ảnh (vision.py)
+            if VISION_ENABLED:
+                results = self._vision(code, results)
+
+            # trùng nội dung: giữ bản có loại ưu tiên cao nhất / URL ngắn nhất
             groups: dict[str, list] = {}
             for p, text, info in results:
                 if text and not info.get("reason"):
                     h = hashlib.sha256(_key(text).encode()).hexdigest()
                     info["hash"] = h
                     groups.setdefault(h, []).append(p)
-            canonical = {h: min(ps, key=lambda p: (TIER_PRIORITY.get(p.url.tier, 9), len(p.url.url), p.url.id))
+            canonical = {h: min(ps, key=lambda p: (CATEGORY_PRIORITY.get(p.url.category, 9), len(p.url.url), p.url.id))
                          for h, ps in groups.items()}
 
             now = datetime.now(timezone.utc)
