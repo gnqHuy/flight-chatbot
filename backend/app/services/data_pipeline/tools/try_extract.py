@@ -18,6 +18,7 @@ import asyncio
 import sys
 from types import SimpleNamespace
 
+from app.services.data_pipeline.options import PipelineOptions
 from app.services.data_pipeline.parsing import html_to_lines
 from app.services.data_pipeline.steps.extractor import clean_and_measure
 from app.services.data_pipeline.steps.fetcher import Fetcher
@@ -31,7 +32,7 @@ def airline_of(url: str) -> str | None:
 
 
 async def fetch_all(urls: list[str]) -> list[SimpleNamespace]:
-    fetcher = Fetcher(session=None)
+    fetcher = Fetcher(None, PipelineOptions())
     pages = []
     try:
         for url in urls:
@@ -150,7 +151,7 @@ def save_to_db(rows: list) -> dict[int, int | None]:
 
     out: dict[int, int | None] = {}
     with Session(engine) as s:
-        fetcher = Fetcher(s)                                   # dùng lại Fetcher._save (upsert crawler_staging)
+        fetcher = Fetcher(s, PipelineOptions())                # dùng lại Fetcher._save (upsert crawler_staging)
         for i, p, text, info in rows:
             out[i] = None
             if not p.code:

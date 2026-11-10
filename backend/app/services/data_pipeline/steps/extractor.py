@@ -28,6 +28,7 @@ from app.services.data_pipeline.config import (
     IMAGE_ONLY_MAX_CHARS, MIN_TEXT_CHARS, CATEGORY_PRIORITY, VISION_CONCURRENCY, VISION_ENABLED, VISION_MODEL,
     VISION_CATEGORIES,
 )
+from app.services.data_pipeline.options import PipelineOptions
 from app.services.data_pipeline.parsing import Line, html_to_lines, line_key
 from app.services.data_pipeline.storage import read_raw
 
@@ -91,9 +92,9 @@ def clean_and_measure(lines: list[Line], n_images: int) -> tuple[str, dict]:
 
 
 class Extractor:
-    def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 categories: set[str] | None = None):
-        self.s, self.run_id, self.force, self.categories = session, run_id, force, categories
+    def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        self.s, self.run_id, self.codes = session, run_id, opts.airlines
+        self.force, self.categories = opts.force, opts.categories     # None = mọi category (cả promotion)
         self.stats: Counter = Counter()
 
     def _load(self, code: str) -> list[Page]:
@@ -163,8 +164,8 @@ class Extractor:
             return True
         return st.status == "FETCHED" or (st.status == "ERROR" and st.error_stage == "extract")
 
-    def run(self, codes: list[str]) -> dict:
-        for code in codes:
+    def run(self) -> dict:
+        for code in self.codes:
             pages = self._load(code)
             logger.info("[extract] %s: %d trang", code, len(pages))
             results = []

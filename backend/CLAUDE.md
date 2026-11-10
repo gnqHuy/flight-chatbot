@@ -62,6 +62,9 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 - `steps/indexer.py`: Qdrant hybrid (dense `AITeamVN/Vietnamese_Embedding` + sparse BM25), RRF, rerank
   `AITeamVN/Vietnamese_Reranker` (cần `sentencepiece`).
 - Mọi bước nhận `--category`; `--force` để làm lại trang đã xử lý.
+- Điều phối: `pipeline.py` (`run_stages`, `run_promo`, `pick_sample`, ghi `pipeline_runs`) — không in, trả `RunResult`.
+  Mọi bước có chữ ký `Bước(session, opts: PipelineOptions, run_id)` + `.run()` (`options.py`). `categories=None`:
+  fetch → `PIPELINE_CATEGORIES`, các bước sau → KHÔNG lọc (gồm cả promotion). Báo cáo: `report.py` + `render.py`.
 
 Lệnh hay dùng:
 ```
@@ -101,4 +104,5 @@ python -m app.services.data_pipeline.tools.show_promos VN --dump promo.json
    đổi gpt-4.1-mini.
 4. Refactor pipeline theo `REFACTOR_PLAN.md` (nhánh `refactor/pipeline-cli`): G1 xong (cửa vào
    `python -m app.services.data_pipeline <nhóm> <lệnh>`, lệnh cũ vẫn chạy); G2 xong (`storage.py`, `parsing.py`,
-   hết import vòng); tiếp theo G3 (`pipeline.py` + `PipelineOptions`).
+   hết import vòng); G3 xong (`pipeline.py`, `options.py`, `report.py`, `render.py`; `run.py` chỉ còn chuyển
+   sang CLI); tiếp theo G4 (`inspect/`, bỏ `main()` trong discovery).

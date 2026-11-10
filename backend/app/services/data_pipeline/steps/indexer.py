@@ -18,6 +18,7 @@ from app.core.constants import now
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.kb_chunk import KbChunk
 from app.services.data_pipeline.config import EMBED_BATCH
+from app.services.data_pipeline.options import PipelineOptions
 
 logger = logging.getLogger(__name__)
 
@@ -27,12 +28,13 @@ def today_int() -> int:
 
 
 class Indexer:
-    def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 categories: set[str] | None = None):
-        self.s, self.run_id, self.force, self.categories = session, run_id, force, categories
+    def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        self.s, self.run_id, self.codes = session, run_id, opts.airlines
+        self.force, self.categories = opts.force, opts.categories       # None = mọi category
         self.stats = {"chunks": 0, "skipped_expired": 0, "pages": 0, "pruned_expired": 0}
 
-    def run(self, codes: list[str]) -> dict:
+    def run(self) -> dict:
+        codes = self.codes
         client = get_client()
         ensure_collection(client)
         t = today_int()

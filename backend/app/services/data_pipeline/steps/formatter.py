@@ -29,6 +29,7 @@ from app.services.data_pipeline.config import (
     AIRLINES, FORMAT_CONCURRENCY, FORMAT_MODEL, FORMAT_PART_CHARS, FORMAT_RETRY_MIN_CHARS, FORMAT_RETRY_PART_CHARS,
     LENGTH_RATIO_RANGE, CATEGORY_LABEL,
 )
+from app.services.data_pipeline.options import PipelineOptions
 from app.services.data_pipeline.steps.prompts import PROMO_EXTRA, PROMPT_VERSION, SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -137,9 +138,10 @@ from app.services.data_pipeline.steps.vision import IMAGE_TEXT_MARKER  # noqa: E
 
 
 class Formatter:
-    def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 limit: int | None = None, llm_call: LlmCall | None = None, categories: set[str] | None = None):
-        self.s, self.run_id, self.force, self.limit, self.categories = session, run_id, force, limit, categories
+    def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None,
+                 llm_call: LlmCall | None = None):
+        self.s, self.run_id, self.codes = session, run_id, opts.airlines
+        self.force, self.limit, self.categories = opts.force, opts.limit, opts.categories   # None = mọi category
         self.call = llm_call or openai_call()
         self.stats = {"formatted": 0, "needs_review": 0, "llm_empty": 0, "error": 0, "tokens": 0}
 
@@ -192,8 +194,8 @@ class Formatter:
         doc["n_parts"] = len(parts)
         return doc, tokens
 
-    async def run(self, codes: list[str]) -> dict:
-        todo = self._todo(codes)
+    async def run(self) -> dict:
+        todo = self._todo(self.codes)
         logger.info("[format] %d trang cần LLM (model %s, %d luồng)", len(todo), FORMAT_MODEL, FORMAT_CONCURRENCY)
         sem = asyncio.Semaphore(FORMAT_CONCURRENCY)
         t0, done = time.monotonic(), 0

@@ -11,8 +11,8 @@ MỘT cửa vào cho pipeline kho tri thức:  python -m app.services.data_pipel
 Cờ chung (đặt TRƯỚC tên nhóm): -q chỉ in cảnh báo, -v in cả DEBUG.
 `<lệnh> --help` in trợ giúp của lệnh đó.
 
-Giai đoạn G1 (REFACTOR_PLAN.md): mỗi lệnh con tạm gọi lại `main()` / khối `__main__` của file cũ với đúng tham số
-— hành vi y như lệnh cũ. Các giai đoạn sau thay dần bằng hàm trong pipeline.py / inspect/.
+`run`, `report` gọi pipeline.py / report.py. Các lệnh còn lại (REFACTOR_PLAN.md G1) tạm gọi lại `main()` / khối
+`__main__` của file cũ với đúng tham số — hành vi y như lệnh cũ; G4 thay bằng hàm trong inspect/.
 """
 import argparse
 import importlib
@@ -34,15 +34,14 @@ def _exit_code(code) -> int:
     return 1
 
 
-def _legacy(module: str, prog: str, argv: list[str], *, call_main: bool = True,
-            main_takes_argv: bool = False) -> int:
+def _legacy(module: str, prog: str, argv: list[str], *, call_main: bool = True) -> int:
     """Chạy điểm vào cũ với argv đã cho. sys.argv được đặt tạm vì các main() cũ tự đọc sys.argv."""
     old_argv = sys.argv
     sys.argv = [f"{PROG} {prog}", *argv]
     try:
         if call_main:
             main = importlib.import_module(f"{PKG}.{module}").main
-            return _exit_code(main(argv) if main_takes_argv else main())
+            return _exit_code(main())
         runpy.run_module(f"{PKG}.{module}", run_name="__main__", alter_sys=False)   # file chỉ có khối __main__
         return 0
     except SystemExit as e:
@@ -53,12 +52,72 @@ def _legacy(module: str, prog: str, argv: list[str], *, call_main: bool = True,
 
 # ── lệnh con ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _run_parser() -> argparse.ArgumentParser:
+    from app.services.data_pipeline.options import DEFAULT_AIRLINES
+    from app.services.data_pipeline.pipeline import STAGES
+    ap = argparse.ArgumentParser(
+        prog=f"{PROG} run", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Chạy pipeline xây kho tri thức (1 bước, cả luồng, hoặc luồng khuyến mãi)",
+        epilog="""ví dụ:
+  run all                                    import → fetch → extract → format → chunk → index
+  run fetch --airline VJ                     1 bước, 1 hãng
+  run extract --force                        trích lại từ HTML đã lưu (không tải lại)
+  run format --limit 20                      thử LLM trên 20 trang
+  run all --sample 9 --until extract         3 URL/hãng, chỉ tải + trích (không LLM)
+  run all --sample 30 --category policy      10 URL policy/hãng, đủ luồng
+  run promo                                  đọc trang danh sách khuyến mãi → thêm/tắt URL → fetch … index
+  run promo --airline VN --page URL          chạy thử 1 trang danh sách (không tắt bài nào)""")
+    ap.add_argument("stage", choices=STAGES + ["all", "promo"])
+    ap.add_argument("--airline", nargs="*", default=list(DEFAULT_AIRLINES))
+    ap.add_argument("--force", action="store_true", help="làm lại cả những URL đã qua bước đó")
+    ap.add_argument("--retry-errors", action="store_true", help="(fetch) thử lại URL lỗi")
+    ap.add_argument("--include-review", action="store_true", help="(chunk) nạp cả trang NEEDS_REVIEW sau khi đã soát")
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--sample", type=int, metavar="N", help="chỉ tải N URL rải đều các loại (chạy thử)")
+    ap.add_argument("--verified-only", action="store_true",
+                    help="(import) chỉ nạp trang discovery/discover.py đã mở được, bỏ link chưa mở (vd từ Wayback)")
+    ap.add_argument("--until", choices=STAGES, help="(all) dừng sau bước này, vd --until extract: không gọi LLM")
+    ap.add_argument("--seed", type=int, default=42, help="(--sample) đổi seed để lấy mẫu khác")
+    ap.add_argument("--category", nargs="+", metavar="CAT",
+                    help="chỉ xử lý URL thuộc các category này ở mọi bước, vd --category policy service")
+    ap.add_argument("--page", nargs="+", metavar="URL",
+                    help="(promo) chỉ đọc các trang danh sách khuyến mãi này; không tắt khuyến mãi ở trang khác")
+    ap.add_argument("--from-csv", metavar="DIR", help="(import) nạp {DIR}/{HÃNG}_categories.csv đã sửa tay thay vì "
+                                                     "tự phân loại từ crawler_logs")
+    return ap
+
+
+def _print_report(s) -> None:
+    from app.services.data_pipeline.render import report_text
+    from app.services.data_pipeline.report import build_report
+    print(report_text(build_report(s)))
+
+
 def _run(argv: list[str]) -> int:
-    return _legacy("run", "run", argv, main_takes_argv=True)
+    a = _run_parser().parse_args(argv)
+    from sqlmodel import Session
+
+    from app.database.database import engine
+    from app.services.data_pipeline.pipeline import PipelineOptions, run_promo, run_stages
+    opts = PipelineOptions(airlines=a.airline, categories=set(a.category) if a.category else None, force=a.force,
+                           retry_errors=a.retry_errors, include_review=a.include_review, limit=a.limit,
+                           sample=a.sample, seed=a.seed, until=a.until, from_csv=a.from_csv,
+                           verified_only=a.verified_only, pages=a.page)
+    with Session(engine) as s:
+        res = run_promo(s, opts) if a.stage == "promo" else run_stages(s, a.stage, opts)
+        _print_report(s)
+    return 0 if res.status == "completed" else 1
 
 
 def _report(argv: list[str]) -> int:
-    return _legacy("run", "report", ["report", *argv], main_takes_argv=True)
+    argparse.ArgumentParser(prog=f"{PROG} report",
+                            description="Thống kê trạng thái URL, chunk, trang NEEDS_REVIEW, lỗi").parse_args(argv)
+    from sqlmodel import Session
+
+    from app.database.database import engine
+    with Session(engine) as s:
+        _print_report(s)
+    return 0
 
 
 def _inspect_page(argv: list[str]) -> int:

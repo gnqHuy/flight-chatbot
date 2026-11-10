@@ -25,6 +25,7 @@ from app.services.data_pipeline.config import (
     AIRLINES, CHARS_PER_TOKEN, CHUNK_MAX_TOKENS, CHUNK_MIN_TOKENS, NO_EXPIRY, PARENT_MAX_TOKENS, SCOPE_LABEL,
     CATEGORY_LABEL, CATEGORY_PRIORITY,
 )
+from app.services.data_pipeline.options import PipelineOptions
 
 logger = logging.getLogger(__name__)
 NAMESPACE = uuid.UUID("6f1c2a52-6f0e-4f7e-9a3b-6c1f0d2b9e11")
@@ -254,13 +255,14 @@ def _upsert_promotion(s: Session, u: CrawlerUrl, doc: dict, text: str = "") -> b
 
 
 class Chunker:
-    def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 include_review: bool = False, categories: set[str] | None = None):
-        self.s, self.run_id, self.force, self.include_review = session, run_id, force, include_review
-        self.categories = categories
+    def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        self.s, self.run_id, self.codes = session, run_id, opts.airlines
+        self.force, self.include_review = opts.force, opts.include_review
+        self.categories = opts.categories                                # None = mọi category
         self.stats = {"pages": 0, "chunks": 0, "promotions": 0}
 
-    def run(self, codes: list[str]) -> dict:
+    def run(self) -> dict:
+        codes = self.codes
         states = ["FORMATTED"] + (["NEEDS_REVIEW"] if self.include_review else []) + (
             ["CHUNKED", "INDEXED"] if self.force else [])
         q = (select(CrawlerStaging, CrawlerUrl).join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)

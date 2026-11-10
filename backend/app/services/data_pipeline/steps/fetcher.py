@@ -24,6 +24,7 @@ from app.services.data_pipeline.config import (
     BROWSER_AIRLINES, FETCH_CONCURRENCY, FETCH_DELAY_S, FETCH_TIMEOUT_S, HEADERS, MAX_EXPAND_CLICKS,
     PIPELINE_CATEGORIES, STATIC_MIN_TEXT,
 )
+from app.services.data_pipeline.options import PipelineOptions
 from app.services.data_pipeline.parsing import html_to_lines
 from app.services.data_pipeline.storage import raw_path, write_raw
 
@@ -105,12 +106,11 @@ class FetchError(RuntimeError):
 
 
 class Fetcher:
-    def __init__(self, session: Session, run_id: str | None = None, force: bool = False,
-                 retry_errors: bool = False, limit: int | None = None, only_ids: set[int] | None = None,
-                 categories: set[str] | None = None):
-        self.s, self.run_id, self.force, self.retry_errors, self.limit = session, run_id, force, retry_errors, limit
-        self.only_ids = only_ids                     # --sample / run promo: chỉ tải các URL này
-        self.categories = set(categories or PIPELINE_CATEGORIES)
+    def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        self.s, self.run_id, self.codes = session, run_id, opts.airlines
+        self.force, self.retry_errors, self.limit = opts.force, opts.retry_errors, opts.limit
+        self.only_ids = opts.only_ids                # --sample / run promo: chỉ tải các URL này
+        self.categories = set(opts.categories or PIPELINE_CATEGORIES)
         self._pw = self._browser = None
         self._browser_lock = asyncio.Lock()
         self.stats = {"static": 0, "browser": 0, "error": 0, "skipped_existing": 0}
@@ -244,7 +244,8 @@ class Fetcher:
 
         await asyncio.gather(*(job(u) for u in urls))
 
-    async def run(self, codes: list[str]) -> dict:
+    async def run(self) -> dict:
+        codes = self.codes
         todo = self._todo(codes)
         logger.info("[fetch] cần tải %d URL (bỏ qua %d đã có)", len(todo), self.stats["skipped_existing"])
         by_code: dict[str, list] = {}

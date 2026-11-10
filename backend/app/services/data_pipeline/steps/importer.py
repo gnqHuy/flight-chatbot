@@ -16,6 +16,7 @@ from sqlmodel import Session, select
 from app.database.models.airline import Airline
 from app.database.models.crawler_url import CrawlerUrl
 from app.services.data_pipeline.config import CRAWLER_LOG_DIR
+from app.services.data_pipeline.options import PipelineOptions
 
 logger = logging.getLogger(__name__)
 DOC_EXT = re.compile(r"\.(pdf|docx?|xlsx?|pptx?)$", re.I)
@@ -30,9 +31,11 @@ def _rows(code: str, csv_path: str | None) -> list[dict]:
     return categorize.category_rows(code)
 
 
-def import_categories(session: Session, codes: list[str], csv_paths: dict[str, str] | None = None,
-                 verified_only: bool = False) -> dict:
-    """verified_only: chỉ nạp trang discovery/discover.py ĐÃ MỞ được (+ tài liệu), bỏ link mới chỉ thấy mà chưa mở."""
+def import_categories(session: Session, opts: PipelineOptions) -> dict:
+    """opts.from_csv: nạp {DIR}/{HÃNG}_categories.csv đã sửa tay thay vì tự phân loại từ crawler_logs.
+    opts.verified_only: chỉ nạp trang discovery/discover.py ĐÃ MỞ được (+ tài liệu), bỏ link mới chỉ thấy mà chưa mở."""
+    codes, verified_only = opts.airlines, opts.verified_only
+    csv_paths = {c: f"{opts.from_csv}/{c}_categories.csv" for c in codes} if opts.from_csv else None
     stats = {}
     now = datetime.now(timezone.utc)
     for code in codes:

@@ -273,9 +273,10 @@ def save_to_db(codes: list[str]) -> dict:
     from sqlmodel import Session
 
     from app.database.database import engine
+    from app.services.data_pipeline.options import PipelineOptions
     from app.services.data_pipeline.steps.importer import import_categories
     with Session(engine) as s:
-        return import_categories(s, codes)
+        return import_categories(s, PipelineOptions(airlines=codes))
 
 
 def run(codes: list[str], csv_out: bool = True, **paths) -> dict[str, Counter]:
