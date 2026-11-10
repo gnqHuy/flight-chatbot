@@ -12,6 +12,7 @@ trace  — chạy truy vấn của node chính sách (policy_retrieval_node) và
     7. Rerank:    cross-encoder chấm lại, ngưỡng MIN_RERANK_SCORE, chọn TOP_K
     8. Node:      chạy policy_retrieval_node thật → đoạn ngữ cảnh đưa cho LLM trả lời
 """
+import contextlib
 import time
 from dataclasses import dataclass
 
@@ -24,6 +25,7 @@ from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, DENSE, SPARSE
 from app.ai_orchestrator.rag.sparse import query_sparse, tokens
 
 POLICY_CATEGORIES = kbs.POLICY_CATEGORIES
+SEARCH_CANDIDATES = 30           # số ứng viên hybrid đưa vào rerank (inspect search)
 
 # (hãng, câu hỏi) — viết theo nội dung các trang policy trong mẫu 30 trang
 SAMPLE_QUESTIONS = [
@@ -77,15 +79,17 @@ class SearchResult:
     hits: list[Hit]
 
 
-async def search(q: str, airlines: list[str] | None, categories: list[str], top: int) -> SearchResult:
-    scope = kbs.detect_scope(q)
-    hits = await kbs.hybrid_search(q, categories, airlines, scope, limit=30)
+
+async def search(question: str, airlines: list[str] | None, categories: list[str], top: int) -> SearchResult:
+    scope = kbs.detect_scope(question)
+    hits = await kbs.hybrid_search(question, categories, airlines, scope, limit=SEARCH_CANDIDATES)
     if not hits:
-        return SearchResult(q, scope, 0, [])
-    texts = [(h.payload or {}).get("text", "") for h in hits]
-    ranked = await emb.arerank(q, texts, top)
-    return SearchResult(q, scope, len(hits), [Hit(rank, score, i + 1, hits[i].payload or {}, texts[i])
-                                              for rank, (i, score) in enumerate(ranked, 1)])
+        return SearchResult(question, scope, 0, [])
+    texts = [(hit.payload or {}).get("text", "") for hit in hits]
+    ranked = await emb.arerank(question, texts, top)
+    return SearchResult(question, scope, len(hits),
+                        [Hit(rank, score, i + 1, hits[i].payload or {}, texts[i])
+                         for rank, (i, score) in enumerate(ranked, 1)])
 
 
 # ── trace ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -127,68 +131,98 @@ class TraceResult:
     seconds: dict[str, float]        # embed, dense, sparse, hybrid, rerank, node, total
 
 
-async def trace(q: str, airline: str | None, top: int) -> TraceResult:
-    t_all = time.perf_counter()
+async def trace(question: str, airline: str | None, top: int) -> TraceResult:
+    started = time.perf_counter()
+    timer = _Timer()
     airlines = [airline] if airline else None
-    sec: dict[str, float] = {}
+    scope = kbs.detect_scope(question)
+    query_filter = kbs.build_filter(kbs.POLICY_CATEGORIES, airlines, scope)
+    query_tokens = sorted(set(tokens(question)))
+    sparse_indices, sparse_values = query_sparse(question)
 
-    scope = kbs.detect_scope(q)
-    flt = kbs.build_filter(kbs.POLICY_CATEGORIES, airlines, scope)
-    toks = sorted(set(tokens(q)))
-    idx, val = query_sparse(q)
-
-    t = time.perf_counter()
-    vec = await kbs.aembed_query(q)
-    sec["embed"] = time.perf_counter() - t
-
+    with timer("embed"):
+        vector = await kbs.aembed_query(question)
     client = kbs.get_async_client()
-    t = time.perf_counter()
-    dense = (await client.query_points(COLLECTION_NAME, query=vec, using=DENSE, query_filter=flt,
-                                       limit=top, with_payload=True)).points
-    sec["dense"] = time.perf_counter() - t
+    with timer("dense"):
+        dense = (await client.query_points(COLLECTION_NAME, query=vector, using=DENSE, query_filter=query_filter,
+                                           limit=top, with_payload=True)).points
+    with timer("sparse"):
+        sparse = await _sparse_hits(client, sparse_indices, sparse_values, query_filter, top)
+    with timer("hybrid"):
+        hits = await kbs.hybrid_search(question, kbs.POLICY_CATEGORIES, airlines, scope, limit=pol.CANDIDATES)
+    unique = _unique_by_text(hits)
+    with timer("rerank"):
+        ranked = await pol.arerank(question, [hit.payload["text"] for hit in unique], len(unique))
+    chosen = _chosen_indices(ranked)
+    with timer("node"):
+        node_output = await pol.policy_retrieval_node(_node_state(question, airline))
+    timer.seconds["total"] = time.perf_counter() - started
 
-    t = time.perf_counter()
-    sparse = (await client.query_points(COLLECTION_NAME, query=models.SparseVector(indices=idx, values=val),
-                                        using=SPARSE, query_filter=flt, limit=top, with_payload=True)).points \
-        if idx else []
-    sec["sparse"] = time.perf_counter() - t
-
-    t = time.perf_counter()
-    hits = await kbs.hybrid_search(q, kbs.POLICY_CATEGORIES, airlines, scope, limit=pol.CANDIDATES)
-    sec["hybrid"] = time.perf_counter() - t
-    d_rank = {str(h.id): i for i, h in enumerate(dense, 1)}
-    s_rank = {str(h.id): i for i, h in enumerate(sparse, 1)}
-
-    seen, uniq = set(), []
-    for h in hits:
-        c = ((h.payload or {}).get("text") or "").strip()
-        if c and c not in seen:
-            seen.add(c)
-            uniq.append(h)
-    t = time.perf_counter()
-    ranked = await pol.arerank(q, [h.payload["text"] for h in uniq], len(uniq))
-    sec["rerank"] = time.perf_counter() - t
-    chosen = [i for i, s in ranked[: pol.TOP_K] if s >= pol.MIN_RERANK_SCORE] or [i for i, _ in ranked[:2]]
-
-    t = time.perf_counter()
-    state = {"tasks": [], "user_message": q,
-             "search_filters": {"preferred_airlines": [airline]} if airline else {}}
-    out = await pol.policy_retrieval_node(state)
-    sec["node"] = time.perf_counter() - t
-    sec["total"] = time.perf_counter() - t_all
-
-    best = uniq[ranked[0][0]].payload if ranked else {}
+    best = unique[ranked[0][0]].payload if ranked else {}
     return TraceResult(
-        q=q, airline=airline, top=top, scope=scope, airlines=airlines, categories=list(kbs.POLICY_CATEGORIES),
-        tokens=toks, dim=len(vec), vec_head=list(vec[:4]),
-        dense=[TraceRow(h.score, h.payload or {}) for h in dense],
-        sparse=[TraceRow(h.score, h.payload or {},
-                         matched=sorted(set(toks) & set(tokens((h.payload or {}).get("text", ""))))) for h in sparse],
-        n_hybrid=len(hits),
-        hybrid=[TraceRow(h.score, h.payload or {}, dense_rank=d_rank.get(str(h.id)), sparse_rank=s_rank.get(str(h.id)))
-                for h in hits[:top]],
-        n_unique=len(uniq),
-        rerank=[TraceRow(s, uniq[i].payload or {}, hybrid_index=i, used=i in chosen) for i, s in ranked[:top]],
+        q=question, airline=airline, top=top, scope=scope, airlines=airlines,
+        categories=list(kbs.POLICY_CATEGORIES), tokens=query_tokens, dim=len(vector), vec_head=list(vector[:4]),
+        dense=[TraceRow(hit.score, hit.payload or {}) for hit in dense],
+        sparse=[TraceRow(hit.score, hit.payload or {}, matched=_matched_tokens(query_tokens, hit)) for hit in sparse],
+        n_hybrid=len(hits), hybrid=_hybrid_rows(hits[:top], dense, sparse),
+        n_unique=len(unique),
+        rerank=[TraceRow(score, unique[i].payload or {}, hybrid_index=i, used=i in chosen)
+                for i, score in ranked[:top]],
         top_k=pol.TOP_K, min_score=pol.MIN_RERANK_SCORE,
-        context=(out.get("node_results") or [""])[0],
-        top1=best or {}, top1_score=ranked[0][1] if ranked else None, n_used=len(chosen), seconds=sec)
+        context=(node_output.get("node_results") or [""])[0],
+        top1=best or {}, top1_score=ranked[0][1] if ranked else None, n_used=len(chosen), seconds=timer.seconds)
+
+
+class _Timer:
+    """with timer("bước"): … → timer.seconds["bước"] = số giây."""
+
+    def __init__(self):
+        self.seconds: dict[str, float] = {}
+
+    @contextlib.contextmanager
+    def __call__(self, step: str):
+        started = time.perf_counter()
+        yield
+        self.seconds[step] = time.perf_counter() - started
+
+
+async def _sparse_hits(client, indices: list[int], values: list[float], query_filter, top: int) -> list:
+    if not indices:                      # câu hỏi không ra token sparse nào → không gọi Qdrant
+        return []
+    vector = models.SparseVector(indices=indices, values=values)
+    return (await client.query_points(COLLECTION_NAME, query=vector, using=SPARSE, query_filter=query_filter,
+                                      limit=top, with_payload=True)).points
+
+
+def _unique_by_text(hits: list) -> list:
+    """Bỏ chunk trùng nội dung (cùng text) và chunk rỗng — như node chính sách làm trước khi rerank."""
+    seen, unique = set(), []
+    for hit in hits:
+        text = ((hit.payload or {}).get("text") or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            unique.append(hit)
+    return unique
+
+
+def _chosen_indices(ranked: list[tuple[int, float]]) -> list[int]:
+    """Như node: TOP_K chunk có điểm ≥ MIN_RERANK_SCORE; không chunk nào đạt → lấy 2 chunk đầu."""
+    chosen = [i for i, score in ranked[: pol.TOP_K] if score >= pol.MIN_RERANK_SCORE]
+    return chosen or [i for i, _ in ranked[:2]]
+
+
+def _node_state(question: str, airline: str | None) -> dict:
+    return {"tasks": [], "user_message": question,
+            "search_filters": {"preferred_airlines": [airline]} if airline else {}}
+
+
+def _matched_tokens(query_tokens: list[str], hit) -> list[str]:
+    return sorted(set(query_tokens) & set(tokens((hit.payload or {}).get("text", ""))))
+
+
+def _hybrid_rows(hits: list, dense: list, sparse: list) -> list[TraceRow]:
+    """Mỗi chunk hybrid kèm hạng của nó ở danh sách dense / sparse (None = ngoài top đã lấy)."""
+    dense_rank = {str(hit.id): rank for rank, hit in enumerate(dense, 1)}
+    sparse_rank = {str(hit.id): rank for rank, hit in enumerate(sparse, 1)}
+    return [TraceRow(hit.score, hit.payload or {}, dense_rank=dense_rank.get(str(hit.id)),
+                     sparse_rank=sparse_rank.get(str(hit.id))) for hit in hits]
