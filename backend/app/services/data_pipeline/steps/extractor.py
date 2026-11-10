@@ -1,12 +1,12 @@
 """
-Bước 3 — Trích nội dung sạch từ HTML gốc.
+Bước 3 — Trích nội dung sạch từ HTML gốc (HTML → dòng: parsing.py; ở đây: lọc, chỉ số, ghi DB).
 
 So với content_extractor cũ (get_text cả trang, chỉ xoá <nav>/<header>/<footer>):
   1. Chọn vùng nội dung chính (selector theo hãng → <main>/[role=main]/article → body).
   2. HTML → text có cấu trúc: "# tiêu đề", "- mục", bảng giữ NGUYÊN DÒNG "| ô | ô |" (bản cũ tách mỗi ô
      1 dòng → mất liên hệ "7 kg" thuộc hạng vé nào), nút accordion → "### câu hỏi" ngay trên câu trả lời
      (bản cũ xoá phần bị ẩn), icon ✓/✗ của VJ → [Bao gồm]/[Không bao gồm].
-  3. Bỏ khối toàn link trong vùng chính (menu cạnh bên, "bài liên quan") — xem _drop_link_blocks.
+  3. Bỏ khối toàn link trong vùng chính (menu cạnh bên, "bài liên quan") — xem parsing.drop_link_blocks.
   4. Gắn cờ: HUB (toàn link, không có câu hoàn chỉnh), EMPTY, IMAGE_ONLY, DUPLICATE (trùng nội dung).
   5. Link tới tài liệu (PDF/Word/Excel, /content/dam/ của VN) GIỮ NGUYÊN trong nội dung dạng "tên link (URL)"
      — tài liệu không được tải/trích riêng; chatbot đưa link cho người dùng mở.
@@ -15,14 +15,10 @@ Mỗi trang xử lý độc lập (cùng kết quả khi chạy 1 trang bằng t
 import hashlib
 import logging
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from urllib.parse import unquote, urljoin
-
-from bs4 import BeautifulSoup, NavigableString, Tag
 from sqlmodel import Session, select
 
 from app.database.models.crawler_staging import CrawlerStaging
@@ -32,41 +28,13 @@ from app.services.data_pipeline.config import (
     IMAGE_ONLY_MAX_CHARS, MIN_TEXT_CHARS, CATEGORY_PRIORITY, VISION_CONCURRENCY, VISION_ENABLED, VISION_MODEL,
     VISION_CATEGORIES,
 )
-from app.services.data_pipeline.steps.fetcher import read_raw
+from app.services.data_pipeline.parsing import Line, html_to_lines, line_key
+from app.services.data_pipeline.storage import read_raw
 
 logger = logging.getLogger(__name__)
 
-MAIN_SELECTORS = {
-    "QH": ["#main-content", "#content"],
-    "VN": ["main", "#main-content", ".root.responsivegrid"],
-    # VJ (React + MUI): #root chứa cả header, menu, ô đặt vé; nội dung bài nằm trong lưới MUI có <h1>.
-    # Class jss123 sinh ngẫu nhiên → dùng class MUI cố định. Trang không có <h1> trong lưới → main / #root như cũ.
-    "VJ": [".MuiGrid-container:has(h1)", "main", "#root"],
-}
-# Khối dùng chung (header, footer, form đánh giá, popup...) nằm BÊN TRONG vùng chính → bỏ, trừ khối chứa <h1>.
-# VN (AEM): <main> chứa cả header/footer dưới dạng experience fragment; nội dung nằm ở container.responsivegrid.
-SHARED_BLOCKS = {
-    "VN": [".experiencefragment", ".cmp-experiencefragment",
-           "[role=dialog]", "[aria-modal=true]", "[class*=modal]", "[class*=popup]"],   # popup "You are about to leave…"
-}
-GENERIC_MAIN = ["main", "[role=main]", "article", "#main-content", "#content", ".main-content"]
-DROP_TAGS = ["script", "style", "noscript", "svg", "iframe", "canvas", "template", "select", "input", "textarea",
-             "header", "nav", "footer"]
-DROP_ATTR_RE = re.compile(r"(cookie|breadcrumb|social|share-|sharing|skip-link|back-to-top)", re.I)
-HEADINGS = {f"h{i}": i for i in range(1, 7)}
-BLOCKS = {"p", "div", "section", "article", "main", "aside", "ul", "ol", "dl", "dt", "dd", "blockquote", "figure",
-          "figcaption", "form", "details", "table", "tbody", "thead", "tfoot", "tr", "center", "address", "pre"}
-ICON_YES = re.compile(r"(greensuccess|tick|check(?!-?in)|icon-yes|success)", re.I)
-ICON_NO = re.compile(r"(redclose|cross|icon-no|close|x-mark)", re.I)
 SENT_SPLIT = re.compile(r"(?<=[.!?;:])\s+")
 VI_CHARS = re.compile(r"[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]", re.I)
-
-
-@dataclass
-class Line:
-    text: str
-    link_chars: int = 0
-    kind: str = "p"          # p | h | li | tr
 
 
 @dataclass
@@ -76,243 +44,6 @@ class Page:
     lines: list[Line] = field(default_factory=list)
     n_images: int = 0
     error: str | None = None
-
-
-# ── HTML → dòng có cấu trúc ──────────────────────────────────────────────────
-
-def _norm_ws(s: str) -> str:
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s)).strip()
-
-
-def _pick_main(soup: BeautifulSoup, code: str) -> Tag:
-    """Chọn vùng nội dung chính.
-
-    - Selector riêng của hãng: lấy phần tử NHIỀU CHỮ NHẤT trong các phần tử khớp (trang SPA có thể có nhiều
-      <main>, cái đầu tiên có khi chỉ là thanh tiêu đề), và vẫn tin dùng khi ít chữ — để trang chỉ có ảnh
-      bị đánh IMAGE_ONLY đúng.
-    - Ngoại lệ: vùng đó gần như rỗng trong khi phần còn lại của trang có nhiều chữ hơn hẳn → selector không
-      còn đúng với giao diện hiện tại → lấy body (menu/footer sẽ bị bộ lọc tần suất bỏ).
-    """
-    def size(el) -> int:
-        return len(el.get_text(" ", strip=True))
-
-    body = soup.body or soup
-    for sel in MAIN_SELECTORS.get(code, []):
-        els = [e for e in soup.select(sel) if size(e)]
-        if els:
-            el = max(els, key=size)
-            if size(el) < MIN_TEXT_CHARS and size(body) > max(4 * size(el), 600):
-                break
-            return el
-    for sel in GENERIC_MAIN:
-        el = soup.select_one(sel)
-        if el and size(el) > 100:
-            return el
-    return body
-
-
-def _drop_shared_blocks(main: Tag, code: str, apply: bool = True) -> list[tuple[str, int, str]]:
-    """Bỏ khối dùng chung của hãng trong vùng chính (SHARED_BLOCKS). Trả [(mô tả, số ký tự, đoạn đầu)] để debug."""
-    out = []
-    for sel in SHARED_BLOCKS.get(code, []):
-        for el in main.select(sel):
-            if getattr(el, "decomposed", False) or el.find("h1"):   # đã bỏ theo khối cha / chứa tiêu đề trang → giữ
-                continue
-            text = el.get_text(" ", strip=True)
-            cls = ".".join((el.get("class") or [])[:3])
-            out.append((f"{el.name}.{cls}", len(text), text[:60]))
-            if apply:
-                el.decompose()
-    return out
-
-
-def _prepare(soup: BeautifulSoup) -> int:
-    """Dọn DOM; trả số ảnh nội dung (không tính icon/logo)."""
-    for t in soup(DROP_TAGS):
-        t.decompose()
-    for t in soup.find_all(attrs={"role": re.compile(r"^(navigation|banner|contentinfo|search)$")}):
-        t.decompose()
-    for t in soup.find_all(True):
-        if t.attrs is None:
-            continue
-        ident = " ".join([t.get("id") or "", " ".join(t.get("class") or [])])
-        if ident.strip() and DROP_ATTR_RE.search(ident):
-            t.decompose()
-    n_images = 0
-    for img in soup.find_all("img"):
-        src = (img.get("src") or "") + " " + " ".join(img.get("class") or [])
-        alt = _norm_ws(img.get("alt") or "")
-        if ICON_YES.search(src):
-            img.replace_with(NavigableString(" [Bao gồm] "))
-        elif ICON_NO.search(src):
-            img.replace_with(NavigableString(" [Không bao gồm] "))
-        else:
-            if not re.search(r"(logo|icon|avatar|sprite|arrow)", src, re.I):
-                n_images += 1
-            if len(alt) > 3 and not re.search(r"(logo|icon|banner|image|ảnh|hình)", alt, re.I):
-                img.replace_with(NavigableString(f" {alt} "))
-            else:
-                img.decompose()
-    return n_images
-
-
-def _inline(el: Tag) -> tuple[str, int]:
-    """Text 1 phần tử (gộp 1 dòng) + số ký tự nằm trong link."""
-    text = _norm_ws(el.get_text(" ", strip=True))
-    link = sum(len(_norm_ws(a.get_text(" ", strip=True))) for a in el.find_all("a"))
-    if el.name == "a":
-        link = len(text)
-    return text, min(link, len(text))
-
-
-class _Walker:
-    def __init__(self):
-        self.lines: list[Line] = []
-        self.buf: list[str] = []
-        self.buf_link = 0
-
-    def flush(self):
-        text = _norm_ws(" ".join(self.buf))
-        if text:
-            self.lines.append(Line(text, min(self.buf_link, len(text))))
-        self.buf, self.buf_link = [], 0
-
-    def walk(self, node):
-        for ch in list(node.children):
-            if isinstance(ch, NavigableString):
-                if ch.__class__.__name__ in ("Comment", "Doctype", "CData", "ProcessingInstruction"):
-                    continue
-                s = str(ch)
-                if s.strip():
-                    self.buf.append(s)
-                continue
-            if not isinstance(ch, Tag):
-                continue
-            name = ch.name
-            if name in HEADINGS:
-                self.flush()
-                text, _ = _inline(ch)
-                if text:
-                    self.lines.append(Line("#" * HEADINGS[name] + " " + text, 0, "h"))
-            elif name in ("button", "summary") or (ch.get("aria-controls") and ch.get("aria-expanded") is not None):
-                text, _ = _inline(ch)
-                self.flush()
-                if len(text) >= 15:            # nút accordion = câu hỏi; nút ngắn ("Xem thêm") bỏ
-                    self.lines.append(Line("### " + text, 0, "h"))
-            elif name == "table":
-                self.flush()
-                for tr in ch.find_all("tr"):
-                    cells = [_inline(c) for c in tr.find_all(["td", "th"], recursive=False)]
-                    cells = [c for c in cells if c[0]]
-                    if cells:
-                        self.lines.append(Line("| " + " | ".join(c[0] for c in cells) + " |",
-                                               sum(c[1] for c in cells), "tr"))
-            elif name in ("ul", "ol"):
-                self.flush()
-                for li in ch.find_all("li", recursive=False):
-                    nested = [n.extract() for n in li.find_all(["ul", "ol"], recursive=False)]
-                    text, link = _inline(li)
-                    if text:
-                        self.lines.append(Line("- " + text, link, "li"))
-                    for n in nested:              # danh sách con: thụt lề 1 mức
-                        for sub in n.find_all("li", recursive=False):
-                            t, lk = _inline(sub)
-                            if t:
-                                self.lines.append(Line("  - " + t, lk, "li"))
-            elif name == "li":
-                self.flush()
-                text, link = _inline(ch)
-                if text:
-                    self.lines.append(Line("- " + text, link, "li"))
-            elif name == "br":
-                self.flush()
-            elif name == "a":
-                text, link = _inline(ch)
-                if text:
-                    self.buf.append(text)
-                    self.buf_link += link
-            elif name in BLOCKS:
-                self.flush()
-                self.walk(ch)
-                self.flush()
-            else:
-                self.walk(ch)
-
-
-DOC_LINK = re.compile(r"\.(pdf|docx?|xlsx?|pptx?)(?=$|[?#])|/content/dam/(?!.*\.(jpe?g|png|gif|svg|webp|mp4)(?=$|[?#]))",
-                      re.I)
-
-
-def _keep_doc_links(soup: BeautifulSoup, base_url: str) -> int:
-    """<a href="…pdf">Điều lệ vận chuyển</a> → chữ thường "Điều lệ vận chuyển (https://…pdf)".
-    Thay thẻ <a> bằng chữ thường → không bị tính là link khi đo mật độ link (trang liệt kê biểu mẫu/tài liệu
-    không bị coi là HUB)."""
-    n = 0
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if not href or href.startswith(("javascript:", "mailto:", "tel:", "#")) or not DOC_LINK.search(href):
-            continue
-        url = urljoin(base_url, href) if base_url else href
-        text = _norm_ws(a.get_text(" ", strip=True)) or unquote(url.rstrip("/").rsplit("/", 1)[-1])
-        a.replace_with(NavigableString(text if url in text else f"{text} ({url})"))
-        n += 1
-    return n
-
-
-LINK_BLOCK_TAGS = ["nav", "aside", "ul", "ol", "div", "section"]
-LINK_BLOCK_MIN_LINKS = 5           # khối có ≥ N link …
-LINK_BLOCK_RATIO = 0.7             # … và chữ của link chiếm ≥ 70% chữ của khối → menu / "bài liên quan" / "xem thêm"
-
-
-def _drop_link_blocks(main: Tag, apply: bool = True) -> list[tuple[str, int, str]]:
-    """Bỏ các khối toàn link nằm TRONG vùng nội dung chính (menu cạnh bên, "thông tin hữu ích", "bài liên quan").
-    Chỉ bỏ khi phần còn lại vẫn đủ nội dung (≥ 2 × MIN_TEXT_CHARS) — trang mục lục giữ nguyên để bị đánh HUB.
-    Trả [(mô tả khối, số ký tự, 60 ký tự đầu)] — dùng cho try_extract --debug."""
-    total = len(main.get_text(" ", strip=True))
-    picked: list[Tag] = []
-    for el in main.find_all(LINK_BLOCK_TAGS):
-        if any(p in picked for p in el.parents):
-            continue                                   # đã nằm trong một khối bị bỏ
-        links = el.find_all("a", href=True)
-        if len(links) < LINK_BLOCK_MIN_LINKS:
-            continue
-        size = len(el.get_text(" ", strip=True))
-        if not size or size > 0.8 * total:
-            continue                                   # khối bao gần hết trang = chính nội dung
-        link_chars = sum(len(a.get_text(" ", strip=True)) for a in links)
-        if link_chars >= LINK_BLOCK_RATIO * size:
-            picked.append(el)
-    removed = sum(len(el.get_text(" ", strip=True)) for el in picked)
-    if not picked or total - removed < 2 * MIN_TEXT_CHARS:
-        return []
-    out = []
-    for el in picked:
-        ident = el.name + ("#" + el["id"] if el.get("id") else "") + \
-            ("." + ".".join(el.get("class", [])[:2]) if el.get("class") else "")
-        out.append((ident, len(el.get_text(" ", strip=True)), _norm_ws(el.get_text(" ", strip=True))[:60]))
-        if apply:
-            el.decompose()
-    return out
-
-
-def html_to_lines(html: str, code: str, base_url: str = "") -> tuple[list[Line], int, str]:
-    soup = BeautifulSoup(html, "lxml")
-    title = _norm_ws(soup.title.get_text()) if soup.title else ""
-    n_images = _prepare(soup)
-    _keep_doc_links(soup, base_url)
-    main = _pick_main(soup, code)
-    _drop_shared_blocks(main, code)
-    _drop_link_blocks(main)
-    w = _Walker()
-    w.walk(main)
-    w.flush()
-    # nội dung tab do fetcher gom vào [data-kb-tabs] có thể nằm ngoài vùng main đã chọn
-    if not main.select_one("[data-kb-tabs]"):
-        box = soup.select_one("[data-kb-tabs]")
-        if box:
-            w.walk(box)
-            w.flush()
-    return w.lines, n_images, title
 
 
 # ── chỉ số chất lượng ────────────────────────────────────────────────────────
@@ -326,10 +57,6 @@ def _metrics(lines: list[Line]) -> tuple[int, float, int]:
             continue
         sentences += sum(1 for s in SENT_SPLIT.split(l.text.lstrip("- ")) if len(s.split()) >= 8)
     return total, (link / total if total else 0.0), sentences
-
-
-def _key(text: str) -> str:
-    return re.sub(r"\s+", " ", text.lower()).strip()
 
 
 def _render(lines: list[Line]) -> str:
@@ -347,7 +74,7 @@ def _render(lines: list[Line]) -> str:
 def clean_and_measure(lines: list[Line], n_images: int) -> tuple[str, dict]:
     """Dòng đã tách của 1 trang → (văn bản sạch, chỉ số + lý do bỏ nếu có). Hàm thuần, không đụng DB."""
     # bỏ dòng trùng liền nhau (menu render 2 lần, tab lặp tiêu đề)
-    lines = [l for i, l in enumerate(lines) if i == 0 or _key(l.text) != _key(lines[i - 1].text)]
+    lines = [l for i, l in enumerate(lines) if i == 0 or line_key(l.text) != line_key(lines[i - 1].text)]
     total, density, sentences = _metrics(lines)
     text = _render(lines)
     reason = None
@@ -456,7 +183,7 @@ class Extractor:
             groups: dict[str, list] = {}
             for p, text, info in results:
                 if text and not info.get("reason"):
-                    h = hashlib.sha256(_key(text).encode()).hexdigest()
+                    h = hashlib.sha256(line_key(text).encode()).hexdigest()
                     info["hash"] = h
                     groups.setdefault(h, []).append(p)
             canonical = {h: min(ps, key=lambda p: (CATEGORY_PRIORITY.get(p.url.category, 9), len(p.url.url), p.url.id))
@@ -471,7 +198,7 @@ class Extractor:
                     st.status, st.error_stage, st.error_message = "ERROR", "extract", p.error[:2000]
                     self.stats["error"] += 1
                 else:
-                    h = info.get("hash") or hashlib.sha256(_key(text or "").encode()).hexdigest()
+                    h = info.get("hash") or hashlib.sha256(line_key(text or "").encode()).hexdigest()
                     unchanged = (self.force and st.content_hash == h
                                  and st.status in ("FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED"))
                     st.extracted_text, st.content_hash = text, h

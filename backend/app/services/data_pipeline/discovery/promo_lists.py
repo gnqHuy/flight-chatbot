@@ -95,10 +95,10 @@ def parse_links(code: str, base: str, card_links: list[str], all_links: list[str
             except ValueError:
                 continue
         if code == "VN":
-            for item in _vn_items(blob):
-                if not _vn_active(item, now):
+            for item in vn_promotion_items(blob):
+                if not vn_is_active(item, now):
                     continue
-                cta = _norm(item.get("ctaDirect") or "", base, cfg)
+                cta = normalize_promo_url(item.get("ctaDirect") or "", base, cfg)
                 if cta:
                     trusted.append(cta)
                 doc = _vn_inline(item, base, cta)
@@ -111,7 +111,7 @@ def parse_links(code: str, base: str, card_links: list[str], all_links: list[str
 
     out: set[str] = set()
     for link in trusted:
-        n = _norm(link, base, cfg)
+        n = normalize_promo_url(link, base, cfg)
         if n and n not in lists and (code in TRUST_CARDS or PROMO_PATH[code].search(_path(n))):
             out.add(n)
     for link in loose + [x for x in all_links if x]:
@@ -125,7 +125,7 @@ def _path(url: str) -> str:
     return re.sub(r"^https?://[^/]+", "", url)
 
 
-def _norm(raw: str, base: str, cfg) -> str | None:
+def normalize_promo_url(raw: str, base: str, cfg) -> str | None:
     """Chuẩn hoá link từ nguồn tin được: đúng host hãng, trang tiếng Việt (/vn/vi/…, /vi-vn/…), không phải
     file / đăng nhập / thanh toán. Khác normalize_url: nhận cả /vi-xx/ (trang đích khuyến mãi VN)."""
     raw = (raw or "").strip()
@@ -149,17 +149,17 @@ def _norm(raw: str, base: str, cfg) -> str | None:
     return f"https://{host}{path}"
 
 
-def _vn_items(obj) -> list[dict]:
+def vn_promotion_items(obj) -> list[dict]:
     """Mọi phần tử promotionList trong JSON data-promotion của VN."""
     out = []
     if isinstance(obj, dict):
         out += [x for x in obj.get("promotionList") or [] if isinstance(x, dict)]
         for k, v in obj.items():
             if k != "promotionList":
-                out += _vn_items(v)
+                out += vn_promotion_items(v)
     elif isinstance(obj, list):
         for v in obj:
-            out += _vn_items(v)
+            out += vn_promotion_items(v)
     return out
 
 
@@ -170,13 +170,13 @@ def _iso(s) -> datetime | None:
         return None
 
 
-def _vn_active(item: dict, now: datetime) -> bool:
+def vn_is_active(item: dict, now: datetime) -> bool:
     """JSON VN chứa cả khuyến mãi đã hết hạn / chưa tới ngày hiển thị → bỏ."""
     end, show = _iso(item.get("effectiveEndDate")), _iso(item.get("displayStartDate"))
     return not (end and end < now) and not (show and show > now)
 
 
-def _slugify(s: str) -> str:
+def slugify(s: str) -> str:
     s = unicodedata.normalize("NFD", s.replace("đ", "d").replace("Đ", "D"))
     s = "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:80] or "khuyen-mai"
@@ -199,7 +199,7 @@ def _vn_inline(item: dict, base: str, cta: str | None = None) -> dict | None:
     page = re.sub(r"[?#].*$", "", base).rstrip("/")
     html = (f"<!DOCTYPE html><html lang='vi'><head><meta charset='utf-8'><title>{escape(title)}</title></head>"
             f"<body><main><h1>{escape(title)}</h1>{when}{body}</main></body></html>")
-    return {"url": f"{page}#{_slugify(title)}", "title": title, "html": html}
+    return {"url": f"{page}#{slugify(title)}", "title": title, "html": html}
 
 
 def _slugs(obj) -> list[str]:
@@ -336,7 +336,7 @@ def sync_to_db(session, found: dict[str, list[Promo]], deactivate: bool = True) 
     from app.database.models.crawler_url import CrawlerUrl
     from app.database.models.flight_promotion import FlightPromotion
     from app.database.models.kb_chunk import KbChunk
-    from app.services.data_pipeline.steps.fetcher import _write_raw, raw_path, read_raw
+    from app.services.data_pipeline.storage import raw_path, read_raw, write_raw
 
     now = datetime.now(timezone.utc)
     ids: set[int] = set()
@@ -374,7 +374,7 @@ def sync_to_db(session, found: dict[str, list[Promo]], deactivate: bool = True) 
                 same = False
             if same:
                 continue
-            _write_raw(path, data)
+            write_raw(path, data)
             st = st or CrawlerStaging(url_id=u.id)
             st.status, st.fetch_method, st.html_path, st.final_url = "FETCHED", "inline", path, p["url"]
             st.http_status, st.fetched_at, st.updated_at = 200, now, now

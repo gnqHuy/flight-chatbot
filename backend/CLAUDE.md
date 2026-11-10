@@ -49,8 +49,10 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
   Cột `crawler_urls.category` (trước tên là tier; đã bỏ tier_rule).
 - `config.py`: `PIPELINE_CATEGORIES` (KHÔNG có promotion), `FORMAT_PART_CHARS=6000`, `FORMAT_RETRY_PART_CHARS=2500`,
   `FORMAT_RETRY_MIN_CHARS=1500`, `LENGTH_RATIO_RANGE=(0.6, 2.5)`.
-- `steps/extractor.py`: `MAIN_SELECTORS` theo hãng (VJ: `.MuiGrid-container:has(h1)`), `SHARED_BLOCKS["VN"]`
-  bỏ header/footer/popup AEM; trang chỉ có ảnh → vision.
+- `parsing.py` (HTML → dòng, dùng chung fetch/extract/vision/tools): `MAIN_SELECTORS` theo hãng
+  (VJ: `.MuiGrid-container:has(h1)`), `SHARED_BLOCKS["VN"]` bỏ header/footer/popup AEM. `steps/extractor.py`: lọc,
+  chỉ số, lý do bỏ (HUB/EMPTY/IMAGE_ONLY/DUPLICATE), trang chỉ có ảnh → vision. `storage.py`: đọc/ghi HTML gốc `.gz`.
+- Module khác chỉ import hàm công khai (không `_x`); `parsing`/`storage` không import ngược `steps/*`.
 - `steps/formatter.py` + `steps/prompts.py` (PROMPT_VERSION `kb-format-v5-promo-required`) + `app/schemas/kb_format.py`:
   gpt-4o-mini structured output, KHÔNG được tóm tắt bớt nội dung; trang dài chia phần, kết quả ngắn < 0.6 → chia
   nhỏ hơn và format lại. Validate chỉ còn `length_ratio`, `llm_empty_long_page`, `from_image` (đã bỏ kiểm số).
@@ -98,4 +100,5 @@ python -m app.services.data_pipeline.tools.show_promos VN --dump promo.json
 3. gpt-4o-mini đôi khi không tách section theo mục đánh số / bảng → cân nhắc tách chunk theo mục đánh số hoặc
    đổi gpt-4.1-mini.
 4. Refactor pipeline theo `REFACTOR_PLAN.md` (nhánh `refactor/pipeline-cli`): G1 xong (cửa vào
-   `python -m app.services.data_pipeline <nhóm> <lệnh>`, lệnh cũ vẫn chạy); tiếp theo G2.
+   `python -m app.services.data_pipeline <nhóm> <lệnh>`, lệnh cũ vẫn chạy); G2 xong (`storage.py`, `parsing.py`,
+   hết import vòng); tiếp theo G3 (`pipeline.py` + `PipelineOptions`).

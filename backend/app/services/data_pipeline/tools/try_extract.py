@@ -18,7 +18,8 @@ import asyncio
 import sys
 from types import SimpleNamespace
 
-from app.services.data_pipeline.steps.extractor import clean_and_measure, html_to_lines
+from app.services.data_pipeline.parsing import html_to_lines
+from app.services.data_pipeline.steps.extractor import clean_and_measure
 from app.services.data_pipeline.steps.fetcher import Fetcher
 
 HOST_AIRLINE = {"vietnamairlines.com": "VN", "vietjetair.com": "VJ", "bambooairways.com": "QH"}
@@ -72,7 +73,7 @@ def debug_html(i: int, p) -> None:
     dài nhất), các thẻ con lớn nhất của body, và 400 ký tự đầu của body."""
     from bs4 import BeautifulSoup
 
-    from app.services.data_pipeline.steps.extractor import GENERIC_MAIN, MAIN_SELECTORS
+    from app.services.data_pipeline.parsing import GENERIC_MAIN, MAIN_SELECTORS
 
     soup = BeautifulSoup(p.html.decode("utf-8", "ignore"), "lxml")
     for t in soup(["script", "style", "noscript", "template"]):
@@ -96,19 +97,19 @@ def debug_html(i: int, p) -> None:
         f"{size(c):,}" for c in kids))
     print("    400 ký tự đầu của body: " + body.get_text(" ", strip=True)[:400])
     # vùng chính extractor chọn + các khối toàn link bị bỏ trong đó
-    from app.services.data_pipeline.steps.extractor import (_drop_link_blocks, _drop_shared_blocks, _keep_doc_links,
-                                                            _pick_main, _prepare)
+    from app.services.data_pipeline.parsing import (drop_link_blocks, drop_shared_blocks, keep_doc_links, pick_main,
+                                                    prepare_soup)
     s2 = BeautifulSoup(p.html.decode("utf-8", "ignore"), "lxml")
-    _prepare(s2)
-    _keep_doc_links(s2, p.final_url)
-    main = _pick_main(s2, p.code)
+    prepare_soup(s2)
+    keep_doc_links(s2, p.final_url)
+    main = pick_main(s2, p.code)
     ident = main.name + ("#" + main["id"] if main.get("id") else "")
     print(f"    vùng chính được chọn: <{ident}> {size(main):,} ký tự")
-    shared = _drop_shared_blocks(main, p.code)            # bỏ thật trên bản sao này, giống bước extract
+    shared = drop_shared_blocks(main, p.code)            # bỏ thật trên bản sao này, giống bước extract
     print(f"    khối dùng chung bị bỏ (header/footer/form...): {len(shared)}" + ("" if shared else " (không bỏ gì)"))
     for d, n, head in shared:
         print(f"      - <{d}> {n:,} ký tự: {head}")
-    dropped = _drop_link_blocks(main, apply=False)
+    dropped = drop_link_blocks(main, apply=False)
     print(f"    khối toàn link bị bỏ trong vùng chính: {len(dropped)}" + ("" if dropped else " (không bỏ gì)"))
     for d, n, head in dropped:
         print(f"      - <{d}> {n:,} ký tự: {head}")
@@ -144,8 +145,8 @@ def save_to_db(rows: list) -> dict[int, int | None]:
     from app.database.models.airline import Airline
     from app.database.models.crawler_url import CrawlerUrl
     from app.services.data_pipeline.discovery.categorize import rel_path
-    from app.services.data_pipeline.steps.extractor import _key
-    from app.services.data_pipeline.steps.fetcher import _write_raw, raw_path
+    from app.services.data_pipeline.parsing import line_key
+    from app.services.data_pipeline.storage import raw_path, write_raw
 
     out: dict[int, int | None] = {}
     with Session(engine) as s:
@@ -168,10 +169,10 @@ def save_to_db(rows: list) -> dict[int, int | None]:
                               http_status=p.status if isinstance(p.status, int) else None)
             else:
                 path = raw_path(p.code, u.url, "html")
-                _write_raw(path, p.html)                       # HTML gốc: bước extract/format của pipeline đọc file này
+                write_raw(path, p.html)                       # HTML gốc: bước extract/format của pipeline đọc file này
                 fetcher._save(
                     u, http_status=p.status, final_url=p.final_url, fetch_method=p.method, html_path=path,
-                    fetched_at=now, extracted_text=text, content_hash=hashlib.sha256(_key(text).encode()).hexdigest(),
+                    fetched_at=now, extracted_text=text, content_hash=hashlib.sha256(line_key(text).encode()).hexdigest(),
                     text_len=info["text_len"], link_density=info["link_density"], n_sentences=info["n_sentences"],
                     n_images=info["n_images"], extracted_at=now, duplicate_of_url_id=None,
                     status="SKIPPED" if info["reason"] else "EXTRACTED", skip_reason=info["reason"],

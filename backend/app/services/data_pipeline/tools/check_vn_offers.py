@@ -25,8 +25,8 @@ from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 
 from app.services.data_pipeline.discovery.promo_lists import (
-    INLINE_MIN_CHARS, INLINE_WITH_CTA_MIN_CHARS, _norm, _slugify, _vn_active, _vn_items, collect_raw,
-    parse_links, raw_from_html)
+    INLINE_MIN_CHARS, INLINE_WITH_CTA_MIN_CHARS, collect_raw, normalize_promo_url, parse_links, raw_from_html,
+    slugify, vn_is_active, vn_promotion_items)
 from app.services.data_pipeline.discovery.sites import SITES
 
 PAGE = "https://www.vietnamairlines.com/vn/vi/monthly-offers"
@@ -89,15 +89,15 @@ def page_cards(html: str) -> list[dict]:
 
 def _verdict(card: dict, json_item: dict | None, pages: set[str], inline: dict[str, dict], now, cfg) -> list[str]:
     got = []
-    cta = _norm(card["cta"], PAGE, cfg) if card["cta"] else None
+    cta = normalize_promo_url(card["cta"], PAGE, cfg) if card["cta"] else None
     if cta and cta in pages:
         got.append(f"TRANG  → {cta}")
-    slug = f"{PAGE}#{_slugify(card['title'])}"
+    slug = f"{PAGE}#{slugify(card['title'])}"
     if slug in inline:
         got.append(f"POPUP  → {slug}  ({len(_txt(inline[slug]['html']))} ký tự)")
     if got:
         return got
-    if json_item is not None and not _vn_active(json_item, now):
+    if json_item is not None and not vn_is_active(json_item, now):
         return [f"BỎ     · đã hết hạn / chưa tới ngày hiển thị ({json_item.get('effectiveEndDate')})"]
     if card["cta"] and not cta:
         return [f"BỎ     · link ngoài site hoặc không phải trang: {card['cta'][:70]}"]
@@ -154,7 +154,7 @@ def main() -> None:
     items = {}
     for blob in raw["blobs"]:
         try:
-            for it in _vn_items(json.loads(blob) if isinstance(blob, str) else blob):
+            for it in vn_promotion_items(json.loads(blob) if isinstance(blob, str) else blob):
                 items.setdefault(re.sub(r"\s+", " ", it.get("title") or "").strip(), it)
         except ValueError:
             continue
@@ -183,7 +183,7 @@ def main() -> None:
             elif url and a.db:
                 print("      DB: CHƯA CÓ")
             if a.show and url in inline:
-                from app.services.data_pipeline.steps.extractor import html_to_lines
+                from app.services.data_pipeline.parsing import html_to_lines
                 lines, _, _ = html_to_lines(inline[url]["html"], "VN", url)
                 for ln in lines:
                     print(f"        │ {ln.text}")

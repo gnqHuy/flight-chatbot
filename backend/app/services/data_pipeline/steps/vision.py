@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 from app.services.data_pipeline.config import (
     VISION_MAX_IMAGES, VISION_MIN_SIDE, VISION_MODEL,
 )
+from app.services.data_pipeline.parsing import drop_shared_blocks, pick_main
 
 logger = logging.getLogger(__name__)
 
@@ -66,13 +67,11 @@ def _best_src(img) -> str:
 def content_image_urls(html: str, code: str, base_url: str) -> list[str]:
     """Ảnh nội dung trong vùng chính: bỏ ảnh nằm trong link (thẻ "dịch vụ khác", bài liên quan), icon/logo, svg/gif.
     Ảnh nhỏ (giải thưởng, huy hiệu) bị loại sau khi tải (VISION_MIN_SIDE)."""
-    from app.services.data_pipeline.steps.extractor import _drop_shared_blocks, _pick_main
-
     soup = BeautifulSoup(html, "lxml")
     for t in soup(["script", "style", "noscript", "header", "footer", "nav"]):
         t.decompose()
-    main = _pick_main(soup, code)
-    _drop_shared_blocks(main, code)          # header/footer dùng chung trong vùng chính (VN) — ảnh giải thưởng, menu
+    main = pick_main(soup, code)
+    drop_shared_blocks(main, code)          # header/footer dùng chung trong vùng chính (VN) — ảnh giải thưởng, menu
     out: list[str] = []
     for img in main.find_all("img"):
         if img.find_parent("a", href=True):

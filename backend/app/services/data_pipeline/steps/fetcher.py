@@ -9,8 +9,6 @@ Bước 2 — Tải HTML gốc của các URL active → file .gz trong KB_DIR, 
 - Chạy tiếp được: URL đã có file thì bỏ qua (trừ --force), lỗi thì thử lại bằng --retry-errors.
 """
 import asyncio
-import gzip
-import hashlib
 import logging
 import os
 import time
@@ -23,9 +21,11 @@ from sqlmodel import Session, select
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.crawler_url import CrawlerUrl
 from app.services.data_pipeline.config import (
-    BROWSER_AIRLINES, FETCH_CONCURRENCY, FETCH_DELAY_S, FETCH_TIMEOUT_S, HEADERS, KB_DIR, MAX_EXPAND_CLICKS,
+    BROWSER_AIRLINES, FETCH_CONCURRENCY, FETCH_DELAY_S, FETCH_TIMEOUT_S, HEADERS, MAX_EXPAND_CLICKS,
     PIPELINE_CATEGORIES, STATIC_MIN_TEXT,
 )
+from app.services.data_pipeline.parsing import html_to_lines
+from app.services.data_pipeline.storage import raw_path, write_raw
 
 logger = logging.getLogger(__name__)
 PAGE_HARD_TIMEOUT_S = 120
@@ -73,28 +73,9 @@ async (maxClicks) => {
 """
 
 
-def raw_path(code: str, url: str, ext: str) -> str:
-    h = hashlib.sha1(url.encode("utf-8")).hexdigest()[:20]
-    return os.path.join(KB_DIR, "raw", code, f"{h}.{ext}.gz")
-
-
-def read_raw(path: str) -> bytes:
-    with gzip.open(path, "rb") as f:
-        return f.read()
-
-
-def _write_raw(path: str, data: bytes) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with gzip.open(tmp, "wb", compresslevel=6) as f:
-        f.write(data)
-    os.replace(tmp, path)
-
-
 def _text_len(html: str, code: str) -> int:
     """Số ký tự của VÙNG NỘI DUNG (cùng cách bước extract chọn), không phải cả trang: trang VN có header/footer
     hàng nghìn chữ trong HTML tĩnh dù nội dung chính chỉ render bằng JS → đếm cả trang sẽ không mở trình duyệt."""
-    from app.services.data_pipeline.steps.extractor import html_to_lines   # import muộn: extractor import fetcher
     lines, _, _ = html_to_lines(html, code)
     return sum(len(line.text) for line in lines)
 
@@ -221,7 +202,7 @@ class Fetcher:
         try:
             status, final_url, data, method = await self.download(url, code)
             path = raw_path(code, url, "html")
-            _write_raw(path, data)
+            write_raw(path, data)
             self._save(u, status="FETCHED", http_status=status, final_url=final_url, fetch_method=method,
                        html_path=path, fetched_at=datetime.now(timezone.utc), error_stage=None,
                        error_message=None, skip_reason=None)
