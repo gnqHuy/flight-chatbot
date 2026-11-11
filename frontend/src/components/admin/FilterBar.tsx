@@ -58,7 +58,6 @@ export default function FilterBar({ showAirline = true }: { showAirline?: boolea
           <option value="">Tất cả hãng</option>
           <option value="VN">Vietnam Airlines</option>
           <option value="VJ">Vietjet Air</option>
-          <option value="QH">Bamboo Airways</option>
         </select>
       )}
     </div>

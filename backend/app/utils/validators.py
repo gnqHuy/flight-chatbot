@@ -6,7 +6,7 @@ Module kiểm tra tính hợp lệ của dữ liệu đầu vào (Validation) tr
 from datetime import datetime, timezone
 from typing import Tuple, List, Dict, Optional
 
-from app.core.constants import SUPPORTED_AIRLINES_SET
+from app.core.constants import SUPPORTED_AIRLINES, SUPPORTED_AIRLINES_SET
 from app.core.constants import now
 
 def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]:
@@ -42,13 +42,13 @@ def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]
 
     # 2. Logic hành khách
     total_passengers = adults + children + infants
-    has_kids = (children > 0 or infants > 0)
 
     if adults < 1:
         raw_errors.append("Mỗi lượt tìm kiếm bắt buộc phải có ít nhất 1 người lớn.")
         state_updates["adults"] = 1 
 
-    if has_kids and need_age_confirmation:
+    # Không kèm has_kids: prompt extract để children/infants = null khi cần hỏi lại tuổi
+    if need_age_confirmation:
         raw_errors.append("Cần xác nhận lại độ tuổi chính xác của trẻ em để áp dụng giá vé ưu đãi nhất.")
     
     if total_passengers > 9:
@@ -65,7 +65,8 @@ def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]
     # 4. Hãng bay
     for airline in preferred_airlines:
         if airline and airline != "CLEAR" and airline.upper() not in SUPPORTED_AIRLINES_SET:
-            raw_errors.append(f"Hệ thống không hỗ trợ hãng bay '{airline}'. Chỉ hỗ trợ VN, VJ, QH.")
+            raw_errors.append(f"Hệ thống không hỗ trợ hãng bay '{airline}'. "
+                              f"Chỉ hỗ trợ {', '.join(SUPPORTED_AIRLINES)}.")
             state_updates["preferred_airlines"] = "CLEAR"
 
     # 5. Logic ngày tháng

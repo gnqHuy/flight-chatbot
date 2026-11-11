@@ -1,4 +1,4 @@
-"""Tab 1 — Tổng quan. Tham số chung: from, to (YYYY-MM-DD, giờ VN, tính cả hai đầu), airline (VN/VJ/QH)."""
+"""Tab 1 — Tổng quan. Tham số chung: from, to (YYYY-MM-DD, giờ VN, tính cả hai đầu), airline (VN/VJ)."""
 from datetime import date
 from typing import Annotated, Literal, Optional
 
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/stats")
 DB = Annotated[Session, Depends(get_session)]
 From = Annotated[Optional[date], Query(alias="from")]
 To = Annotated[Optional[date], Query(alias="to")]
-Airline = Annotated[Optional[str], Query(pattern="^(VN|VJ|QH)$")]
+Airline = Annotated[Optional[str], Query(pattern="^(VN|VJ)$")]
 
 
 @router.get("/overview")

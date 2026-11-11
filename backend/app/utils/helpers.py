@@ -10,6 +10,8 @@ Lỗi bản cũ:
     → mọi chuyến bay có key None → chỉ giữ được 1 chuyến.
   - merge_chat_history cộng dồn vô hạn → checkpoint phình theo số lượt chat (mỗi lượt ghi lại toàn bộ).
 """
+import re
+from datetime import date
 from typing import Iterable, Optional, Union
 
 from app.core.constants import MAX_STORED_HISTORY
@@ -44,6 +46,29 @@ def consume_task(tasks: list, expected: Union[IntentLike, Iterable[IntentLike]],
     if next_task is not None:
         remaining.insert(0, next_task)
     return remaining
+
+
+DAY_MONTH_DATE = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{4}))?\s*$")
+
+
+def normalize_date(value, today: date):
+    """'15/5' / '15/5/2027' / '15-05-2027' → 'YYYY-MM-DD' (thiếu năm: năm nay, đã qua thì năm sau).
+    Giá trị khác (đã là ISO, None, chuỗi lạ, ngày không tồn tại) → trả nguyên để validator báo lỗi."""
+    if not isinstance(value, str):
+        return value
+    match = DAY_MONTH_DATE.match(value)
+    if not match:
+        return value
+    day, month, year = int(match.group(1)), int(match.group(2)), match.group(3)
+    try:
+        if year:
+            return date(int(year), month, day).isoformat()
+        candidate = date(today.year, month, day)
+        if candidate < today:
+            candidate = date(today.year + 1, month, day)
+        return candidate.isoformat()
+    except ValueError:
+        return value
 
 
 def merge_dicts(left: dict, right: dict) -> dict:
@@ -97,6 +122,14 @@ def merge_node_results(left: list, right: list) -> list:
     if right == [CLEAR]:
         return []
     return (left or []) + (right or [])
+
+
+def merge_ui_actions(left: list, right: list) -> list:
+    """Cộng dồn action giao diện của các node trong 1 lượt (SEARCH + FILTER → cả flight_list lẫn apply_filters).
+    [CLEAR] → reset (chat_service gửi ở đầu mỗi lượt)."""
+    if right == [CLEAR]:
+        return []
+    return [a for a in (left or []) + (right or []) if a]
 
 
 def overwrite_dict(left: dict, right: dict) -> dict:

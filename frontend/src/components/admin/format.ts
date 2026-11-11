@@ -1,5 +1,7 @@
 /** Định dạng + bảng màu dùng chung cho trang admin. */
 
+// Giữ QH (Bamboo) dù chatbot đã gỡ hãng này: thống kê / lượt chat CŨ trong DB vẫn có QH, cần hiển thị đúng tên.
+
 export const AIRLINE_COLORS: Record<string, string> = { VN: '#0e7490', VJ: '#dc2626', QH: '#15803d' };
 export const AIRLINE_NAMES: Record<string, string> = { VN: 'Vietnam Airlines', VJ: 'Vietjet Air', QH: 'Bamboo Airways' };
 

@@ -9,7 +9,8 @@ class MessageRepository:
     def __init__(self, session: Session):
         self.session = session
 
-    def create(self, conversation_id: UUID, role: str, content: str, id: UUID | None = None, action: dict = None) -> Message:
+    def create(self, conversation_id: UUID, role: str, content: str, id: UUID | None = None, action: dict = None,
+               ui_actions: list | None = None) -> Message:
         if id is None:
             id = uuid.uuid4()
             
@@ -19,7 +20,8 @@ class MessageRepository:
             role=role,
             content=content,
             created_at=datetime.now(timezone.utc),
-            action=action
+            action=action,
+            ui_actions=ui_actions,
         )
         self.session.add(msg)
         self.session.commit()

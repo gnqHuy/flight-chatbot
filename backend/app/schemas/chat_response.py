@@ -13,7 +13,8 @@ class ChatResponse(BaseModel):
     role: ChatRole
     content: str
     slots: Dict[str, Any] = Field(default_factory=dict)
-    action: Optional[ClientAction] = None
+    action: Optional[ClientAction] = None            # = phần tử cuối của ui_actions (tương thích ngược)
+    ui_actions: List[ClientAction] = Field(default_factory=list)   # mọi action giao diện của lượt, theo thứ tự
 
 class ResumeRequest(BaseModel):
     selected_flight_ids: List[str]

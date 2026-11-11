@@ -24,7 +24,7 @@ async def final_response_node(state: ChatState) -> dict:
     if state.get("error_msg"):
         results.insert(0, f"{ContextTag.SYS_ERROR}: Hệ thống gặp sự cố khi xử lý một phần yêu cầu. "
                           "Xin lỗi khách ngắn gọn, không nêu chi tiết kỹ thuật.")
-    if not results and not state.get("action"):
+    if not results and not state.get("ui_actions"):
         results.append(GREETING_HINT)
     context = "\n\n".join(results)
 

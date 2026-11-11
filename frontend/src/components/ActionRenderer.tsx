@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ChatAction } from '@/types/ChatMessage';
+import { ApplyFiltersPayload, ChatAction } from '@/types/ChatMessage';
 import { Ticket, ListFilter } from 'lucide-react'; // Bổ sung icon ListFilter
 
 type Props = {
@@ -39,13 +39,14 @@ const ActionRenderer: React.FC<Props> = ({ action, onViewFlightList }) => {
       return null;
 
     case 'apply_filters':
-      const filterPayload = action.payload as any;
-      
-      if (filterPayload && filterPayload.filtered_id && filterPayload.filtered_id !== 'NONE') {
+      // backend (filter_sort_flights_node) gửi {search_id, filters, sort}; bộ lọc được áp ở FlightListContainer
+      const filterPayload = action.payload as ApplyFiltersPayload;
+
+      if (filterPayload && filterPayload.search_id) {
         return (
           <div className="ml-12">
             <button
-              onClick={() => onViewFlightList?.(filterPayload.filtered_id)}
+              onClick={() => onViewFlightList?.(filterPayload.search_id)}
               className="group relative flex w-fit items-center gap-2.5 overflow-hidden rounded-xl border border-indigo-100 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-600 shadow-sm transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 hover:shadow-md"
             >
               <ListFilter 

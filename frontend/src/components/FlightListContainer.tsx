@@ -4,12 +4,33 @@ import { useEffect, useState, useMemo } from 'react';
 import FlightOfferCard from './FlightOfferCard';
 import { FlightOffer } from '@/types/FlightOffer';
 import { chatAPI } from '@/services/chatAPI';
-import { Heart, Scale, Loader2 } from 'lucide-react';
+import { Heart, Scale, Loader2, ListFilter, X } from 'lucide-react';
+import { FlightFilters, FlightSort } from '@/types/ChatMessage';
+import { applyFlightFilters, hasActiveFilters } from '@/utils/flightFilters';
+
+/** Hãng chatbot hỗ trợ (khớp backend core/constants.py::SUPPORTED_AIRLINES — đã gỡ Bamboo/QH). */
+export const AIRLINE_TABS = [
+  { id: 'VN', label: 'Vietnam Airlines' },
+  { id: 'VJ', label: 'Vietjet Air' },
+] as const;
+export type AirlineTab = (typeof AIRLINE_TABS)[number]['id'];
+
+const SORT_LABELS: Record<FlightSort, string> = {
+  price_asc: 'giá thấp → cao',
+  price_desc: 'giá cao → thấp',
+  departure_time: 'cất cánh sớm nhất',
+  arrival_time: 'hạ cánh sớm nhất',
+  duration_asc: 'thời gian bay ngắn nhất',
+};
 
 type Props = {
   conversationId: string;
   searchId: string;
-  activeTab: 'VN' | 'VJ' | 'QH';
+  activeTab: AirlineTab;
+  /** bộ lọc / sắp xếp từ action apply_filters của chatbot */
+  initialFilters?: FlightFilters | null;
+  initialSort?: FlightSort | null;
+  onClearFilters?: () => void;
   onAskAI: (prompt: string) => void;
   onCompareComplete?: (botResponse: any) => void;
 };
@@ -18,6 +39,9 @@ const FlightListContainer = ({
   conversationId,
   searchId,
   activeTab,
+  initialFilters,
+  initialSort,
+  onClearFilters,
   onAskAI,
   onCompareComplete,
 }: Props) => {
@@ -52,7 +76,7 @@ const FlightListContainer = ({
   const displayedFlights = useMemo(() => {
     if (!allFlights || allFlights.length === 0) return [];
 
-    return allFlights.filter((flight) => {
+    const inTab = allFlights.filter((flight) => {
       if (flight.airlines && flight.airlines.length > 0) {
         return flight.airlines.includes(activeTab);
       }
@@ -62,7 +86,27 @@ const FlightListContainer = ({
         firstItinerary?.segmentDetails?.[0]?.carrierCode;
       return carrierCode === activeTab;
     });
-  }, [allFlights, activeTab]);
+    return applyFlightFilters(inTab, initialFilters, initialSort);
+  }, [allFlights, activeTab, initialFilters, initialSort]);
+
+  const filtersActive = hasActiveFilters(initialFilters, initialSort);
+  const filterBar = filtersActive ? (
+    <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
+      <span className="flex items-center gap-2">
+        <ListFilter size={16} strokeWidth={2.5} />
+        Đang áp bộ lọc của trợ lý{initialSort ? ` · sắp xếp ${SORT_LABELS[initialSort] ?? initialSort}` : ''}
+      </span>
+      {onClearFilters && (
+        <button
+          type="button"
+          onClick={onClearFilters}
+          className="flex items-center gap-1 rounded-lg px-2 py-1 font-medium hover:bg-indigo-100"
+        >
+          <X size={14} strokeWidth={2.5} /> Bỏ lọc
+        </button>
+      )}
+    </div>
+  ) : null;
 
   const toggleFlightSelection = (flightId: string) => {
     setSelectedFlights((prev) => {
@@ -157,13 +201,18 @@ const FlightListContainer = ({
 
   if (displayedFlights.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center text-center">
-        <div className="rounded-2xl border border-slate-100 bg-white p-8 shadow-sm">
-          <span className="text-4xl">📭</span>
-          <p className="mt-4 font-semibold text-slate-700">Không có chuyến bay</p>
-          <p className="mt-1 text-sm text-slate-500">
-            Hãng bay này không có vé phù hợp với yêu cầu của bạn.
-          </p>
+      <div className="flex h-full flex-col">
+        {filterBar}
+        <div className="flex flex-1 items-center justify-center text-center">
+          <div className="rounded-2xl border border-slate-100 bg-white p-8 shadow-sm">
+            <span className="text-4xl">📭</span>
+            <p className="mt-4 font-semibold text-slate-700">Không có chuyến bay</p>
+            <p className="mt-1 text-sm text-slate-500">
+              {filtersActive
+                ? 'Không có vé của hãng này khớp bộ lọc hiện tại.'
+                : 'Hãng bay này không có vé phù hợp với yêu cầu của bạn.'}
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -171,6 +220,7 @@ const FlightListContainer = ({
 
   return (
     <div className="relative flex flex-col gap-2 pb-24">
+      {filterBar}
       {displayedFlights.map((flight, idx) => {
         const flightId = flight.id || `flight-${idx}`;
         const isSelected = selectedFlights.includes(flightId);

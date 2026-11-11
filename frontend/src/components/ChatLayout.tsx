@@ -5,6 +5,8 @@ import ChatWindow from './ChatWindow';
 import FlightListContainer from './FlightListContainer';
 import { X, Ticket, Heart } from 'lucide-react'; // Bổ sung import icon
 import SavedFlightsPanel from './SavedFlightsPanel';
+import { ApplyFiltersPayload, FlightFilters, FlightSort } from '@/types/ChatMessage';
+import { AIRLINE_TABS, AirlineTab } from './FlightListContainer';
 
 
 type Props = {
@@ -15,30 +17,35 @@ export default function ChatLayout({ conversationId }: Props) {
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [currentSearchId, setCurrentSearchId] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'VN' | 'VJ' | 'QH'>('VN');
+  const [activeTab, setActiveTab] = useState<AirlineTab>('VN');
   const [externalTrigger, setExternalTrigger] = useState<string>('');
+  // bộ lọc / sắp xếp chatbot gửi trong action apply_filters (áp phía client lên danh sách vé của search_id)
+  const [activeFilters, setActiveFilters] = useState<FlightFilters | null>(null);
+  const [activeSort, setActiveSort] = useState<FlightSort | null>(null);
 
   const [isCartOpen, setIsCartOpen] = useState(false);
 
   const handleActionDetected = (action: any) => {
     if (!action) return;
+    const type = String(action.type).toLowerCase();
 
-    if (action.type === 'flight_list' || action.type === 'FLIGHT_LIST') {
+    if (type === 'flight_list') {
       if (action.payload?.search_id) {
         setCurrentSearchId(action.payload.search_id);
+        setActiveFilters(null);                 // danh sách vé mới → bỏ bộ lọc của lần trước
+        setActiveSort(null);
         setIsWorkspaceOpen(true);
       }
     }
 
-    if (action.type === 'apply_filters' || action.type === 'APPLY_FILTERS') {
-      const { search_id, filtered_id } = action.payload || {};
-      if (filtered_id && filtered_id !== 'NONE') {
-        setCurrentSearchId(filtered_id);
-      } else if (search_id) {
-        setCurrentSearchId(search_id);
+    if (type === 'apply_filters') {
+      const payload = action.payload as ApplyFiltersPayload | undefined;
+      if (payload?.search_id) {
+        setCurrentSearchId(payload.search_id);
+        setActiveFilters(payload.filters || null);
+        setActiveSort(payload.sort || null);
+        setIsWorkspaceOpen(true);
       }
-      
-      setIsWorkspaceOpen(true);
     }
   };
 
@@ -121,14 +128,10 @@ export default function ChatLayout({ conversationId }: Props) {
 
               {/* Tabs Hãng Bay */}
               <div className="flex space-x-1 border-b border-surface-border">
-                {[
-                  { id: 'VN', label: 'Vietnam Airlines' },
-                  { id: 'VJ', label: 'Vietjet Air' },
-                  { id: 'QH', label: 'Bamboo Airways' },
-                ].map((tab) => (
+                {AIRLINE_TABS.map((tab) => (
                   <button
                     key={tab.id}
-                    onClick={() => setActiveTab(tab.id as any)}
+                    onClick={() => setActiveTab(tab.id)}
                     className={`rounded-t-xl px-5 py-2.5 text-sm font-semibold transition-all ${
                       activeTab === tab.id
                         ? 'border-b-2 border-primary bg-white text-primary shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]'
@@ -146,6 +149,12 @@ export default function ChatLayout({ conversationId }: Props) {
                 conversationId={conversationId}
                 searchId={currentSearchId}
                 activeTab={activeTab}
+                initialFilters={activeFilters}
+                initialSort={activeSort}
+                onClearFilters={() => {
+                  setActiveFilters(null);
+                  setActiveSort(null);
+                }}
                 onAskAI={handlePromptClick}
                 onCompareComplete={handleCompareComplete}
               />

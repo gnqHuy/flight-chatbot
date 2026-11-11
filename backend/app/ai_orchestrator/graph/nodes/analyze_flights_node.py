@@ -31,7 +31,7 @@ def analyze_flights_node(state: ChatState) -> dict:
     if not comp_airlines and not comp_flights:
         return {
             "node_results": [f"{ContextTag.SYS_NOT_FOUND}: Dạ, để so sánh chi tiết, bạn tick chọn các chuyến bay trên màn hình giúp mình nhé!"],
-            "action": {"type": "require_flight_selection", "payload": {"search_id": current_search_id}},
+            "ui_actions": [{"type": "require_flight_selection", "payload": {"search_id": current_search_id}}],
             "tasks": remaining_tasks
         }
 

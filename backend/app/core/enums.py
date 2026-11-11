@@ -31,6 +31,7 @@ class SortPreference(str, Enum):
     PRICE_DESC = "price_desc"
     DEPARTURE_TIME = "departure_time"
     ARRIVAL_TIME = "arrival_time"
+    DURATION_ASC = "duration_asc"      # bay nhanh nhất / ít giờ nhất
 
 class AnalysisCriteria(str, Enum):
     PRICE = "PRICE"              

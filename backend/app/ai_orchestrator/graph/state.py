@@ -1,6 +1,6 @@
 from typing import TypedDict, Annotated, List, Dict, Any, Optional
 from app.schemas.chat_state import Task
-from app.utils.helpers import merge_chat_history, merge_dicts, merge_node_results, merge_saved_flights, merge_search_id, overwrite_dict
+from app.utils.helpers import merge_chat_history, merge_dicts, merge_node_results, merge_saved_flights, merge_search_id, merge_ui_actions, overwrite_dict
 
 
 class SearchFiltersState(TypedDict, total=False):
@@ -34,7 +34,7 @@ class ChatState(TypedDict):
     search_filters: Annotated[SearchFiltersState, merge_dicts] 
     action_targets: Annotated[ActionTargetsState, overwrite_dict]
     language: str
-    action: Optional[dict]     
+    ui_actions: Annotated[list[dict], merge_ui_actions]   # action giao diện của mọi node trong lượt (cộng dồn)
     error_msg: Optional[str]
     response_text: str
     current_search_id: Annotated[Optional[str], merge_search_id]

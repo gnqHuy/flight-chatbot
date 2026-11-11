@@ -41,7 +41,7 @@ class ChatService:
         inputs = {
             "user_message": user_message,
             "node_results": [CLEAR],
-            "action": None,
+            "ui_actions": [CLEAR],
             "error_msg": None,
             "tasks": [],              # luôn reset: không xử lý task dở dang của lượt trước
             "action_targets": {},
@@ -59,7 +59,7 @@ class ChatService:
             "user_message": text,
             "action_targets": {"compare_flights": selected_flight_ids},
             "tasks": [Task(intent=ChatIntent.ANALYZE_FLIGHTS, query_context=text)],
-            "action": None,
+            "ui_actions": [CLEAR],
             "node_results": [CLEAR],
             "response_text": "",
         }
@@ -87,12 +87,13 @@ class ChatService:
     def _format_and_save_response(self, conversation_id: uuid.UUID, final_state: dict) -> dict:
         content = final_state.get("response_text") or FALLBACK_REPLY
         filters = final_state.get("search_filters") or {}
-        action = final_state.get("action")
-        if final_state.get("error_msg") and not action:
-            action = {"type": "error", "payload": {"msg": "Hệ thống đang bận, vui lòng thử lại."}}
+        ui_actions = list(final_state.get("ui_actions") or [])
+        if final_state.get("error_msg") and not ui_actions:
+            ui_actions = [{"type": "error", "payload": {"msg": "Hệ thống đang bận, vui lòng thử lại."}}]
+        action = ui_actions[-1] if ui_actions else None      # giữ `action` = phần tử cuối (client cũ)
 
         saved = self.message_repo.create(conversation_id=conversation_id, role=ChatRole.ASSISTANT,
-                                         content=content, action=action)
+                                         content=content, action=action, ui_actions=ui_actions or None)
         self.conversation_repo.update_timestamp(conversation_id)
         return {
             "conversation_id": str(conversation_id),
@@ -105,6 +106,10 @@ class ChatService:
                 "departure_date": filters.get("departure_date"),
                 "current_search_id": final_state.get("current_search_id"),
             },
-            "action": ClientAction(type=action.get("type", "unknown"), payload=action.get("payload", {}))
-            if action else None,
+            "action": _client_action(action) if action else None,
+            "ui_actions": [_client_action(a) for a in ui_actions],
         }
+
+
+def _client_action(action: dict) -> ClientAction:
+    return ClientAction(type=action.get("type", "unknown"), payload=action.get("payload", {}))

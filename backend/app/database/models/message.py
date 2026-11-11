@@ -24,6 +24,8 @@ class Message(SQLModel, table=True):
     content: str
     
     action: dict | None = Field(default=None, sa_column=Column(JSONB, nullable=True))
+    # mọi action giao diện của lượt (vd flight_list + apply_filters); action = phần tử cuối
+    ui_actions: list | None = Field(default=None, sa_column=Column(JSONB, nullable=True))
     
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

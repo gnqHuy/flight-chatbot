@@ -1,7 +1,7 @@
 'use client';
 
 import { chatAPI } from '@/services/chatAPI';
-import { ChatMessage } from '@/types/ChatMessage';
+import { ChatAction, ChatMessage, actionsOf } from '@/types/ChatMessage';
 import { Role } from '@/types/enums/Role';
 import { useState, useRef, useEffect } from 'react';
 import MessageItem from './MessageItem';
@@ -46,12 +46,14 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
         const history = raw.map((m) => ({ ...m, message_id: m.message_id || m.id || '' }));
         setMessages(history);
 
-        const latestActionMsg = [...history]
-          .reverse()
-          .find((msg) => msg.action && ['flight_list', 'apply_filters'].includes(msg.action.type));
+        // action danh sách vé / bộ lọc mới nhất của hội thoại → mở lại đúng danh sách (kèm bộ lọc nếu có)
+        const latestListAction = history
+          .flatMap((msg) => actionsOf(msg))
+          .filter((action) => ['flight_list', 'apply_filters'].includes(String(action.type)))
+          .pop();
 
-        if (latestActionMsg && onActionDetected) {
-          onActionDetected(latestActionMsg.action);
+        if (latestListAction && onActionDetected) {
+          onActionDetected(latestListAction);
         }
       } catch (error) {
         console.error(error);
@@ -97,13 +99,15 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
         role: data.role || Role.ASSISTANT,
         intent: data.intent || '',
         action: data.action || null,
+        ui_actions: data.ui_actions || null,
         created_at: data.created_at || new Date().toISOString(),
       };
 
       setMessages((prev) => [...prev, botMsg]);
 
-      if (data.action && onActionDetected) {
-        onActionDetected(data.action);
+      // theo thứ tự: flight_list mở danh sách vé mới, apply_filters sau đó áp bộ lọc lên chính danh sách đó
+      if (onActionDetected) {
+        actionsOf(botMsg).forEach((action: ChatAction) => onActionDetected(action));
       }
     } catch {
       setMessages((prev) => [
@@ -156,14 +160,13 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
                   })}
                 />
 
-                <ActionRenderer
-                  action={msg.action}
-                  onViewFlightList={() => {
-                    if (msg.action) {
-                      onActionDetected?.(msg.action);
-                    }
-                  }}
-                />
+                {actionsOf(msg).map((action, index) => (
+                  <ActionRenderer
+                    key={`${msg.message_id}-action-${index}`}
+                    action={action}
+                    onViewFlightList={() => onActionDetected?.(action)}
+                  />
+                ))}
               </div>
             ))}
 

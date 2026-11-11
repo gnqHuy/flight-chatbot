@@ -33,10 +33,10 @@ async def filter_sort_flights_node(state: ChatState) -> dict:
     sort = filters.get("sort_preference")
     return {
         "node_results": [f"{ContextTag.FILTER_APPLIED}: Đã áp dụng bộ lọc."],
-        "action": {"type": "apply_filters", "payload": {
+        "ui_actions": [{"type": "apply_filters", "payload": {
             "search_id": search_id,
             "filters": {k: filters[k] for k in FE_FILTER_KEYS if k in filters},
             "sort": getattr(sort, "value", sort),
-        }},
+        }}],
         "tasks": consume_task(state.get("tasks"), ChatIntent.FILTER_SORT_FLIGHTS),
     }

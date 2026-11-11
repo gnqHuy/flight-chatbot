@@ -66,7 +66,7 @@ def list_conversations(
     outcome: Optional[Literal["error", "not_found"]] = None,
     feedback: Optional[Literal["down"]] = None,
     intent: Optional[str] = None,
-    airline: Annotated[Optional[str], Query(pattern="^(VN|VJ|QH)$")] = None,
+    airline: Annotated[Optional[str], Query(pattern="^(VN|VJ)$")] = None,
     min_latency_ms: Optional[int] = None,
     date_from: Annotated[Optional[date], Query(alias="from")] = None,
     date_to: Annotated[Optional[date], Query(alias="to")] = None,

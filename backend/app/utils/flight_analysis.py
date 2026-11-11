@@ -123,7 +123,7 @@ def build_analysis_context(
             sections.append(f"[KHÔNG TÌM THẤY]: Không có dữ liệu cho các mã hệ thống {target_offer_ids}.")
         return "\n\n".join(sections)
 
-    # 2. Nếu khách hàng so sánh theo hãng (VD: So sánh Vietjet và Bamboo)
+    # 2. Nếu khách hàng so sánh theo hãng (VD: So sánh Vietjet và Vietnam Airlines)
     if target_airlines:
         airline_flights = [
             f for f in flights

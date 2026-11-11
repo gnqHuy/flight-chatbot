@@ -5,18 +5,16 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-SUPPORTED_AIRLINES = ("VN", "VJ", "QH")
+SUPPORTED_AIRLINES = ("VN", "VJ")          # đã gỡ Bamboo (QH) khỏi chatbot (kho tri thức không đổi)
 SUPPORTED_AIRLINES_SET = frozenset(SUPPORTED_AIRLINES)
 
 AIRLINE_BASE_URLS = {
     "VN": "https://www.vietnamairlines.com",
     "VJ": "https://www.vietjetair.com",
-    "QH": "https://www.bambooairways.com",
 }
 AIRLINE_PROMO_LIST_URLS = {
     "VN": "https://www.vietnamairlines.com/vn/vi/monthly-offers",
     "VJ": "https://www.vietjetair.com/vi/news/khuyen-mai-1697696806643/",
-    "QH": "https://www.bambooairways.com/vn/vi/explore/offers",
 }
 
 MAX_HISTORY_TURNS = 6

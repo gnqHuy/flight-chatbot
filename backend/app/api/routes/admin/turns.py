@@ -69,7 +69,7 @@ async def replay_turn(turn_id: uuid.UUID, request: Request, user: AdminUser, db:
 
     graph = request.app.state.flight_graph
     thread_id = f"replay-{uuid.uuid4()}"
-    inputs = {"user_message": t.user_message, "node_results": [CLEAR], "tasks": [], "action": None,
+    inputs = {"user_message": t.user_message, "node_results": [CLEAR], "tasks": [], "ui_actions": [CLEAR],
               "error_msg": None, "action_targets": {}, "response_text": "",
               "search_filters": dict(t.filters_before or {})}
     final_state, trace = await run_with_trace(graph, inputs, {"configurable": {"thread_id": thread_id},

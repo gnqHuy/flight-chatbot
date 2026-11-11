@@ -18,6 +18,7 @@ class MessageRead(SQLModel):
     content: str
     created_at: datetime
     action: dict | None = None
+    ui_actions: list | None = None
     my_feedback: int | None = None
 
 

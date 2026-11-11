@@ -18,7 +18,6 @@ async def search_flights_node(state: ChatState) -> dict:
     if not is_valid:
         return {
             "node_results": error_msgs, 
-            "action": None, 
             "tasks": remaining_tasks,
             "search_filters": state_updates if state_updates else {} 
         }
@@ -29,10 +28,10 @@ async def search_flights_node(state: ChatState) -> dict:
         if cached_data:
             return {
                 "node_results": [f"{ContextTag.FLIGHT_FOUND}: Đã tải lại danh sách vé từ bộ nhớ tạm."],
-                "action": {
+                "ui_actions": [{
                     "type": "flight_list",
                     "payload": {"search_id": current_search_id}
-                },
+                }],
                 "tasks": remaining_tasks
             }
         else:
@@ -60,7 +59,6 @@ async def search_flights_node(state: ChatState) -> dict:
         if not flights:
             return {
                 "node_results": [f"{ContextTag.SYS_NOT_FOUND}: Không tìm thấy chuyến bay hợp lệ nào."], 
-                "action": None, 
                 "tasks": remaining_tasks,
                 "current_search_id": "CLEAR"
             }
@@ -69,10 +67,10 @@ async def search_flights_node(state: ChatState) -> dict:
         
         return {
             "node_results": [f"{ContextTag.FLIGHT_FOUND}: Đã tải xong danh sách chuyến bay."],
-            "action": {
+            "ui_actions": [{
                 "type": "flight_list",
                 "payload": {"search_id": search_id}
-            },
+            }],
             "current_search_id": search_id,
             "chat_history": {"search_ids": [search_id]},
             "tasks": remaining_tasks
