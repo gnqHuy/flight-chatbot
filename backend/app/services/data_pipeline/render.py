@@ -63,6 +63,11 @@ def _date(value) -> str:
 
 # ── report ────────────────────────────────────────────────────────────────────────────────────────────────────
 
+def run_busy_text(active_id: str, active_status: str) -> str:
+    return (f"Không chạy: đang có lần chạy {active_id} ({active_status}). Mỗi lúc chỉ 1 lần chạy — "
+            f"đợi xong, hoặc huỷ trên trang admin.")
+
+
 def report_text(report: ReportData) -> str:
     lines = ["LOẠI            TRẠNG THÁI       LÝ DO           SỐ URL"]
     for category, status, reason, count in report.rows:

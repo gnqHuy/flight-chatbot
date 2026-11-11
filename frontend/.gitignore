@@ -1,0 +1,2 @@
+# file cache của tsc --incremental / next build
+tsconfig.tsbuildinfo

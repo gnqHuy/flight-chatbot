@@ -5,8 +5,11 @@
     with Session(engine) as session:
         result = run_stages(session, "all", PipelineOptions(sample=9, until="extract"))
         result = run_promo(session, PipelineOptions(airlines=["VN"], pages=[...]))
+        result = run_stage_list(session, ["chunk", "index"], opts, run_id=run.id)   # worker: run đã xếp hàng
 
 Không in gì (chỉ log) — trả RunResult; CLI (cli.py) lo in báo cáo.
+Không truyền run_id (CLI) → tự tạo run RUNNING, từ chối (run_queue.RunBusyError) nếu đang có run khác.
+Trong lúc chạy: log → pipeline_events, heartbeat, progress, huỷ giữa chừng — xem run_control.py.
 Mỗi bước chỉ xử lý URL đang ở trạng thái phù hợp → bị ngắt giữa chừng chạy lại đúng lệnh là đi tiếp.
 Đọc / ghi: crawler_urls, crawler_staging, kb_chunks, flight_promotions, pipeline_runs (Postgres) + Qdrant.
 """
@@ -20,10 +23,12 @@ from sqlmodel import Session, select
 
 import app.database.models  # noqa: F401
 from app.database.models.crawler_url import CrawlerUrl
-from app.database.models.pipeline_run import PipelineRun
+from app.database.models.pipeline_run import PipelineRun, RunStatus
+from app.services.data_pipeline import run_control, run_queue
 from app.services.data_pipeline.config import PIPELINE_CATEGORIES
 from app.services.data_pipeline.discovery import promo_lists   # gọi promo_lists.acollect qua module: test thay hàm giả
 from app.services.data_pipeline.options import PipelineOptions
+from app.services.data_pipeline.run_control import RunCancelled
 
 logger = logging.getLogger("kb")
 
@@ -33,29 +38,37 @@ PROMO_STAGES = STAGES[1:]          # run promo: tìm link khuyến mãi (thay ch
 # Ước tính chi phí ghi vào pipeline_runs: gpt-4o-mini ~0.15–0.6 USD/1M token (vào/ra) → lấy 0.3
 LLM_USD_PER_MILLION_TOKENS = 0.3
 
-__all__ = ["STAGES", "PROMO_STAGES", "PipelineOptions", "RunResult", "run_stages", "run_promo", "pick_sample"]
+__all__ = ["STAGES", "PROMO_STAGES", "PipelineOptions", "RunResult", "run_stages", "run_stage_list", "run_promo",
+           "pick_sample"]
 
 
 @dataclass
 class RunResult:
     run_id: str
-    status: str            # completed | failed | interrupted
+    status: str            # RunStatus: completed | failed | cancelled | interrupted
     stats: dict            # bước → thống kê của bước (+ "promo" khi chạy luồng khuyến mãi)
 
 
-def run_stages(session: Session, stage: str, opts: PipelineOptions) -> RunResult:
+def run_stages(session: Session, stage: str, opts: PipelineOptions, run_id: str | None = None) -> RunResult:
     """stage: 1 bước trong STAGES (bỏ qua opts.until) hoặc "all" (import → … → opts.until)."""
     if stage == "all":
-        return _execute(session, _stages_until(opts.until), opts, promo=False)
-    if stage not in STAGES:
-        raise ValueError(f"bước không hợp lệ: {stage}")
-    return _execute(session, [stage], opts, promo=False)
+        return _execute(session, _stages_until(opts.until), opts, promo=False, run_id=run_id)
+    return run_stage_list(session, [stage], opts, run_id=run_id)
 
 
-def run_promo(session: Session, opts: PipelineOptions) -> RunResult:
+def run_stage_list(session: Session, stages: list[str], opts: PipelineOptions, run_id: str | None = None) -> RunResult:
+    """Chạy các bước được chọn (vd admin chọn chunk + index), luôn theo thứ tự STAGES dù truyền lộn xộn."""
+    unknown = [stage for stage in stages if stage not in STAGES]
+    if unknown or not stages:
+        raise ValueError(f"bước không hợp lệ: {unknown or stages}")
+    ordered = [stage for stage in STAGES if stage in stages]
+    return _execute(session, ordered, opts, promo=False, run_id=run_id)
+
+
+def run_promo(session: Session, opts: PipelineOptions, run_id: str | None = None) -> RunResult:
     """Luồng khuyến mãi: đọc trang danh sách → thêm/tắt URL (sync_to_db) → fetch … index, chỉ category promotion."""
     stages = [stage for stage in _stages_until(opts.until) if stage in PROMO_STAGES]
-    return _execute(session, stages, replace(opts, categories={"promotion"}), promo=True)
+    return _execute(session, stages, replace(opts, categories={"promotion"}), promo=True, run_id=run_id)
 
 
 def pick_sample(session: Session, opts: PipelineOptions) -> set[int]:
@@ -83,39 +96,57 @@ def _stages_until(until: str | None) -> list[str]:
     return STAGES[: STAGES.index(until) + 1]
 
 
-def _execute(session: Session, stages: list[str], opts: PipelineOptions, promo: bool) -> RunResult:
-    """Tạo dòng pipeline_runs, chạy lần lượt các bước, ghi stage_stats sau mỗi bước; Ctrl+C / lỗi → ghi trạng thái."""
+def _execute(session: Session, stages: list[str], opts: PipelineOptions, promo: bool,
+             run_id: str | None = None) -> RunResult:
+    """Nhận / tạo dòng pipeline_runs, chạy lần lượt các bước, ghi stage_stats sau mỗi bước;
+    Ctrl+C / huỷ / lỗi → ghi trạng thái. Cả lần chạy nằm trong run_control.monitor_run (event, heartbeat)."""
     opts = replace(opts)                       # pipeline tự điền only_ids → không sửa object của người gọi
-    run = _start_run(session)
+    run = _start_run(session, stages, opts, promo, run_id)
     stats: dict = {}
-    try:
-        if promo:
-            opts.only_ids, stats["promo"] = _sync_promotions(session, opts)
-            run.pipeline_type = "promo"
-        for stage in stages:
-            logger.info("━━━ %s ━━━", stage.upper())
-            if stage == "fetch" and not promo and opts.sample:
-                opts.only_ids = pick_sample(session, opts)      # promo: only_ids = các bài khuyến mãi đang chạy
-            stats[stage] = _run_stage(stage, session, opts, run.id)
-            _save_progress(session, run, stats)
-        run.status = "completed"
-    except KeyboardInterrupt:
-        run.status, run.error_message = "interrupted", "Ctrl+C"
-        logger.warning("Đã dừng — chạy lại đúng lệnh để đi tiếp")
-    except Exception as e:  # noqa: BLE001
-        session.rollback()
-        run.status, run.error_message = "failed", f"{e.__class__.__name__}: {e}"
-        logger.exception("Pipeline lỗi")
-    finally:
-        _finish_run(session, run, stats)
+    with run_control.monitor_run(run.id):
+        try:
+            if promo:
+                run_control.enter_stage(run.id, "promo")
+                opts.only_ids, stats["promo"] = _sync_promotions(session, opts)
+                run.pipeline_type = "promo"
+            for stage in stages:
+                run_control.raise_if_cancelled(run.id)
+                logger.info("━━━ %s ━━━", stage.upper())
+                run_control.enter_stage(run.id, stage)
+                if stage == "fetch" and not promo and opts.sample:
+                    opts.only_ids = pick_sample(session, opts)      # promo: only_ids = các bài khuyến mãi đang chạy
+                stats[stage] = _run_stage(stage, session, opts, run.id)
+                _save_progress(session, run, stats)
+            run.status = RunStatus.DONE
+        except KeyboardInterrupt:
+            run.status, run.error_message = RunStatus.INTERRUPTED, "Ctrl+C"
+            logger.warning("Đã dừng — chạy lại đúng lệnh để đi tiếp")
+        except RunCancelled as e:
+            # các bước chỉ dừng ở ranh giới lô (đã commit) → rollback chỉ bỏ phần dở dang, nếu có
+            session.rollback()
+            run.status, run.error_message = RunStatus.CANCELLED, str(e)
+            logger.warning("Đã huỷ theo yêu cầu — phần đã xong được giữ, chạy lại để đi tiếp")
+        except Exception as e:  # noqa: BLE001
+            session.rollback()
+            run.status, run.error_message = RunStatus.FAILED, run_control.short_traceback(e)
+            logger.exception("Pipeline lỗi")
+        finally:
+            _finish_run(session, run, stats)
+            logger.info("Kết thúc lần chạy %s: %s", run.id, run.status)
     return RunResult(run_id=str(run.id), status=run.status, stats=stats)
 
 
-def _start_run(session: Session) -> PipelineRun:
-    run = PipelineRun(pipeline_type="kb_build", status="running")
-    session.add(run)
-    session.commit()
-    return run
+def _start_run(session: Session, stages: list[str], opts: PipelineOptions, promo: bool,
+               run_id: str | None) -> PipelineRun:
+    """Worker truyền run_id (đã chuyển RUNNING lúc lấy khỏi hàng đợi); CLI không truyền → tạo run mới,
+    đang có run khác → run_queue.RunBusyError (CLI in thông báo, không chạy)."""
+    if run_id is not None:
+        run = session.get(PipelineRun, run_id)
+        if run is None:
+            raise ValueError(f"không có pipeline_runs.id = {run_id}")
+        return run
+    params = run_queue.params_from_options(stages, opts, promo, source="cli")
+    return run_queue.start_direct_run(session, params)
 
 
 def _sync_promotions(session: Session, opts: PipelineOptions) -> tuple[set[int], dict]:

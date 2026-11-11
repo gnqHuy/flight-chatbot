@@ -4,6 +4,8 @@ Quản trị bảng pipeline kho tri thức. GHI / XOÁ DỮ LIỆU — CLI bắ
     python -m app.services.data_pipeline admin reset --yes            # xoá & tạo lại bảng Postgres
     python -m app.services.data_pipeline admin reset --qdrant --yes   # + xoá collection Qdrant
 
+AN TOÀN: DB thật (tên không chứa "test") → reset_tables từ chối (RuntimeError) trừ khi allow_non_test_db=True; CLI chỉ
+đặt cờ đó sau khi in cảnh báo đỏ + người dùng gõ lại đúng tên DB ở terminal tương tác (stdin là TTY).
 create_all() KHÔNG sửa bảng đã có → phải drop rồi tạo lại khi đổi cột.
 Ghi: DROP + CREATE các bảng TABLES, seed bảng airlines; (--qdrant) xoá collection Qdrant.
 """
@@ -18,13 +20,37 @@ from app.database.models.airline import Airline
 from app.services.data_pipeline.config import AIRLINES
 
 logger = logging.getLogger(__name__)
-# thứ tự xoá: bảng có khoá ngoại tới crawler_urls (kb_chunks, flight_promotions, crawler_staging) trước;
-# tạo lại theo thứ tự ngược (crawler_urls trước các bảng tham chiếu nó)
-TABLES = ["kb_chunks", "flight_promotions", "crawler_staging", "crawler_urls", "pipeline_runs"]
+# thứ tự xoá: bảng có khoá ngoại tới crawler_urls (kb_chunks, flight_promotions, crawler_staging) trước,
+# pipeline_events (khoá ngoại tới pipeline_runs) trước pipeline_runs; tạo lại theo thứ tự ngược
+TABLES = ["kb_chunks", "flight_promotions", "crawler_staging", "crawler_urls", "pipeline_events", "pipeline_runs"]
+TEST_DB_MARKER = "test"          # DB test phải có chữ này trong tên (vd flight_chatbot_test)
 
 
-def reset_tables(qdrant: bool = False) -> None:
-    """DROP + tạo lại TABLES (mất toàn bộ dữ liệu kho tri thức), seed bảng airlines; qdrant=True: xoá collection."""
+def database_name() -> str:
+    """Tên database mà app đang kết nối (theo DATABASE_URL)."""
+    return engine.url.database or ""
+
+
+def is_test_database(name: str) -> bool:
+    return TEST_DB_MARKER in (name or "").lower()
+
+
+def table_row_counts() -> dict[str, int | None]:
+    """Số dòng hiện có của từng bảng trong TABLES (chỉ đọc); bảng chưa tồn tại → None."""
+    counts: dict[str, int | None] = {}
+    with engine.connect() as conn:
+        for table in TABLES:
+            exists = conn.execute(text("SELECT to_regclass(:name)"), {"name": table}).scalar()
+            counts[table] = conn.execute(text(f'SELECT count(*) FROM "{table}"')).scalar() if exists else None
+    return counts
+
+
+def reset_tables(qdrant: bool = False, allow_non_test_db: bool = False) -> None:
+    """DROP + tạo lại TABLES (mất toàn bộ dữ liệu kho tri thức), seed bảng airlines; qdrant=True: xoá collection.
+    DB không phải DB test → RuntimeError, trừ khi allow_non_test_db=True (CLI chỉ đặt sau khi người dùng xác nhận)."""
+    name = database_name()
+    if not is_test_database(name) and not allow_non_test_db:
+        raise RuntimeError(f"Từ chối reset: DB '{name}' không phải DB test (tên phải chứa '{TEST_DB_MARKER}').")
     with engine.begin() as conn:
         for table in TABLES:
             conn.execute(text(f'DROP TABLE IF EXISTS "{table}" CASCADE'))
@@ -32,7 +58,7 @@ def reset_tables(qdrant: bool = False) -> None:
     SQLModel.metadata.create_all(engine, tables=tables)
     with Session(engine) as session:
         seed_airlines(session)
-    logger.info("Đã tạo lại bảng: %s", ", ".join(TABLES))
+    logger.info("Đã tạo lại bảng: %s (DB %s)", ", ".join(TABLES), name)
     if qdrant:
         _drop_qdrant_collection()
 

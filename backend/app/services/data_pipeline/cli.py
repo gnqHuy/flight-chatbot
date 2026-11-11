@@ -7,6 +7,7 @@ MỘT cửa vào cho pipeline kho tri thức:  python -m app.services.data_pipel
     promo list|status|check-vn
     inspect page|extract|search|trace
     admin reset [--qdrant] --yes
+    worker [--once]         chạy nền các lần chạy admin xếp hàng (pipeline_runs QUEUED)
 
 Cờ chung (đặt TRƯỚC tên nhóm): -q chỉ in cảnh báo, -v in cả DEBUG.
 `<lệnh> --help` in trợ giúp của lệnh đó.
@@ -106,14 +107,21 @@ def _use_utf8_console() -> None:
 # ── run / report ──────────────────────────────────────────────────────────────────────────────────────────────
 
 def _run(argv: list[str]) -> int:
+    from app.database.database import engine
+    from app.services.data_pipeline import run_queue
     from app.services.data_pipeline.pipeline import run_promo, run_stages
     args = _run_parser().parse_args(argv)
     opts = _pipeline_options(args)
+    run_queue.ensure_schema(engine)            # cột hàng đợi của pipeline_runs (khi chưa bật server lần nào)
     with _open_session() as session:
-        if args.stage == "promo":
-            result = run_promo(session, opts)
-        else:
-            result = run_stages(session, args.stage, opts)
+        try:
+            if args.stage == "promo":
+                result = run_promo(session, opts)
+            else:
+                result = run_stages(session, args.stage, opts)
+        except run_queue.RunBusyError as busy:
+            print(render.run_busy_text(busy.active_id, busy.active_status))
+            return 1
         _print_report(session)
     return 0 if result.status == "completed" else 1
 
@@ -150,6 +158,8 @@ def _run_parser() -> argparse.ArgumentParser:
                         help="(promo) chỉ đọc các trang danh sách khuyến mãi này; không tắt khuyến mãi ở trang khác")
     parser.add_argument("--from-csv", metavar="DIR",
                         help="(import) nạp {DIR}/{HÃNG}_categories.csv đã sửa tay thay vì tự phân loại từ crawler_logs")
+    parser.add_argument("--url-id", nargs="+", type=int, metavar="ID",
+                        help="chỉ xử lý các crawler_urls.id này ở mọi bước, vd chunk --force --url-id 123")
     return parser
 
 
@@ -167,6 +177,7 @@ def _pipeline_options(args: argparse.Namespace) -> PipelineOptions:
         from_csv=args.from_csv,
         verified_only=args.verified_only,
         pages=args.page,
+        url_ids=set(args.url_id) if args.url_id else None,
     )
 
 
@@ -177,6 +188,18 @@ def _report(argv: list[str]) -> int:
     with _open_session() as session:
         _print_report(session)
     return 0
+
+
+def _worker(argv: list[str]) -> int:
+    from app.services.data_pipeline.worker import Worker
+    parser = argparse.ArgumentParser(
+        prog=f"{PROG} worker",
+        description="Chạy nền các lần chạy pipeline do admin xếp hàng (bảng pipeline_runs). Ctrl+C để dừng.")
+    parser.add_argument("--once", action="store_true", help="lấy tối đa 1 run trong hàng đợi rồi thoát")
+    parser.add_argument("--poll", type=float, default=5, metavar="GIÂY", help="hàng đợi trống: hỏi lại sau N giây")
+    args = parser.parse_args(argv)
+    _use_utf8_console()
+    return Worker(poll_seconds=args.poll).run_forever(once=args.once)
 
 
 # ── discover ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -472,23 +495,54 @@ def _read_airline_questions(path: str) -> list[tuple[str | None, str]]:
 
 # ── admin ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+RED, RESET_COLOR = "\033[91m", "\033[0m"
+
+
 def _admin_reset(argv: list[str]) -> int:
     from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME
-    from app.services.data_pipeline.admin import TABLES, reset_tables
+    from app.services.data_pipeline import admin
     parser = argparse.ArgumentParser(prog=f"{PROG} admin reset",
-                                     description="XOÁ & tạo lại các bảng pipeline (mất toàn bộ dữ liệu kho tri thức)")
+                                     description="XOÁ & tạo lại các bảng pipeline (mất toàn bộ dữ liệu kho tri thức). "
+                                                 "DB thật (tên không chứa 'test') phải gõ lại tên DB để xác nhận.")
     parser.add_argument("--qdrant", action="store_true", help="xoá luôn collection Qdrant")
     parser.add_argument("--yes", action="store_true", help="xác nhận xoá; thiếu cờ này chỉ in những gì sẽ bị xoá")
     args = parser.parse_args(argv)
-    targets = [f"bảng {table}" for table in TABLES]
-    if args.qdrant:
-        targets.append(f"collection Qdrant {COLLECTION_NAME}")
+    name = admin.database_name()
+    is_test_db = admin.is_test_database(name)
+    _print_reset_plan(name, admin.table_row_counts(), COLLECTION_NAME if args.qdrant else None)
     if not args.yes:
-        print("Sẽ XOÁ (rồi tạo lại rỗng):\n" + "\n".join(f"  - {target}" for target in targets)
-              + "\nChạy lại kèm --yes để thực hiện.")
+        print("Chạy lại kèm --yes để thực hiện.")
         return 1
-    reset_tables(qdrant=args.qdrant)
+    if not is_test_db and not _confirm_real_database(name):
+        return 1
+    admin.reset_tables(qdrant=args.qdrant, allow_non_test_db=not is_test_db)
     return 0
+
+
+def _print_reset_plan(name: str, row_counts: dict[str, int | None], qdrant_collection: str | None) -> None:
+    lines = [f"Sẽ XOÁ (rồi tạo lại rỗng) trên DB '{name}':"]
+    for table, count in row_counts.items():
+        lines.append(f"  - bảng {table}: {'chưa có bảng' if count is None else f'{count:,} dòng'}")
+    if qdrant_collection:
+        lines.append(f"  - collection Qdrant {qdrant_collection}")
+    print("\n".join(lines))
+
+
+def _confirm_real_database(name: str) -> bool:
+    """DB thật: cảnh báo đỏ + bắt gõ lại đúng tên DB. Không tương tác (stdin không phải TTY) hoặc gõ sai → huỷ."""
+    print(f"{RED}⚠ CẢNH BÁO: '{name}' KHÔNG phải DB test — đây là DỮ LIỆU THẬT (crawl / format tốn nhiều giờ và token)."
+          f"{RESET_COLOR}")
+    if not sys.stdin.isatty():
+        print("Không chạy ở terminal tương tác → huỷ, không xoá gì.")
+        return False
+    try:
+        typed = input("Gõ lại đúng tên DB để xác nhận XOÁ: ")
+    except EOFError:
+        typed = ""
+    if typed.strip() != name:
+        print("Tên DB không khớp → huỷ, không xoá gì.")
+        return False
+    return True
 
 
 # ── bảng lệnh ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -514,4 +568,5 @@ COMMANDS: dict[str, dict[str, tuple[str, Command]]] = {
         "trace": ("chạy thử truy vấn node chính sách, in từng bước", _inspect_trace),
     },
     "admin": {"reset": ("XOÁ & tạo lại bảng pipeline (bắt buộc --yes)", _admin_reset)},
+    "worker": {"": ("chạy nền các lần chạy admin xếp hàng (pipeline_runs)", _worker)},
 }

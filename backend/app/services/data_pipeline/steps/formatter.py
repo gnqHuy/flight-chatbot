@@ -32,6 +32,7 @@ from app.services.data_pipeline.config import (
     LENGTH_RATIO_RANGE, CATEGORY_LABEL,
 )
 from app.services.data_pipeline.options import PipelineOptions
+from app.services.data_pipeline import run_control
 from app.services.data_pipeline.steps.prompts import PROMO_EXTRA, PROMPT_VERSION, SYSTEM_PROMPT
 from app.services.data_pipeline.steps.vision import IMAGE_TEXT_MARKER
 
@@ -60,6 +61,7 @@ class Formatter:
                  llm_call: LlmCall | None = None):
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.limit, self.categories = opts.force, opts.limit, opts.categories   # None = mọi category
+        self.url_ids = opts.url_ids                                                          # None = mọi URL
         self.call = llm_call or openai_call()     # gọi qua tên module: test thay openai_call bằng LLM giả
         self.stats = {"formatted": 0, "needs_review": 0, "llm_empty": 0, "error": 0, "tokens": 0}
 
@@ -72,6 +74,9 @@ class Formatter:
         async def format_and_save(staging: CrawlerStaging, url_row: CrawlerUrl):
             nonlocal done
             async with limit:
+                # huỷ: trang chưa bắt đầu thì bỏ qua (vẫn EXTRACTED, lần sau format tiếp); trang đang gọi LLM thì xong nốt
+                if run_control.cancel_requested(self.run_id):
+                    return
                 try:
                     doc, tokens = await self._format_page(staging, url_row)
                     error = None
@@ -80,10 +85,12 @@ class Formatter:
             # ghi DB tuần tự trong event loop (không await giữa các lệnh session)
             self._save(staging, url_row, doc, tokens, error)
             done += 1
+            run_control.report_progress(self.run_id, "format", done, len(todo))
             if done % PROGRESS_EVERY == 0 or done == len(todo):
                 logger.info("[format] %d/%d (%.0fs) %s", done, len(todo), time.monotonic() - started, self.stats)
 
         await asyncio.gather(*(format_and_save(staging, url_row) for staging, url_row in todo))
+        run_control.raise_if_cancelled(self.run_id)
         return dict(self.stats)
 
     # ── chọn trang ────────────────────────────────────────────────────────────────────────────────────────────
@@ -105,6 +112,8 @@ class Formatter:
 
     def _wanted(self, url_row: CrawlerUrl) -> bool:
         if url_row.airline.code not in self.codes:
+            return False
+        if self.url_ids is not None and url_row.id not in self.url_ids:
             return False
         return not self.categories or url_row.category in self.categories
 

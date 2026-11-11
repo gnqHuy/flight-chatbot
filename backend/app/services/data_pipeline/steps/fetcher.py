@@ -26,6 +26,7 @@ from app.services.data_pipeline.config import (
     PIPELINE_CATEGORIES, STATIC_MIN_TEXT,
 )
 from app.services.data_pipeline.options import PipelineOptions
+from app.services.data_pipeline import run_control
 from app.services.data_pipeline.parsing import html_to_lines
 from app.services.data_pipeline.storage import raw_path, write_raw
 
@@ -107,14 +108,17 @@ class Fetcher:
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.retry_errors, self.limit = opts.force, opts.retry_errors, opts.limit
         self.only_ids = opts.only_ids                # --sample / run promo: chỉ tải các URL này
+        self.url_ids = opts.url_ids                  # admin / --url-id: chỉ các URL này
         # fetch: None = PIPELINE_CATEGORIES (các bước sau: None = không lọc) — xem options.py
         self.categories = set(opts.categories or PIPELINE_CATEGORIES)
         self._playwright = self._browser = None
         self._browser_lock = asyncio.Lock()          # nhiều trang cùng cần trình duyệt → chỉ mở 1 lần
         self.stats = {"static": 0, "browser": 0, "error": 0, "skipped_existing": 0}
+        self.done, self.total = 0, 0                 # mọi hãng cộng lại — cho progress trên trang admin
 
     async def run(self) -> dict:
         todo = self._urls_to_fetch()
+        self.total = len(todo)
         logger.info("[fetch] cần tải %d URL (bỏ qua %d đã có)", len(todo), self.stats["skipped_existing"])
         by_airline: dict[str, list[CrawlerUrl]] = {}
         for url_row in todo:
@@ -124,6 +128,9 @@ class Fetcher:
             await asyncio.gather(*(self._fetch_airline(code, url_rows) for code, url_rows in by_airline.items()))
         finally:
             await self.close()
+        # huỷ: các task chưa bắt đầu đã tự bỏ qua, trang đang tải dở đã xong & commit → giờ mới dừng hẳn.
+        # KHÔNG ném lỗi trong task: gather ném ngay → close() đóng trình duyệt khi task khác còn dùng → ghi nhầm ERROR
+        run_control.raise_if_cancelled(self.run_id)
         return dict(self.stats)
 
     async def download(self, url: str, code: str) -> tuple[int, str, bytes, str]:
@@ -179,6 +186,8 @@ class Fetcher:
                 continue
             if self.only_ids is not None and url_row.id not in self.only_ids:
                 continue
+            if self.url_ids is not None and url_row.id not in self.url_ids:
+                continue
             if self._already_done(url_row.staging):
                 self.stats["skipped_existing"] += 1
                 continue
@@ -204,9 +213,13 @@ class Fetcher:
         async def fetch_with_limit(url_row):
             nonlocal done
             async with limit:
+                if run_control.cancel_requested(self.run_id):
+                    return
                 await self._fetch_one(url_row, code)
                 await asyncio.sleep(FETCH_DELAY_S.get(code, DEFAULT_DELAY_S))
             done += 1
+            self.done += 1
+            run_control.report_progress(self.run_id, "fetch", self.done, self.total)
             if done % PROGRESS_EVERY == 0 or done == len(url_rows):
                 pages_per_minute = done / max(time.monotonic() - started, 1) * 60
                 logger.info("[fetch] %s: %d/%d (%.0f trang/phút) | %s", code, done, len(url_rows), pages_per_minute,

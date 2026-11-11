@@ -28,6 +28,7 @@ from app.services.data_pipeline.config import (
     CATEGORY_LABEL, CATEGORY_PRIORITY,
 )
 from app.services.data_pipeline.options import PipelineOptions
+from app.services.data_pipeline import run_control
 
 logger = logging.getLogger(__name__)
 
@@ -49,18 +50,26 @@ class Chunker:
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.include_review = opts.force, opts.include_review
         self.categories = opts.categories                                # None = mọi category
+        self.url_ids = opts.url_ids                                      # None = mọi URL
         self.stats = {"pages": 0, "chunks": 0, "promotions": 0}
 
     def run(self) -> dict:
-        for staging, url_row in self.session.exec(self._query()).all():
+        rows = self.session.exec(self._query()).all()
+        for number, (staging, url_row) in enumerate(rows):
+            run_control.raise_if_cancelled(self.run_id)          # mỗi trang commit riêng → dừng giữa 2 trang an toàn
             code = url_row.airline.code
-            if code not in self.codes or not staging.formatted:
-                continue
-            if self.categories and url_row.category not in self.categories:
-                continue
-            self._chunk_page(staging, url_row, code)
+            if self._wanted(staging, url_row, code):
+                self._chunk_page(staging, url_row, code)
+            run_control.report_progress(self.run_id, "chunk", number + 1, len(rows))
         logger.info("[chunk] %s", self.stats)
         return dict(self.stats)
+
+    def _wanted(self, staging: CrawlerStaging, url_row: CrawlerUrl, code: str) -> bool:
+        if code not in self.codes or not staging.formatted:
+            return False
+        if self.url_ids is not None and url_row.id not in self.url_ids:
+            return False
+        return not self.categories or url_row.category in self.categories
 
     def _query(self):
         states = ["FORMATTED"]

@@ -2,6 +2,26 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## ⚠ An toàn dữ liệu — BẮT BUỘC
+- DB `flight_chatbot` là dữ liệu thật (kết quả crawl/format tốn nhiều giờ và token). KHÔNG BAO GIỜ chạy trên nó: DROP / TRUNCATE / DELETE hàng loạt, `tools/reset_tables`, test có tính phá huỷ, hay đặt `ALLOW_DESTRUCTIVE_TESTS`.
+- Không chạy lệnh pipeline (`run …`, `promo …`, index…) trên DB thật trừ khi tôi yêu cầu rõ ràng.
+- Thay đổi schema chỉ theo kiểu ADD COLUMN / CREATE TABLE IF NOT EXISTS; không xoá/đổi kiểu cột có dữ liệu. Nếu buộc phải làm khác → DỪNG và hỏi tôi.
+- Trước bất kỳ thao tác nào có thể xoá/ghi đè dữ liệu: hỏi tôi trước, đề xuất lệnh backup (`docker exec flight_chatbot_v2 pg_dump -U postgres -d flight_chatbot -Fc -f …`) và đợi tôi xác nhận.
+- Tôi có thể đang chạy pipeline ở terminal khác: không bật server/worker, không nạp model embedding, không chạy job nặng nếu tôi chưa đồng ý.
+- Kiểm thử: theo "Quy ước kiểm thử" ở dưới.
+
+(`tools/reset_tables` nay là `python -m app.services.data_pipeline admin reset`: DB tên không chứa "test" → cảnh báo đỏ,
+in số dòng từng bảng, bắt gõ lại tên DB ở terminal tương tác; `admin.reset_tables()` gọi thẳng cũng raise. Đừng gỡ.)
+
+## Quy ước kiểm thử
+- Người kiểm thử chính là người dùng, test thực tế qua giao diện / luồng chạy. `tests/` chỉ là công cụ phụ để Claude tự
+  kiểm tra code vừa sửa, KHÔNG commit (`tests/` nằm trong `.gitignore`).
+- Chỉ viết / chạy test KHÔNG đụng dữ liệu thật: unit test với mock (DB, Redis, Qdrant, Duffel, LLM đều giả hoặc
+  in-memory). Không cần test cho mọi thứ — chỉ khi giúp xác nhận luồng hàm chạy trơn tru.
+- Ưu tiên kiểm tra: import được, `python -m py_compile` / pyflakes sạch, `npx tsc --noEmit` và `npm run build` ở
+  frontend, test mock nếu có.
+- Sau khi sửa: báo người dùng các bước tự test thực tế (lệnh chạy, màn hình cần mở, kết quả mong đợi).
+
 # Backend chatbot hãng bay (khoá luận)
 
 Chatbot RAG cho 3 hãng: VN (Vietnam Airlines), VJ (Vietjet), QH (Bamboo Airways). FastAPI + PostgreSQL + Qdrant
@@ -12,36 +32,22 @@ Người dùng nói tiếng Việt → trả lời tiếng Việt, GIẢI THÍCH
 ```
 docker compose -f ../docker-compose.yml up -d     # postgres (pgvector) :5432, redis :6379, qdrant :6333
 python run_dev.py                                  # server :8000, KHÔNG dùng `uvicorn app.main:app` (xem dưới)
-python -m pytest tests/ -v                         # pytest.ini: test_*.py + e2e_*.py; test kb tự skip
-# test kb (XOÁ bảng pipeline) — CHỈ trên DB flight_chatbot_test (chưa tạo, 12/11/2026), KHÔNG BAO GIỜ flight_chatbot:
-ALLOW_DESTRUCTIVE_TESTS=1 DATABASE_URL=<…/flight_chatbot_test> python -m pytest tests/ -v
-python -m pytest tests/e2e_admin_phase1.py -v -k <tên_test>                 # chạy 1 test
-cd ../frontend && npm run dev                      # / npm run build, npm run lint
+python -m pytest tests/ -q                         # chỉ test mock (không đụng DB / Redis / Qdrant / LLM thật)
+python -m pytest tests/test_cli.py -v -k <tên_test>                         # chạy 1 test
+cd ../frontend && npx tsc --noEmit && npm run build   # / npm run dev, npm run lint
 ```
 `.env` bắt buộc: `OPENAI_API_KEY`, `DUFFEL_ACCESS_TOKEN` (tìm chuyến bay), `SECRET_KEY`, `DATABASE_URL`;
 tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng lên admin mỗi lần khởi động).
 
-## Quy ước bắt buộc
-### An toàn dữ liệu (ưu tiên cao nhất)
-- KHÔNG BAO GIỜ chạy test với `ALLOW_DESTRUCTIVE_TESTS=1`, `admin reset` (trước là tools/reset_tables), hay lệnh
-  DROP/TRUNCATE trên DB `flight_chatbot` (DB trong `.env` — dữ liệu pipeline THẬT). Chỉ được chạy trên
-  `flight_chatbot_test`.
-- Trước khi chạy bất cứ thứ gì có thể xoá / ghi đè dữ liệu pipeline (vd `run … --force`, `run promo` không `--page`,
-  `inspect extract --save`, test kb): hỏi người dùng trước.
-- Khi người dùng đang chạy pipeline: chỉ chạy unit test có mock (không e2e, không lệnh `dp run`).
-- Test kb (`tests/e2e_kb_pipeline.py`) DROP + tạo lại 5 bảng pipeline (`crawler_urls`, `crawler_staging`,
-  `kb_chunks`, `flight_promotions`, `pipeline_runs`) của DB trong `DATABASE_URL`; Qdrant dùng `:memory:`.
-  Không có `ALLOW_DESTRUCTIVE_TESTS=1` → test kb tự skip.
-
-### Khác
+## Quy ước khác
 - Trước khi XOÁ dữ liệu / URL / file: liệt kê ra cho người dùng duyệt trước.
 - Không ghi log ra file trong pipeline. Không in / commit mật khẩu, `OPENAI_API_KEY` (ví dụ lệnh: dùng `***`).
 - Thử extract không thêm URL vào DB: `dp inspect extract` KHÔNG kèm `--save`.
 - Windows: psycopg async (checkpointer LangGraph) cần SelectorEventLoop, Playwright cần ProactorEventLoop
-  (đã xử lý trong `run_dev.py`, `tests/conftest.py::selector_event_loop` — đừng đặt SelectorEventLoop toàn cục).
+  (đã xử lý trong `run_dev.py` — đừng đặt SelectorEventLoop toàn cục).
 - Dùng Git Bash; không có `psql` → query bằng pgAdmin hoặc script Python.
-- Không có Alembic: `main.py` chạy `create_all` + `ALTER TABLE ... IF NOT EXISTS` bằng tay. `create_all` không sửa
-  bảng đã có → đổi cột bảng pipeline thì chạy `python -m app.services.data_pipeline admin reset --yes` (XOÁ bảng).
+- Không có Alembic: `main.py` chạy `create_all` + `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` bằng tay. `create_all`
+  không sửa bảng đã có. Đổi / xoá cột có dữ liệu → DỪNG, hỏi người dùng (xem "An toàn dữ liệu").
 
 ## Quy ước viết code dễ đọc
 - Tên biến nói rõ nó là gì: `session`, `url_row`, `staging`, `promo` — không dùng `s`, `u`, `st`, `p`, `a`, `fp`
@@ -115,6 +121,14 @@ Thêm lệnh mới: hàm trả dữ liệu ở module logic + hàm `render.*_tex
 (`tests/test_cli.py` tự kiểm `--help` mọi lệnh). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk cùng điểm
 KHÔNG cố định giữa các lần gọi.
 
+Chạy nền từ admin (không RQ): `pipeline_runs` là hàng đợi. API `/api/v1/admin/pipeline/*` (`api/routes/admin/pipeline.py`)
+chỉ ghi dòng `queued`; worker `dp worker` (tiến trình riêng) lấy ra chạy bằng CÙNG hàm `pipeline.run_stage_list` /
+`run_promo`. `run_queue.py`: enqueue / claim (SKIP LOCKED) / huỷ / run mất heartbeat > 2 phút → failed; mỗi lúc 1 run
+(cả CLI `run` cũng bị chặn → 409 / thông báo). `run_control.py`: log INFO+ → `pipeline_events`, heartbeat 10 s,
+`progress`, huỷ giữa các lô (`report_progress` / `cancel_requested` / `raise_if_cancelled` trong steps). Trạng thái:
+queued → running → completed | failed | cancelled (Ctrl+C: interrupted). `--url-id` / `url_ids` lọc MỌI bước
+(khác `only_ids` chỉ lọc fetch).
+
 ## Luồng khuyến mãi riêng — `discovery/promo_lists.py`
 Khuyến mãi KHÔNG đi luồng chính. `run promo` đọc trang danh sách khuyến mãi (`PROMO_LIST_PAGES`), lấy:
 - TRANG: thẻ có link trang đích → fetch như thường (VN: trang đích ở `/vi-vn/<slug>`, `/vi-sg/<slug>`…).
@@ -135,8 +149,8 @@ Test offline: `tests/test_inspect_promos.py` dùng `tests/fixtures/vn_monthly_of
 
 ## Trạng thái (10/11/2026)
 - VN monthly-offers: chạy thật OK — 21 trang + 13 popup, 35 dòng `flight_promotions`, index xong.
-- Test: 43/43 qua (kb e2e + admin + cli/parsing/inspect promos). `tests/` bị `.gitignore` (dòng 67 file gốc)
-  — CỐ Ý, không đưa test vào repo; đừng `git add -f` test.
+- Test: chỉ test mock trong `tests/` (gitignore, không commit). Đã xoá test phá DB (e2e_kb_pipeline,
+  e2e_admin_phase1) 12/11/2026 — người dùng tự test thực tế.
 
 ## Việc còn mở
 1. Chạy thử khuyến mãi VJ, QH (`dp promo list VJ QH --html`), sửa selector / PROMO_PATH nếu thiếu; rồi `run promo`
@@ -146,6 +160,4 @@ Test offline: `tests/test_inspect_promos.py` dùng `tests/fixtures/vn_monthly_of
    dọn URL VJ trùng newweb/www; xem trang VJ "Mua trước hành lý" (chunk điểm ~0).
 3. gpt-4o-mini đôi khi không tách section theo mục đánh số / bảng → cân nhắc tách chunk theo mục đánh số hoặc
    đổi gpt-4.1-mini.
-4. Refactor pipeline theo `REFACTOR_PLAN.md` (nhánh `refactor/pipeline-cli`): G1–G5 xong (lệnh cũ
-   `….run`, `….tools.*`, `….discovery.*` đã bỏ). Còn G6 (tuỳ chọn): API admin chạy nền `pipeline.run_promo`,
-   xem tiến độ qua `pipeline_runs.stage_stats`.
+4. Admin Đợt 1 (nhánh `feat/admin-1-pipeline`): backend chạy pipeline nền xong; còn giao diện admin (frontend).

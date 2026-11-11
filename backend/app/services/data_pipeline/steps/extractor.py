@@ -32,6 +32,7 @@ from app.services.data_pipeline.config import (
     VISION_CATEGORIES,
 )
 from app.services.data_pipeline.options import PipelineOptions
+from app.services.data_pipeline import run_control
 from app.services.data_pipeline.parsing import Line, html_to_lines, line_key
 from app.services.data_pipeline.steps import vision   # gọi vision.transcribe qua module: test thay hàm giả
 from app.services.data_pipeline.storage import read_raw
@@ -81,11 +82,15 @@ class Extractor:
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.categories = opts.force, opts.categories     # None = mọi category (cả promotion)
+        self.url_ids = opts.url_ids                                   # None = mọi URL
         self.stats: Counter = Counter()
 
     def run(self) -> dict:
-        for code in self.codes:
+        # huỷ / tiến độ theo HÃNG: mỗi hãng commit 1 lần ở cuối, đọc ảnh (vision) chạy song song trong hãng
+        for number, code in enumerate(self.codes):
+            run_control.raise_if_cancelled(self.run_id)
             self._extract_airline(code)
+            run_control.report_progress(self.run_id, "extract", number + 1, len(self.codes))
         logger.info("[extract] %s", dict(self.stats))
         return dict(self.stats)
 
@@ -115,6 +120,8 @@ class Extractor:
             if url_row.airline.code != code:
                 continue
             if self.categories and url_row.category not in self.categories:
+                continue
+            if self.url_ids is not None and url_row.id not in self.url_ids:
                 continue
             if staging.fetch_method == "pdf" or url_row.kind == "document":   # tài liệu tải từ bản cũ → bỏ qua
                 continue

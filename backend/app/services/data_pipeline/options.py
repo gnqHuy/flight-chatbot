@@ -26,8 +26,13 @@ class PipelineOptions:
     verified_only: bool = False         # (import) chỉ nạp trang discover đã mở được
     pages: list[str] | None = None      # (promo) chỉ đọc các trang danh sách này; không tắt khuyến mãi ở trang khác
     only_ids: set[int] | None = None    # (fetch) chỉ tải các URL này — pipeline tự điền (sample / promo)
+    # (mọi bước) chỉ xử lý các URL này — người dùng chọn (admin / --url-id). Tách khỏi only_ids: only_ids chỉ lọc
+    # fetch (extract … index của --sample / promo vẫn xử lý mọi trang sẵn sàng), url_ids lọc mọi bước.
+    url_ids: set[int] | None = None
 
     def __post_init__(self):
         self.airlines = [c.upper() for c in self.airlines]
         if self.categories is not None:
             self.categories = set(self.categories)
+        if self.url_ids is not None:
+            self.url_ids = set(self.url_ids)
