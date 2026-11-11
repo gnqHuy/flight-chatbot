@@ -18,6 +18,8 @@ def get_env(name: str, default: str | None = None, required: bool = False) -> st
 
 
 OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
+CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-4o-mini")
+JUDGE_MODEL = get_env("JUDGE_MODEL", default="gpt-4o")
 DUFFEL_ACCESS_TOKEN = get_env("DUFFEL_ACCESS_TOKEN", required=True)
 SECRET_KEY = get_env("SECRET_KEY", required=True)
 

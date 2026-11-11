@@ -40,6 +40,16 @@ SHARED_BLOCKS = {
            # popup "You are about to leave…"
            "[role=dialog]", "[aria-modal=true]", "[class*=modal]", "[class*=popup]"],
 }
+# Nhưng VN dùng experience fragment cho CẢ nội dung thật (vd điều kiện giá vé: site/fare-conditions/fare-DOM-buz/…
+# 2–7 nghìn ký tự — trước đây bị bỏ hết → trang thành IMAGE_ONLY). Phân biệt bằng tên fragment trong đường dẫn
+# /content/experience-fragments/…/site/<tên>/… ở phần tử con (khảo sát 629 trang VN 11/2026):
+#   khung trang: headerLeft, header, header-lotusmile, NavigationPanelLotusmile_v1, footer (566–594 trang, cùng độ dài)
+#   widget lặp lại: experience-fragment-more-support ("Liên hệ / chatbot NEO", 81 trang), hotel-redirect-popup
+#   nội dung: fare-conditions/… (45 trang)
+# Khối KHÔNG có đường dẫn fragment (form khảo sát "Quý khách có hài lòng…", ô đặt vé, form đăng nhập, tra PNR) → bỏ.
+FRAGMENT_SELECTORS = {".experiencefragment", ".cmp-experiencefragment"}
+FRAGMENT_PATH = re.compile(r"/content/experience-fragments/[^\"'\s,}]*?/site/([^/\"'\s,}]+)/")
+CHROME_FRAGMENT = re.compile(r"header|footer|nav|menu|search|popup|more-support", re.I)
 
 # ── dọn DOM ───────────────────────────────────────────────────────────────────────────────────────────────────
 DROP_TAGS = ["script", "style", "noscript", "svg", "iframe", "canvas", "template", "select", "input", "textarea",
@@ -210,12 +220,32 @@ def drop_shared_blocks(main: Tag, code: str, apply: bool = True) -> list[tuple[s
         for el in main.select(selector):
             if getattr(el, "decomposed", False) or el.find("h1"):   # đã bỏ theo khối cha / chứa tiêu đề trang → giữ
                 continue
+            if selector in FRAGMENT_SELECTORS and is_content_fragment(el):
+                continue
             text = el.get_text(" ", strip=True)
             classes = ".".join((el.get("class") or [])[:3])
             dropped.append((f"{el.name}.{classes}", len(text), text[:DEBUG_SNIPPET_CHARS]))
             if apply:
                 el.decompose()
     return dropped
+
+
+def is_content_fragment(el: Tag) -> bool:
+    """Experience fragment chứa nội dung trang (không phải khung trang / widget): có đường dẫn fragment, và không
+    tên fragment nào thuộc CHROME_FRAGMENT. Không có đường dẫn → coi là widget (form, ô đặt vé) → False."""
+    names = fragment_names(el)
+    return bool(names) and not any(CHROME_FRAGMENT.search(name) for name in names)
+
+
+def fragment_names(el: Tag) -> set[str]:
+    """Tên các experience fragment (đoạn sau /site/) xuất hiện trong thuộc tính của phần tử và mọi phần tử con."""
+    names: set[str] = set()
+    for node in [el, *el.find_all(True)]:
+        for value in node.attrs.values():
+            text = " ".join(value) if isinstance(value, list) else str(value)
+            if "/content/experience-fragments/" in text:
+                names.update(FRAGMENT_PATH.findall(text))
+    return names
 
 
 def drop_link_blocks(main: Tag, apply: bool = True) -> list[tuple[str, int, str]]:

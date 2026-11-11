@@ -40,14 +40,14 @@ IMAGE_ONLY_MAX_CHARS = 300
 
 # ── đọc ảnh (trang IMAGE_ONLY: nội dung nằm trong infographic) ──
 VISION_ENABLED = os.getenv("KB_VISION", "1") == "1"
-VISION_MODEL = os.getenv("KB_VISION_MODEL", "gpt-4o")      # đọc số nhỏ trong bảng: gpt-4o chính xác hơn bản mini
+VISION_MODEL = os.getenv("VISION_MODEL") or os.getenv("KB_VISION_MODEL", "gpt-4o")
 VISION_CATEGORIES = {"policy", "service", "notice", "loyalty", "travel_tip", "airport_guide"}   # không đọc ảnh banner KM
 VISION_MAX_IMAGES = 6              # tối đa N ảnh nội dung / trang
 VISION_MIN_SIDE = 400              # ảnh có cạnh nhỏ hơn (px) → bỏ (huy hiệu, ảnh thu nhỏ)
 VISION_CONCURRENCY = 3
 
 # ── format (LLM) ──
-FORMAT_MODEL = os.getenv("KB_FORMAT_MODEL", "gpt-4o-mini")
+FORMAT_MODEL = os.getenv("FORMAT_MODEL") or os.getenv("KB_FORMAT_MODEL", "gpt-4o-mini")   # tên cũ KB_FORMAT_MODEL
 FORMAT_CONCURRENCY = int(os.getenv("KB_FORMAT_CONCURRENCY", "5"))
 FORMAT_PART_CHARS = 6_000          # ~2k token/lần gọi; trang dài hơn được chia theo tiêu đề (16k: LLM hay bỏ dở)
 FORMAT_RETRY_PART_CHARS = 2_500    # kết quả quá ngắn (< LENGTH_RATIO_RANGE[0]) → format lại với phần nhỏ hơn
