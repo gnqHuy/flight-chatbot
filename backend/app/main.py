@@ -42,6 +42,7 @@ def _init_db() -> None:
         # create_all không thêm cột vào bảng đã có → thêm tay cột role cho database đang chạy
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_role ON users (role)"))
+        conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS ui_actions JSONB"))
         # ADMIN_EMAILS=a@x.com,b@y.com trong .env → các tài khoản này được nâng lên admin mỗi lần khởi động
         emails = [e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()]
         if emails:

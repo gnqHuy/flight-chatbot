@@ -12,7 +12,9 @@ Người dùng nói tiếng Việt → trả lời tiếng Việt, GIẢI THÍCH
 ```
 docker compose -f ../docker-compose.yml up -d     # postgres (pgvector) :5432, redis :6379, qdrant :6333
 python run_dev.py                                  # server :8000, KHÔNG dùng `uvicorn app.main:app` (xem dưới)
-ALLOW_DESTRUCTIVE_TESTS=1 python -m pytest tests/ -v                         # pytest.ini: test_*.py + e2e_*.py
+python -m pytest tests/ -v                         # pytest.ini: test_*.py + e2e_*.py; test kb tự skip
+# test kb (XOÁ bảng pipeline) — CHỈ trên DB flight_chatbot_test (chưa tạo, 12/11/2026), KHÔNG BAO GIỜ flight_chatbot:
+ALLOW_DESTRUCTIVE_TESTS=1 DATABASE_URL=<…/flight_chatbot_test> python -m pytest tests/ -v
 python -m pytest tests/e2e_admin_phase1.py -v -k <tên_test>                 # chạy 1 test
 cd ../frontend && npm run dev                      # / npm run build, npm run lint
 ```
@@ -20,10 +22,19 @@ cd ../frontend && npm run dev                      # / npm run build, npm run li
 tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng lên admin mỗi lần khởi động).
 
 ## Quy ước bắt buộc
-- Trước khi XOÁ dữ liệu / URL / file: liệt kê ra cho người dùng duyệt trước.
+### An toàn dữ liệu (ưu tiên cao nhất)
+- KHÔNG BAO GIỜ chạy test với `ALLOW_DESTRUCTIVE_TESTS=1`, `admin reset` (trước là tools/reset_tables), hay lệnh
+  DROP/TRUNCATE trên DB `flight_chatbot` (DB trong `.env` — dữ liệu pipeline THẬT). Chỉ được chạy trên
+  `flight_chatbot_test`.
+- Trước khi chạy bất cứ thứ gì có thể xoá / ghi đè dữ liệu pipeline (vd `run … --force`, `run promo` không `--page`,
+  `inspect extract --save`, test kb): hỏi người dùng trước.
+- Khi người dùng đang chạy pipeline: chỉ chạy unit test có mock (không e2e, không lệnh `dp run`).
 - Test kb (`tests/e2e_kb_pipeline.py`) DROP + tạo lại 5 bảng pipeline (`crawler_urls`, `crawler_staging`,
-  `kb_chunks`, `flight_promotions`, `pipeline_runs`) của DB trong `.env` (`flight_chatbot` — dữ liệu thử);
-  Qdrant dùng `:memory:` nên không đụng collection thật. Không có `ALLOW_DESTRUCTIVE_TESTS=1` → test kb tự skip.
+  `kb_chunks`, `flight_promotions`, `pipeline_runs`) của DB trong `DATABASE_URL`; Qdrant dùng `:memory:`.
+  Không có `ALLOW_DESTRUCTIVE_TESTS=1` → test kb tự skip.
+
+### Khác
+- Trước khi XOÁ dữ liệu / URL / file: liệt kê ra cho người dùng duyệt trước.
 - Không ghi log ra file trong pipeline. Không in / commit mật khẩu, `OPENAI_API_KEY` (ví dụ lệnh: dùng `***`).
 - Thử extract không thêm URL vào DB: `dp inspect extract` KHÔNG kèm `--save`.
 - Windows: psycopg async (checkpointer LangGraph) cần SelectorEventLoop, Playwright cần ProactorEventLoop
@@ -69,7 +80,10 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 - `config.py`: `PIPELINE_CATEGORIES` (KHÔNG có promotion), `FORMAT_PART_CHARS=6000`, `FORMAT_RETRY_PART_CHARS=2500`,
   `FORMAT_RETRY_MIN_CHARS=1500`, `LENGTH_RATIO_RANGE=(0.6, 2.5)`.
 - `parsing.py` (HTML → dòng, dùng chung fetch/extract/vision/tools): `MAIN_SELECTORS` theo hãng
-  (VJ: `.MuiGrid-container:has(h1)`), `SHARED_BLOCKS["VN"]` bỏ header/footer/popup AEM. `steps/extractor.py`: lọc,
+  (VJ: `.MuiGrid-container:has(h1)`), `SHARED_BLOCKS["VN"]` bỏ header/footer/popup AEM. VN dùng experience fragment
+  cho CẢ nội dung (`site/fare-conditions/…`) → `is_content_fragment`: chỉ bỏ fragment có tên (sau `/site/` trong đường
+  dẫn `/content/experience-fragments/`) khớp `header|footer|nav|menu|search|popup|more-support`; fragment không có
+  đường dẫn (form khảo sát, ô đặt vé, đăng nhập) vẫn bỏ. `steps/extractor.py`: lọc,
   chỉ số, lý do bỏ (HUB/EMPTY/IMAGE_ONLY/DUPLICATE), trang chỉ có ảnh → vision. `storage.py`: đọc/ghi HTML gốc `.gz`.
 - Module khác chỉ import hàm công khai (không `_x`); `parsing`/`storage` không import ngược `steps/*`.
 - `steps/formatter.py` + `steps/prompts.py` (PROMPT_VERSION `kb-format-v5-promo-required`) + `app/schemas/kb_format.py`:
