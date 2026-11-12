@@ -91,14 +91,14 @@ def enqueue_stages(body: RunRequest, db: DB, user: AdminUser):
                                  airlines=body.airlines or list(DEFAULT_AIRLINES),
                                  categories=body.categories or None, url_ids=body.url_ids or None,
                                  force=body.force, include_review=body.include_review)
-    return _enqueue(db, user, params)
+    return enqueue_or_409(db, user, params)
 
 
 @router.post("/runs/promo", status_code=status.HTTP_201_CREATED)
 def enqueue_promo(body: PromoRequest, db: DB, user: AdminUser):
     params = run_queue.RunParams(kind="promo", stages=list(PROMO_STAGES),
                                  airlines=body.airlines or list(DEFAULT_AIRLINES))
-    return _enqueue(db, user, params)
+    return enqueue_or_409(db, user, params)
 
 
 @router.post("/runs/{run_id}/cancel")
@@ -112,14 +112,16 @@ def cancel_run(run_id: str, db: DB, user: AdminUser):
     return _run_summary(run)
 
 
-def _enqueue(db: Session, user: User, params: run_queue.RunParams) -> dict:
+def enqueue_or_409(db: Session, user: User, params: run_queue.RunParams, action: str = "pipeline.run",
+                   target: str | None = None) -> dict:
+    """Xếp hàng 1 run + ghi audit; đang có run khác → HTTP 409. Dùng chung với routes/admin/kb.py."""
     try:
         run = run_queue.enqueue_run(db, params, user.id)
     except run_queue.RunBusyError as busy:
         raise HTTPException(status.HTTP_409_CONFLICT, {
             "message": "Đang có lần chạy khác — đợi xong hoặc huỷ trước",
             "run_id": busy.active_id, "status": busy.active_status}) from busy
-    audit(db, user.id, "pipeline.run", target=run.id, **run.params)
+    audit(db, user.id, action, target=target or run.id, run_id=run.id, **run.params)
     return _run_summary(run)
 
 

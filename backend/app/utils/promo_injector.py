@@ -84,6 +84,7 @@ def check_and_inject_promos(current_search_id: str, filters: dict | None = None)
             return ""
         rows = s.exec(select(FlightPromotion)
                       .where(FlightPromotion.airline_id.in_(list(airlines)))
+                      .where(FlightPromotion.hidden == False)  # noqa: E712 — admin ẩn khuyến mãi
                       .where(FlightPromotion.booking_end_date.is_not(None))           # không rõ hạn → không gợi ý
                       .where(FlightPromotion.booking_end_date >= today)
                       .where(or_(FlightPromotion.booking_start_date.is_(None),

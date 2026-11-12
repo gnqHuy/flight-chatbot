@@ -4,6 +4,7 @@ flight_promotions — dữ liệu CÓ CẤU TRÚC của khuyến mãi (trích c�
 Tìm kiếm ngữ nghĩa đi qua Qdrant (chung collection, category=promotion). Bảng này dùng cho lọc CHÍNH XÁC:
 promo_injector (gợi ý khuyến mãi khớp hãng + chặng + ngày bay của kết quả tìm vé) và danh sách trên admin.
 """
+import uuid
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
@@ -42,6 +43,14 @@ class FlightPromotion(SQLModel, table=True):
     discount_text: Optional[str] = Field(default=None, sa_column=Column(Text))
     description: str = Field(default="", sa_column=Column(Text, nullable=False))
     conditions: str = Field(default="", sa_column=Column(Text, nullable=False))
+
+    # ── admin sửa tay ── manual_overrides: {trường: giá trị admin nhập}; chạy chunk / promo KHÔNG ghi đè các trường
+    # này (xem data_pipeline/promo_overrides.py). hidden: chatbot bỏ qua (node khuyến mãi, promo_injector, Qdrant).
+    manual_overrides: dict = Field(default_factory=dict,
+                                   sa_column=Column(JSONB, nullable=False, server_default="{}"))
+    hidden: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    edited_by: Optional[uuid.UUID] = Field(default=None)          # users.id
+    edited_at: Optional[datetime] = Field(default=None, sa_column=Column(TIMESTAMP(timezone=True)))
 
     created_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))
     updated_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))

@@ -195,7 +195,10 @@ class Fetcher:
         return todo[: self.limit] if self.limit else todo
 
     def _already_done(self, staging: CrawlerStaging | None) -> bool:
-        """Đã tải (file còn) hoặc đã lỗi fetch (trừ --retry-errors) → bỏ qua; --force → tải lại hết."""
+        """Đã tải (file còn) hoặc đã lỗi fetch (trừ --retry-errors) → bỏ qua; --force → tải lại hết.
+        Trang admin đã sửa text tay (locked) → luôn bỏ qua, kể cả --force: tải lại sẽ đổi trạng thái / lỗi đè lên."""
+        if staging is not None and staging.locked:
+            return True
         if staging is None or self.force:
             return False
         if staging.status == "ERROR" and staging.error_stage == "fetch":

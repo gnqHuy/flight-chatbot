@@ -28,7 +28,7 @@ from app.services.data_pipeline.config import (
     CATEGORY_LABEL, CATEGORY_PRIORITY,
 )
 from app.services.data_pipeline.options import PipelineOptions
-from app.services.data_pipeline import run_control
+from app.services.data_pipeline import promo_overrides, run_control, visibility
 
 logger = logging.getLogger(__name__)
 
@@ -82,11 +82,17 @@ class Chunker:
                 .where(CrawlerStaging.status.in_(states)))
 
     def _chunk_page(self, staging: CrawlerStaging, url_row: CrawlerUrl, code: str) -> None:
-        chunks = build_chunks(staging.formatted, url_row, code, "page")
+        promotion = self._promotion_of(url_row)
+        # admin sửa khuyến mãi → thẻ "Thông tin chương trình" + valid_until dùng giá trị admin, không phải của LLM
+        doc = promo_overrides.with_overrides(staging.formatted, promotion.manual_overrides if promotion else None)
+        chunks = build_chunks(doc, url_row, code, "page")
+        if visibility.is_hidden(url_row.is_active, bool(promotion and promotion.hidden)):
+            for chunk in chunks:
+                chunk["meta"]["hidden"] = True       # chỉ thêm khi ẩn: chunk thường giữ payload như cũ
         self.session.exec(delete(KbChunk).where(KbChunk.url_id == url_row.id))
         for chunk in chunks:
             self.session.add(KbChunk(url_id=url_row.id, airline=code, category=url_row.category, **chunk))
-        if url_row.category == "promotion" and _upsert_promotion(self.session, url_row, staging.formatted,
+        if url_row.category == "promotion" and _upsert_promotion(self.session, url_row, doc,
                                                                  staging.extracted_text or ""):
             self.stats["promotions"] += 1
         staging.status, staging.n_chunks, staging.indexed_at = "CHUNKED", len(chunks), None
@@ -96,6 +102,11 @@ class Chunker:
         self.session.commit()
         self.stats["pages"] += 1
         self.stats["chunks"] += len(chunks)
+
+    def _promotion_of(self, url_row: CrawlerUrl) -> FlightPromotion | None:
+        if url_row.category != "promotion":
+            return None
+        return self.session.exec(select(FlightPromotion).where(FlightPromotion.url_id == url_row.id)).first()
 
 
 # ── dựng chunk ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -316,6 +327,7 @@ def _upsert_promotion(session: Session, url_row: CrawlerUrl, doc: dict, text: st
         row = FlightPromotion(airline_id=url_row.airline_id, url_id=url_row.id, url=url_row.url,
                               promo_name=promo["promo_name"])
     _fill_promotion_row(row, promo, doc)
+    promo_overrides.apply_to_row(row, row.manual_overrides)     # trường admin sửa tay: giữ nguyên giá trị admin
     session.add(row)
     return True
 

@@ -1,6 +1,4 @@
-from sqlmodel import Relationship, SQLModel, Field
-from sqlalchemy import Column, Text, JSON, Enum as SaEnum
-from typing import Optional
+import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
@@ -61,6 +59,11 @@ class CrawlerStaging(SQLModel, table=True):
     # ── chunk / index ──
     n_chunks: Optional[int] = None
     indexed_at: Optional[datetime] = _tz()
+
+    # ── admin sửa text tay ── locked: fetch / extract KHÔNG ghi đè extracted_text (format → index vẫn chạy)
+    locked: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})
+    locked_by: Optional[uuid.UUID] = Field(default=None)          # users.id
+    locked_at: Optional[datetime] = _tz()
 
     created_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))
     updated_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))

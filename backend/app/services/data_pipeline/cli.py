@@ -83,6 +83,9 @@ def _open_session():
     from sqlmodel import Session
 
     from app.database.database import engine
+    from app.database.schema_patches import ensure_pipeline_schema
+    # model đã có cột mới (admin) mà DB chưa có (chưa bật server bản mới lần nào) → mọi SELECT lỗi; chỉ ADD COLUMN
+    ensure_pipeline_schema(engine)
     return Session(engine)
 
 
@@ -107,12 +110,10 @@ def _use_utf8_console() -> None:
 # ── run / report ──────────────────────────────────────────────────────────────────────────────────────────────
 
 def _run(argv: list[str]) -> int:
-    from app.database.database import engine
     from app.services.data_pipeline import run_queue
     from app.services.data_pipeline.pipeline import run_promo, run_stages
     args = _run_parser().parse_args(argv)
     opts = _pipeline_options(args)
-    run_queue.ensure_schema(engine)            # cột hàng đợi của pipeline_runs (khi chưa bật server lần nào)
     with _open_session() as session:
         try:
             if args.stage == "promo":

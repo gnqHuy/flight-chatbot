@@ -125,6 +125,8 @@ class Extractor:
                 continue
             if staging.fetch_method == "pdf" or url_row.kind == "document":   # tài liệu tải từ bản cũ → bỏ qua
                 continue
+            if staging.locked:                  # admin đã sửa text tay → không extract đè (kể cả --force)
+                continue
             pages.append(self._parse(Page(staging, url_row), code))
         return pages
 

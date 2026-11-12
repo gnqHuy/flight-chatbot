@@ -129,6 +129,13 @@ chỉ ghi dòng `queued`; worker `dp worker` (tiến trình riêng) lấy ra ch�
 queued → running → completed | failed | cancelled (Ctrl+C: interrupted). `--url-id` / `url_ids` lọc MỌI bước
 (khác `only_ids` chỉ lọc fetch).
 
+Admin đợt 2: `/admin/kb` (URL, trace `inspect/url_trace.py`, text tay, rerun, review-queue) và `/admin/promotions`.
+Text tay: `manual.write_manual_text` (chung với `scripts/import_manual_faq.py`, script KHÔNG khoá) → `crawler_staging.locked`:
+fetch / extract / promo inline bỏ qua. Sửa khuyến mãi → `flight_promotions.manual_overrides` (`promo_overrides.py`):
+chunker trộn vào doc trước khi chunk + ghi đè lại dòng sau khi điền từ LLM. Ẩn (`visibility.py`): chunk ẩn khi URL tắt
+hoặc khuyến mãi `hidden` → `meta.hidden` + payload Qdrant; `kb_search.build_filter` có `must_not hidden=true`.
+Cột mới thêm ở `app/database/schema_patches.py` (server, worker, mọi lệnh CLI mở DB đều gọi).
+
 ## Luồng khuyến mãi riêng — `discovery/promo_lists.py`
 Khuyến mãi KHÔNG đi luồng chính. `run promo` đọc trang danh sách khuyến mãi (`PROMO_LIST_PAGES`), lấy:
 - TRANG: thẻ có link trang đích → fetch như thường (VN: trang đích ở `/vi-vn/<slug>`, `/vi-sg/<slug>`…).
@@ -160,4 +167,4 @@ Test offline: `tests/test_inspect_promos.py` dùng `tests/fixtures/vn_monthly_of
    dọn URL VJ trùng newweb/www; xem trang VJ "Mua trước hành lý" (chunk điểm ~0).
 3. gpt-4o-mini đôi khi không tách section theo mục đánh số / bảng → cân nhắc tách chunk theo mục đánh số hoặc
    đổi gpt-4.1-mini.
-4. Admin Đợt 1 (nhánh `feat/admin-1-pipeline`): backend chạy pipeline nền xong; còn giao diện admin (frontend).
+4. Admin Đợt 1–2 (nhánh `feat/admin-1-pipeline`, `feat/admin-2-kb`): backend xong; còn giao diện admin (frontend).

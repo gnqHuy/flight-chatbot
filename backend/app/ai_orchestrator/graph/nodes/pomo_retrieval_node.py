@@ -46,9 +46,14 @@ def _target_airlines(task, state: ChatState) -> list[str]:
 
 
 def _load_promos(url_ids: list[int]) -> dict[int, FlightPromotion]:
+    """Trả cả dòng ẩn (hidden) — để node bỏ luôn chunk của khuyến mãi bị ẩn, phòng khi Qdrant chưa kịp cập nhật."""
     with Session(engine) as s:
         rows = s.exec(select(FlightPromotion).where(FlightPromotion.url_id.in_(url_ids))).all()
         return {r.url_id: r for r in rows}
+
+
+def _drop_hidden(order: list[int], promos: dict[int, FlightPromotion]) -> list[int]:
+    return [uid for uid in order if not (promos.get(uid) and promos[uid].hidden)]
 
 
 def _fmt(d) -> str:
@@ -76,8 +81,8 @@ async def promo_retrieval_node(state: ChatState) -> dict:
                 order.append(uid)
                 chunks[uid] = []
             chunks[uid].append(p)
-        order = order[:TOP_K]
         promos = await run_in_threadpool(_load_promos, order) if order else {}
+        order = _drop_hidden(order, promos)[:TOP_K]
     except Exception:  # noqa: BLE001
         logger.exception("Promo retrieval lỗi")
         return {"node_results": [f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu khuyến mãi đang gặp sự cố."],

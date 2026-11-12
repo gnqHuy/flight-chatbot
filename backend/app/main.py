@@ -20,7 +20,7 @@ from app.api.api import api_router
 from app.database import models  # noqa: F401 — đăng ký toàn bộ model với SQLModel.metadata
 from app.database.checkpointer import checkpointer_lifespan
 from app.database.database import engine
-from app.services.data_pipeline.run_queue import ensure_schema as ensure_run_queue_schema
+from app.database.schema_patches import ensure_pipeline_schema
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
                     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -39,7 +39,7 @@ def _init_db() -> None:
         logger.warning("Bảng crawler_urls/crawler_staging/flight_promotions đang là schema CŨ. Chạy: "
                        "python -m app.services.data_pipeline admin reset --yes  (xoá & tạo lại các bảng pipeline)")
     SQLModel.metadata.create_all(engine)  # tạo các bảng MỚI; TODO giai đoạn 2: chuyển sang Alembic
-    ensure_run_queue_schema(engine)       # cột hàng đợi của pipeline_runs (chạy pipeline nền từ admin)
+    ensure_pipeline_schema(engine)        # cột mới của bảng pipeline (admin: hàng đợi, khoá text, sửa khuyến mãi)
     with engine.begin() as conn:
         # create_all không thêm cột vào bảng đã có → thêm tay cột role cho database đang chạy
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'"))

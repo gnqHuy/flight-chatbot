@@ -19,6 +19,7 @@ from sqlalchemy import update
 from sqlmodel import Session
 
 from app.database.database import engine
+from app.database.schema_patches import ensure_pipeline_schema
 from app.database.models.pipeline_run import PipelineRun, PipelineWorker, RunStatus, utc_now
 from app.services.data_pipeline import pipeline, run_control, run_queue
 
@@ -36,7 +37,7 @@ class Worker:
 
     def run_forever(self, once: bool = False) -> int:
         """Vòng lặp chính. once=True: lấy tối đa 1 run (không có thì thoát ngay). Trả mã thoát."""
-        run_queue.ensure_schema(engine)
+        ensure_pipeline_schema(engine)
         self._fail_stale_runs()
         self._register()
         self._heartbeat.start()

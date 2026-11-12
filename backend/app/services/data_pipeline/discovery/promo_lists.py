@@ -476,6 +476,8 @@ def _write_inline_pages(session, code: str, items: list[Promo], existing: dict[s
         url_row = existing[promo["url"]]
         data, path = promo["html"].encode("utf-8"), raw_path(code, promo["url"], "html")
         staging = session.exec(select(CrawlerStaging).where(CrawlerStaging.url_id == url_row.id)).first()
+        if staging is not None and staging.locked:       # admin đã sửa text tay → không ghi đè
+            continue
         if _same_saved_html(staging, path, data):
             continue
         write_raw(path, data)

@@ -6,7 +6,7 @@ Bảng lần chạy pipeline kho tri thức + hàng đợi chạy nền từ adm
 - pipeline_events: log INFO+ của lần chạy (thay cho file log — xem trên trang admin).
 - pipeline_workers: nhịp sống của worker (trang admin hỏi worker còn chạy không).
 
-Không có Alembic: cột mới của pipeline_runs thêm bằng `run_queue.ensure_schema` (ADD COLUMN IF NOT EXISTS).
+Không có Alembic: cột mới của pipeline_runs thêm bằng `schema_patches.ensure_pipeline_schema` (ADD COLUMN IF NOT EXISTS).
 """
 import uuid
 from datetime import datetime, timezone

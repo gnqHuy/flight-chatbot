@@ -9,15 +9,14 @@ Hàng đợi chạy pipeline trên chính bảng pipeline_runs (không dùng RQ 
 
 Mỗi lúc CHỈ 1 lần chạy: các bước ghi chung crawler_staging / Qdrant, chạy song song sẽ giẫm lên nhau.
 Kiểm tra "đang có run" + tạo dòng mới nằm trong 1 giao dịch giữ advisory lock → 2 request cùng lúc không lọt cả hai.
-Đọc / ghi: pipeline_runs (+ tạo cột / bảng mới bằng ensure_schema).
+Đọc / ghi: pipeline_runs (cột / bảng mới: app/database/schema_patches.py).
 """
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 
 from sqlalchemy import or_, text
-from sqlalchemy.engine import Engine
-from sqlmodel import Session, SQLModel, select
+from sqlmodel import Session, select
 
 from app.database.models.pipeline_run import PipelineRun, PipelineWorker, RunStatus, utc_now
 from app.services.data_pipeline.options import DEFAULT_AIRLINES, PipelineOptions
@@ -27,17 +26,6 @@ from app.services.data_pipeline.run_control import STALE_AFTER_SECONDS
 QUEUE_LOCK_KEY = 7_315_001
 STALE_RUN_MESSAGE = "worker bị dừng (mất heartbeat > 2 phút)"
 CANCELLED_MESSAGE = "Đã huỷ theo yêu cầu"
-
-# Cột thêm cho pipeline_runs đã có dữ liệu — CHỈ thêm, không đổi / xoá cột cũ (create_all không sửa bảng đã có)
-RUN_QUEUE_COLUMNS = {
-    "requested_by": "UUID",
-    "params": "JSONB",
-    "cancel_requested": "BOOLEAN NOT NULL DEFAULT false",
-    "progress": "JSONB",
-    "queued_at": "TIMESTAMPTZ",
-    "heartbeat_at": "TIMESTAMPTZ",
-}
-
 
 class RunBusyError(Exception):
     """Đang có lần chạy QUEUED / RUNNING khác → không nhận thêm."""
@@ -58,24 +46,6 @@ class RunParams:
     force: bool = False
     include_review: bool = False
     source: str = "admin"                     # "admin" | "cli"
-
-
-# ── schema ────────────────────────────────────────────────────────────────────────────────────────────────────
-
-def ensure_schema(engine: Engine) -> None:
-    """Tạo bảng mới (pipeline_events, pipeline_workers) + thêm cột hàng đợi cho pipeline_runs nếu thiếu.
-
-    Chỉ ALTER khi cột THẬT SỰ thiếu: ALTER TABLE luôn xin khoá độc quyền bảng, kể cả khi có IF NOT EXISTS —
-    worker / CLI gọi hàm này mỗi lần khởi động, không muốn chờ khoá khi pipeline khác đang ghi pipeline_runs."""
-    tables = [SQLModel.metadata.tables[name] for name in ("pipeline_runs", "pipeline_events", "pipeline_workers")]
-    SQLModel.metadata.create_all(engine, tables=tables)
-    with engine.begin() as conn:
-        have = set(conn.execute(text(
-            "SELECT column_name FROM information_schema.columns WHERE table_name = 'pipeline_runs'")).scalars())
-        for column, definition in RUN_QUEUE_COLUMNS.items():
-            if column not in have:
-                conn.execute(text(f"ALTER TABLE pipeline_runs ADD COLUMN IF NOT EXISTS {column} {definition}"))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_pipeline_runs_status ON pipeline_runs (status)"))
 
 
 # ── tạo run ───────────────────────────────────────────────────────────────────────────────────────────────────
