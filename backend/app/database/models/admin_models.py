@@ -117,7 +117,9 @@ class EvalCase(SQLModel, table=True):
     category: Optional[str] = Field(default=None, index=True)
     expected_urls: list = _json()           # URL / chunk_id chứa đáp án đúng
     reference_answer: Optional[str] = Field(default=None, sa_column=Column(Text))
-    source: str = "manual"                  # manual | trace | gap | csv
+    source: str = "manual"                  # manual | trace | gap | csv | feedback | playground
+    # nguồn cụ thể: id message_feedback (source=feedback) → biết feedback nào đã chuyển thành case, chặn tạo trùng
+    source_ref: Optional[str] = Field(default=None, index=True)
     is_active: bool = True
     created_at: datetime = _ts()
 

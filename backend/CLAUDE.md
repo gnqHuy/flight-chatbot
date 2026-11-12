@@ -76,7 +76,11 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
   (file `pomo_retrieval_node.py`), hết task → `final_response`.
 - Chọn chuyến bay dùng interrupt → client gọi `/{conversation_id}/resume` với `selected_flight_ids`.
 - RAG: `rag/kb_search.py::hybrid_search` trên Qdrant (dữ liệu do pipeline dưới đây tạo); promo lấy thêm
-  bảng `flight_promotions` theo `url_id`.
+  bảng `flight_promotions` theo `url_id`. Lõi chọn chunk + dựng context: `rag/retrieval.py::retrieve` — node policy /
+  promo CHỈ dựng câu truy vấn rồi gọi hàm này; trang admin Thử truy vấn (`/admin/playground`) dùng chung (sửa ở đây là
+  đổi cả chatbot). `final_response_node.generate_reply` = phần gọi LLM, playground dùng lại.
+- Feedback 👎 → test case: rag → `eval_cases` (source=feedback, `source_ref` = id feedback); intent →
+  `app/scripts/datasets/golden_feedback.json` (định dạng golden, intent viết hoa).
 - Admin API ở `api/routes/admin/*`, `admin_crawler.py`; phân quyền `api/permissions.py` (cột `users.role`).
 
 ## Pipeline kho tri thức — `app/services/data_pipeline/`

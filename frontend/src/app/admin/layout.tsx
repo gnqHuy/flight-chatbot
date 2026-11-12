@@ -3,7 +3,19 @@
 import { ReactNode, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ArrowLeft, BadgePercent, Database, LayoutDashboard, MessagesSquare, Plane, ShieldAlert, Users, Workflow } from 'lucide-react';
+import {
+  ArrowLeft,
+  BadgePercent,
+  Database,
+  FlaskConical,
+  LayoutDashboard,
+  MessagesSquare,
+  Plane,
+  ShieldAlert,
+  ThumbsDown,
+  Users,
+  Workflow,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ADMIN_PREVIEW, PREVIEW_USER } from '@/services/adminPreview';
 
@@ -15,6 +27,8 @@ const NAV = [
   { href: '/admin/pipeline', label: 'Pipeline', icon: Workflow },
   { href: '/admin/kb', label: 'URL & hàng chờ', icon: Database },
   { href: '/admin/promotions', label: 'Khuyến mãi', icon: BadgePercent },
+  { href: '/admin/playground', label: 'Thử truy vấn', icon: FlaskConical },
+  { href: '/admin/feedback', label: 'Feedback', icon: ThumbsDown },
 ];
 
 /**

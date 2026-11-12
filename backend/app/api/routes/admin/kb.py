@@ -105,7 +105,7 @@ def patch_url(url_id: int, body: UrlPatch, db: DB, user: AdminUser):
     url_row = _get_url_or_404(db, url_id)
     changes = body.model_dump(exclude_unset=True, exclude_none=True)
     if not changes:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Không có trường nào để sửa")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Không có trường nào để sửa")
     before = {"is_active": url_row.is_active, "category": url_row.category}
     if "category" in changes:
         url_row.category = changes["category"].value

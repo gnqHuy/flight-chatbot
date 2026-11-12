@@ -110,7 +110,7 @@ def patch_promotion(promo_id: int, body: PromotionPatch, db: DB, user: AdminUser
     promo = _get_or_404(db, promo_id)
     changes = body.changes()
     if not changes:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Không có trường nào để sửa")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Không có trường nào để sửa")
     before = {field: getattr(promo, field) for field in changes}
     result = promo_service.update_promotion(db, promo, changes, user.id)
     audit(db, user.id, "promotion.update", target=str(promo_id), fields=result.changed,

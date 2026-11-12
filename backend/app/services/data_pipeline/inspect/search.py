@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from qdrant_client import models
 
 from app.ai_orchestrator.graph.nodes import policy_retrieval_node as pol
+from app.ai_orchestrator.rag import retrieval   # hằng số chọn chunk của node (lõi tách ra đây)
 from app.ai_orchestrator.rag import embeddings as emb
 from app.ai_orchestrator.rag import kb_search as kbs
 from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, DENSE, SPARSE
@@ -149,10 +150,11 @@ async def trace(question: str, airline: str | None, top: int) -> TraceResult:
     with timer("sparse"):
         sparse = await _sparse_hits(client, sparse_indices, sparse_values, query_filter, top)
     with timer("hybrid"):
-        hits = await kbs.hybrid_search(question, kbs.POLICY_CATEGORIES, airlines, scope, limit=pol.CANDIDATES)
+        hits = await kbs.hybrid_search(question, kbs.POLICY_CATEGORIES, airlines, scope,
+                                       limit=retrieval.POLICY_CANDIDATES)
     unique = _unique_by_text(hits)
     with timer("rerank"):
-        ranked = await pol.arerank(question, [hit.payload["text"] for hit in unique], len(unique))
+        ranked = await retrieval.arerank(question, [hit.payload["text"] for hit in unique], len(unique))
     chosen = _chosen_indices(ranked)
     with timer("node"):
         node_output = await pol.policy_retrieval_node(_node_state(question, airline))
@@ -168,7 +170,7 @@ async def trace(question: str, airline: str | None, top: int) -> TraceResult:
         n_unique=len(unique),
         rerank=[TraceRow(score, unique[i].payload or {}, hybrid_index=i, used=i in chosen)
                 for i, score in ranked[:top]],
-        top_k=pol.TOP_K, min_score=pol.MIN_RERANK_SCORE,
+        top_k=retrieval.POLICY_TOP_K, min_score=retrieval.MIN_RERANK_SCORE,
         context=(node_output.get("node_results") or [""])[0],
         top1=best or {}, top1_score=ranked[0][1] if ranked else None, n_used=len(chosen), seconds=timer.seconds)
 
@@ -207,7 +209,7 @@ def _unique_by_text(hits: list) -> list:
 
 def _chosen_indices(ranked: list[tuple[int, float]]) -> list[int]:
     """Như node: TOP_K chunk có điểm ≥ MIN_RERANK_SCORE; không chunk nào đạt → lấy 2 chunk đầu."""
-    chosen = [i for i, score in ranked[: pol.TOP_K] if score >= pol.MIN_RERANK_SCORE]
+    chosen = [i for i, score in ranked[: retrieval.POLICY_TOP_K] if score >= retrieval.MIN_RERANK_SCORE]
     return chosen or [i for i, _ in ranked[:2]]
 
 

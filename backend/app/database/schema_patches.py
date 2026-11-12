@@ -11,7 +11,7 @@ from sqlmodel import SQLModel
 
 import app.database.models  # noqa: F401  (đăng ký mọi model)
 
-# bảng → {cột: kiểu SQL}. Thêm cột mới cho bảng pipeline ở đây.
+# bảng → {cột: kiểu SQL}. Thêm cột mới cho bảng đã có dữ liệu ở đây (bảng chưa tồn tại: create_all tạo đủ cột).
 PIPELINE_COLUMNS = {
     "pipeline_runs": {                      # Admin đợt 1: hàng đợi chạy nền
         "requested_by": "UUID",
@@ -31,6 +31,9 @@ PIPELINE_COLUMNS = {
         "hidden": "BOOLEAN NOT NULL DEFAULT false",
         "edited_by": "UUID",
         "edited_at": "TIMESTAMPTZ",
+    },
+    "eval_cases": {                         # Admin đợt 4: case tạo từ feedback / playground
+        "source_ref": "TEXT",
     },
 }
 NEW_TABLES = ("pipeline_runs", "pipeline_events", "pipeline_workers")

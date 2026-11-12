@@ -365,3 +365,84 @@ export interface PromotionPatchResult extends Promotion {
   qdrant_synced: boolean | null;
   rerun: { queued: boolean; run_id?: string; reason?: string; active_run_id?: string };
 }
+
+// ── Thử truy vấn (playground) — backend: api/routes/admin/playground.py ──────────────────────────────────────
+
+export type PlaygroundScope = 'auto' | 'none' | 'domestic' | 'international';
+
+export interface PlaygroundCandidate {
+  chunk_id: string;
+  airline: string | null;
+  category: string | null;
+  url: string | null;
+  title: string | null;
+  section: string | null;
+  text: string;
+  parent_text: string | null;
+  url_id: number | null;
+  hybrid: number;
+  /** luồng khuyến mãi không rerank → null */
+  rerank: number | null;
+  used: boolean;
+}
+
+export interface PlaygroundAnswer {
+  text: string;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  model: string;
+  latency_ms: number;
+}
+
+export interface PlaygroundResult {
+  query: string;
+  categories: string[];
+  airlines: string[];
+  scope: string | null;
+  status: 'ok' | 'not_found' | 'error';
+  context: string;
+  retrieval_ms: number;
+  candidates: PlaygroundCandidate[];
+  answer: PlaygroundAnswer | null;
+}
+
+export interface PlaygroundRequest {
+  query: string;
+  airlines: string[];
+  categories: string[];
+  scope: PlaygroundScope;
+  top_k?: number;
+  with_answer: boolean;
+}
+
+// ── Feedback — backend: api/routes/admin/feedback.py ─────────────────────────────────────────────────────────
+
+export interface IntentTask {
+  intent: string;
+  query_context?: string;
+  entities?: Record<string, unknown>;
+}
+
+export interface FeedbackRow {
+  id: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+  user_email: string | null;
+  message_id: string;
+  turn_id: string | null;
+  conversation_id: string | null;
+  question: string | null;
+  answer: string | null;
+  intents: string[];
+  airlines: string[];
+  outcome: 'ok' | 'not_found' | 'error' | null;
+  retrieved_urls: string[];
+  intent_template: { tasks: IntentTask[] } | null;
+  converted: { rag: boolean; intent: boolean };
+}
+
+export type ToEvalRequest =
+  | { type: 'rag'; expected_urls: string[]; reference_answer?: string }
+  | { type: 'intent'; expected_extraction: { tasks: IntentTask[] } };

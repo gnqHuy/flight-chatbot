@@ -6,11 +6,14 @@ import type {
   AdminUserRow,
   Airline,
   AuditRow,
+  FeedbackRow,
   KbReport,
   KbUrlRow,
   Overview,
   Page,
   PipelineEvent,
+  PlaygroundRequest,
+  PlaygroundResult,
   PromoState,
   Promotion,
   PromotionPatch,
@@ -23,6 +26,7 @@ import type {
   RunRequest,
   RunRow,
   RunSummary,
+  ToEvalRequest,
   TurnDetail,
   UrlTrace,
   WorkerStatus,
@@ -132,6 +136,26 @@ export const adminAPI = {
   setPromotionHidden: (id: number, hidden: boolean) =>
     api
       .post<{ id: number; hidden: boolean; qdrant_synced: boolean }>(`/admin/promotions/${id}/${hidden ? 'hide' : 'unhide'}`)
+      .then((r) => r.data),
+
+  // ── thử truy vấn (chạy lõi truy xuất của chatbot) ──
+  playgroundSearch: (body: PlaygroundRequest) =>
+    api.post<PlaygroundResult>('/admin/playground/search', body).then((r) => r.data),
+  createEvalCase: (body: {
+    question: string;
+    airline?: string | null;
+    category?: string | null;
+    expected_urls: string[];
+    reference_answer?: string | null;
+  }) => api.post<{ id: string; source: string }>('/admin/playground/eval-cases', body).then((r) => r.data),
+
+  // ── feedback của người dùng ──
+  /** rating: -1 = 👎, 1 = 👍, 0 = cả hai */
+  feedback: (params: { rating?: number; airline?: string; date_from?: string; date_to?: string; page?: number; size?: number }) =>
+    api.get<Page<FeedbackRow>>('/admin/feedback', { params: clean(params) }).then((r) => r.data),
+  feedbackToEval: (id: string, body: ToEvalRequest) =>
+    api
+      .post<{ type: string; eval_case_id?: string; case_id?: string; file?: string }>(`/admin/feedback/${id}/to-eval`, body)
       .then((r) => r.data),
 };
 

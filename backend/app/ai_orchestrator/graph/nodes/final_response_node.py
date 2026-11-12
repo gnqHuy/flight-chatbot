@@ -1,9 +1,13 @@
 """
 app/ai_orchestrator/graph/nodes/final_response_node.py
+
+Gom node_results → context → LLM soạn câu trả lời. Phần gọi LLM tách thành generate_reply() để trang thử
+truy vấn của admin (playground) dùng lại ĐÚNG prompt + model mà chatbot dùng.
 """
 import logging
 
 from fastapi.concurrency import run_in_threadpool
+from langchain_core.messages import AIMessage
 from langchain_core.prompts import ChatPromptTemplate
 
 from app.ai_orchestrator.graph.prompts.final_prompt import FINAL_NODE_SYSTEM_PROMPT
@@ -17,6 +21,20 @@ _prompt = ChatPromptTemplate.from_messages([("system", FINAL_NODE_SYSTEM_PROMPT)
 _chain = _prompt | llm
 GREETING_HINT = ("[HỆ THỐNG]: Khách đang chào hỏi hoặc hỏi ngoài lề. Giao tiếp lịch sự, tự nhiên và hướng họ "
                  "về dịch vụ vé máy bay nếu phù hợp.")
+NO_HISTORY = "Chưa có lịch sử."
+
+
+async def generate_reply(context: str, question: str, history: list[str] | None = None,
+                         known_info: dict | None = None, lang: str = "vi") -> AIMessage:
+    """Gọi LLM trả lời câu hỏi dựa trên context. Trả nguyên AIMessage (có usage_metadata → số token)."""
+    return await _chain.ainvoke({
+        "context": context,
+        "history": "\n".join((history or [])[-MAX_HISTORY_TURNS:]) or NO_HISTORY,
+        "known_info": known_info or {},
+        "question": question,
+        "lang": lang,
+        "current_time": now_str(),
+    })
 
 
 async def final_response_node(state: ChatState) -> dict:
@@ -38,14 +56,7 @@ async def final_response_node(state: ChatState) -> dict:
     known = {k: v for k, v in (state.get("search_filters") or {}).items() if v}
     question = state.get("user_message", "")
 
-    msg = await _chain.ainvoke({
-        "context": context,
-        "history": "\n".join(history[-MAX_HISTORY_TURNS:]) or "Chưa có lịch sử.",
-        "known_info": known,
-        "question": question,
-        "lang": state.get("language") or "vi",
-        "current_time": now_str(),
-    })
+    msg = await generate_reply(context, question, history, known, state.get("language") or "vi")
     reply = msg.content
     logger.debug("final reply %d chars", len(reply))
     return {"response_text": reply, "chat_history": {"messages": [f"User: {question}\nBot: {reply}"]}}
