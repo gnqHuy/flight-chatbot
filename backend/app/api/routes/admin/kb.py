@@ -63,11 +63,12 @@ class ManualText(BaseModel):
 def list_urls(db: DB, airline: Optional[str] = None, category: Optional[str] = None,
               status_filter: Annotated[Optional[str], Query(alias="status",
                                                             description="trạng thái staging, NONE = chưa tải")] = None,
-              reason: Optional[str] = None, active: Optional[bool] = None, q: Optional[str] = None,
+              reason: Optional[str] = None, active: Optional[bool] = None, locked: Optional[bool] = None,
+              q: Optional[str] = None,
               page: Annotated[int, Query(ge=1)] = 1,
               size: Annotated[int, Query(ge=1, le=URLS_MAX_SIZE)] = URLS_DEFAULT_SIZE):
     filters = kb_queries.UrlFilters(airline=airline, category=category, status=status_filter, reason=reason,
-                                    active=active, q=q)
+                                    active=active, locked=locked, q=q)
     items, total = kb_queries.list_urls(db, filters, page, size)
     return {"items": items, "total": total, "page": page, "size": size}
 

@@ -1,0 +1,102 @@
+'use client';
+
+import { useCallback, useState } from 'react';
+import Link from 'next/link';
+import { RefreshCw } from 'lucide-react';
+import { adminAPI, errorText } from '@/services/adminAPI';
+import type { RunConflict, RunSummary } from '@/types/Admin';
+import Notice, { RunConflictNotice } from '@/components/admin/Notice';
+import { AdminButton } from '@/components/admin/Modal';
+import KbReportTable from '@/components/admin/pipeline/KbReportTable';
+import RunForm from '@/components/admin/pipeline/RunForm';
+import RunsTable from '@/components/admin/pipeline/RunsTable';
+import WorkerCard from '@/components/admin/pipeline/WorkerCard';
+import { useAsync, usePolling } from '@/components/admin/useAsync';
+import { ACTIVE_RUN_STATUSES } from '@/components/admin/format';
+
+// có run đang chờ / đang chạy → cập nhật tiến độ nhanh; rảnh → chỉ để biết worker còn sống (nhịp 10 s)
+const POLL_ACTIVE_MS = 3000;
+const POLL_IDLE_MS = 15000;
+const HISTORY_LIMIT = 30;
+
+export default function PipelinePage() {
+  const worker = useAsync(adminAPI.workerStatus);
+  const loadRuns = useCallback(() => adminAPI.runs({ limit: HISTORY_LIMIT }), []);
+  const runs = useAsync(loadRuns);
+  const report = useAsync(adminAPI.kbReport);
+  const [conflict, setConflict] = useState<RunConflict | null>(null);
+  const [notice, setNotice] = useState<{ text: React.ReactNode; tone: 'error' | 'success' } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  // run mới nhất còn đang chờ / chạy (bảng xếp mới nhất trước)
+  const activeRun = runs.data?.find((run) => ACTIVE_RUN_STATUSES.includes(run.status));
+  const refresh = useCallback(() => {
+    worker.reload();
+    runs.reload();
+  }, [worker, runs]);
+  usePolling(refresh, activeRun ? POLL_ACTIVE_MS : POLL_IDLE_MS, true);
+
+  const cancel = async (run: RunSummary) => {
+    const what = run.status === 'queued' ? 'Bỏ lần chạy đang chờ' : 'Huỷ lần chạy đang chạy (dừng sau lô hiện tại, phần đã xong được giữ)';
+    if (!window.confirm(`${what}?`)) return;
+    setCancelling(true);
+    try {
+      await adminAPI.cancelRun(run.id);
+      refresh();
+    } catch (e) {
+      setNotice({ text: errorText(e), tone: 'error' });
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const queued = (run: RunSummary) => {
+    setConflict(null);
+    setNotice({
+      tone: 'success',
+      text: (
+        <>
+          Đã xếp hàng{' '}
+          <Link href={`/admin/pipeline/runs/${run.id}`} className="font-mono font-semibold underline">
+            {run.id.slice(0, 8)}
+          </Link>{' '}
+          — worker sẽ lấy ra chạy.
+        </>
+      ),
+    });
+    refresh();
+  };
+
+  return (
+    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+      <header>
+        <h1 className="text-xl font-semibold text-slate-900">Pipeline kho tri thức</h1>
+        <p className="text-[13px] text-slate-500">
+          Xếp hàng chạy nền — worker (tiến trình riêng) lấy ra chạy, mỗi lúc 1 lần. Log & tiến độ cập nhật trực tiếp.
+        </p>
+      </header>
+
+      <RunConflictNotice conflict={conflict} onClose={() => setConflict(null)} />
+      <Notice text={notice?.text} tone={notice?.tone} onClose={() => setNotice(null)} />
+
+      <WorkerCard worker={worker.data} error={worker.error} activeRun={activeRun} onCancel={cancel} cancelling={cancelling} />
+
+      <RunForm onQueued={queued} onConflict={setConflict} onError={(text) => setNotice({ text, tone: 'error' })} />
+
+      <section className="space-y-2">
+        <h2 className="text-[14px] font-semibold text-slate-800">Lịch sử chạy</h2>
+        <RunsTable runs={runs.data} loading={runs.loading} error={runs.error} />
+      </section>
+
+      <section className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[14px] font-semibold text-slate-800">Tổng quan kho tri thức</h2>
+          <AdminButton onClick={() => report.reload()} disabled={report.loading}>
+            <RefreshCw size={13} className={report.loading ? 'animate-spin' : ''} /> Tải lại
+          </AdminButton>
+        </div>
+        <KbReportTable report={report.data} loading={report.loading} error={report.error} />
+      </section>
+    </div>
+  );
+}

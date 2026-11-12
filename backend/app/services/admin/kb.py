@@ -26,6 +26,7 @@ class UrlFilters:
     status: str | None = None        # crawler_staging.status, hoặc NO_STAGING
     reason: str | None = None        # crawler_staging.skip_reason
     active: bool | None = None
+    locked: bool | None = None       # đã sửa text tay (crawler_staging.locked)
     q: str | None = None             # tìm trong url / tiêu đề
 
 
@@ -75,6 +76,10 @@ def _filtered(query, filters: UrlFilters):
         query = query.where(CrawlerStaging.skip_reason == filters.reason)
     if filters.active is not None:
         query = query.where(CrawlerUrl.is_active == filters.active)
+    if filters.locked is True:
+        query = query.where(CrawlerStaging.locked == True)  # noqa: E712
+    elif filters.locked is False:
+        query = query.where(or_(CrawlerStaging.id.is_(None), CrawlerStaging.locked == False))  # noqa: E712
     if filters.q:
         pattern = f"%{filters.q}%"
         query = query.where(or_(CrawlerUrl.url.ilike(pattern), CrawlerUrl.title.ilike(pattern)))

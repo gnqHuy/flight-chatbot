@@ -1,0 +1,364 @@
+'use client';
+
+import { useCallback, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { ArrowLeft, Check, ExternalLink, Lock, LockOpen, PencilLine, Power, RotateCcw } from 'lucide-react';
+import { adminAPI, errorText, runConflictOf } from '@/services/adminAPI';
+import type { KbChunkRow, RerunStage, RunConflict, RunSummary, UrlTrace } from '@/types/Admin';
+import ManualTextModal from '@/components/admin/kb/ManualTextModal';
+import Notice, { RunConflictNotice } from '@/components/admin/Notice';
+import StatusBadge, { Tag } from '@/components/admin/StatusBadge';
+import Tabs from '@/components/admin/Tabs';
+import { AdminButton } from '@/components/admin/Modal';
+import { useAsync } from '@/components/admin/useAsync';
+import {
+  CATEGORY_LABELS,
+  STAGE_LABELS,
+  STAGING_STATUS_STYLE,
+  fmtDateTime,
+  fmtInt,
+  reviewReasonLabel,
+} from '@/components/admin/format';
+
+const SHORT_CHUNK_CHARS = 100;      // chunk ngắn hơn thường là mảnh tiêu đề / nhãn bị tách lẻ → đánh dấu để soát
+const RERUN_STAGES: RerunStage[] = ['fetch', 'extract', 'format', 'chunk'];
+type ContentTab = 'raw' | 'extracted' | 'formatted' | 'chunks';
+type Message = { text: React.ReactNode; tone: 'error' | 'success' | 'warn' } | null;
+
+export default function UrlDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const urlId = Number(id);
+  const load = useCallback(() => adminAPI.kbUrl(urlId), [urlId]);
+  const trace = useAsync(load);
+  const [tab, setTab] = useState<ContentTab>('extracted');
+  const [message, setMessage] = useState<Message>(null);
+  const [conflict, setConflict] = useState<RunConflict | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  /** Chạy 1 thao tác ghi (đã xác nhận) → báo kết quả → tải lại trang. */
+  const act = async (confirmText: string, action: () => Promise<React.ReactNode>) => {
+    if (!window.confirm(confirmText)) return;
+    setBusy(true);
+    setConflict(null);
+    try {
+      const text = await action();
+      setMessage(text ? { text, tone: 'success' } : null);
+      trace.reload();
+    } catch (e) {
+      const runConflict = runConflictOf(e);
+      if (runConflict) setConflict(runConflict);
+      else setMessage({ text: errorText(e), tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const queuedText = (run: RunSummary) => (
+    <>
+      Đã xếp hàng{' '}
+      <Link href={`/admin/pipeline/runs/${run.id}`} className="font-mono font-semibold underline">
+        {run.id.slice(0, 8)}
+      </Link>{' '}
+      ({run.params?.stages.map((stage) => STAGE_LABELS[stage]).join(' → ')}).
+    </>
+  );
+
+  const data = trace.data;
+  return (
+    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+      <Link href="/admin/kb" className="inline-flex items-center gap-1 text-[13px] text-slate-500 hover:text-slate-800">
+        <ArrowLeft size={14} /> URL & hàng chờ
+      </Link>
+      <RunConflictNotice conflict={conflict} onClose={() => setConflict(null)} />
+      <Notice text={message?.text} tone={message?.tone} onClose={() => setMessage(null)} />
+      <Notice text={trace.error} />
+
+      {!data ? (
+        !trace.error && <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+      ) : (
+        <>
+          <Header trace={data} />
+          <Actions
+            trace={data}
+            busy={busy}
+            onToggleActive={() =>
+              act(`${data.url.is_active ? 'TẮT' : 'BẬT'} URL này? ${data.url.is_active ? 'Chatbot sẽ không dùng nội dung của nó nữa (không xoá dữ liệu).' : ''}`, async () => {
+                const result = await adminAPI.patchKbUrl(urlId, { is_active: !data.url.is_active });
+                return `Đã ${result.is_active ? 'bật' : 'tắt'} URL.${result.qdrant_synced === false ? ' (Chưa cập nhật được Qdrant — chạy lại từ chunk để áp dụng.)' : ''}`;
+              })
+            }
+            onCategory={(category) =>
+              act(`Đổi category thành "${CATEGORY_LABELS[category]}"?`, async () => {
+                const result = await adminAPI.patchKbUrl(urlId, { category });
+                return result.note || 'Đã đổi category.';
+              })
+            }
+            onRerun={(stage) =>
+              act(`Chạy lại URL này từ bước "${STAGE_LABELS[stage]}" tới nạp Qdrant?${stage === 'format' || stage === 'fetch' || stage === 'extract' ? ' Bước format sẽ gọi LLM.' : ''}`, async () =>
+                queuedText(await adminAPI.rerunKbUrl(urlId, stage)),
+              )
+            }
+            onApprove={() =>
+              act('Chấp nhận kết quả format của trang NEEDS_REVIEW này (chunk + nạp Qdrant)?', async () => queuedText(await adminAPI.approveReview(urlId)))
+            }
+            onEdit={() => setEditing(true)}
+            onUnlock={() =>
+              act('Mở khoá? Lần fetch / extract --force sau sẽ ghi đè text tay bằng nội dung trang.', async () => {
+                await adminAPI.unlockKbUrl(urlId);
+                return 'Đã mở khoá.';
+              })
+            }
+          />
+          {data.review && <ReviewBox review={data.review} />}
+
+          <Tabs
+            tabs={[
+              { key: 'raw', label: 'Raw HTML' },
+              { key: 'extracted', label: 'Extracted' },
+              { key: 'formatted', label: 'Formatted' },
+              { key: 'chunks', label: 'Chunks', count: data.chunks.length },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+          {tab === 'raw' && <RawTab raw={data.raw_html} />}
+          {tab === 'extracted' && <TextBlock text={data.extracted_text} empty="Chưa có text trích (chưa extract / bị bỏ)" />}
+          {tab === 'formatted' && (
+            <TextBlock text={data.formatted ? JSON.stringify(data.formatted, null, 2) : null} empty="Chưa format (LLM)" />
+          )}
+          {tab === 'chunks' && <ChunksTab chunks={data.chunks} />}
+          <EventsBox events={data.events} />
+
+          {editing && (
+            <ManualTextModal
+              open
+              urlId={urlId}
+              initialText={data.extracted_text || ''}
+              onClose={() => setEditing(false)}
+              onSaved={() => {
+                setMessage({ text: 'Đã lưu text tay và khoá URL. Bấm "Chạy lại từ: Chuẩn hoá (LLM)" để nạp nội dung mới vào kho.', tone: 'success' });
+                trace.reload();
+              }}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Header({ trace }: { trace: UrlTrace }) {
+  const { url, staging } = trace;
+  return (
+    <header className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-lg font-semibold text-slate-900">{url.title || url.url}</h1>
+        <StatusBadge value={staging?.status} styles={STAGING_STATUS_STYLE} empty="Chưa tải" />
+        {staging?.skip_reason && <Tag>{reviewReasonLabel(staging.skip_reason)}</Tag>}
+        {staging?.locked && (
+          <Tag tone="violet">
+            <Lock size={10} className="mr-0.5 inline" /> Đã khoá
+          </Tag>
+        )}
+        {!url.is_active && <Tag tone="red">Đã tắt</Tag>}
+      </div>
+      <a href={url.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12.5px] break-all text-primary hover:underline">
+        {url.url} <ExternalLink size={12} />
+      </a>
+      <p className="text-[12px] text-slate-500">
+        #{url.id} · {url.airline} · {CATEGORY_LABELS[url.category] || url.category} · {url.kind}
+        {staging?.updated_at ? ` · cập nhật ${fmtDateTime(String(staging.updated_at))}` : ''}
+        {staging?.error_message ? ` · lỗi: ${String(staging.error_message).slice(0, 200)}` : ''}
+      </p>
+    </header>
+  );
+}
+
+type ActionsProps = {
+  trace: UrlTrace;
+  busy: boolean;
+  onToggleActive: () => void;
+  onCategory: (category: string) => void;
+  onRerun: (stage: RerunStage) => void;
+  onApprove: () => void;
+  onEdit: () => void;
+  onUnlock: () => void;
+};
+
+function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, onEdit, onUnlock }: ActionsProps) {
+  const [category, setCategory] = useState(trace.url.category);
+  const [stage, setStage] = useState<RerunStage>('format');
+  const locked = !!trace.staging?.locked;
+  return (
+    <section className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+      <AdminButton disabled={busy} onClick={onToggleActive}>
+        <Power size={14} /> {trace.url.is_active ? 'Tắt' : 'Bật'}
+      </AdminButton>
+      <span className="flex items-center gap-1">
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]">
+          {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <AdminButton disabled={busy || category === trace.url.category} onClick={() => onCategory(category)}>
+          Đổi category
+        </AdminButton>
+      </span>
+      <span className="flex items-center gap-1">
+        <select value={stage} onChange={(e) => setStage(e.target.value as RerunStage)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]">
+          {RERUN_STAGES.map((value) => (
+            <option key={value} value={value}>
+              Từ: {STAGE_LABELS[value]}
+            </option>
+          ))}
+        </select>
+        <AdminButton disabled={busy} onClick={() => onRerun(stage)}>
+          <RotateCcw size={14} /> Chạy lại
+        </AdminButton>
+      </span>
+      {trace.staging?.status === 'NEEDS_REVIEW' && (
+        <AdminButton variant="primary" disabled={busy} onClick={onApprove}>
+          <Check size={14} /> Chấp nhận
+        </AdminButton>
+      )}
+      <span className="ml-auto flex gap-2">
+        <AdminButton disabled={busy} onClick={onEdit}>
+          <PencilLine size={14} /> Sửa text tay
+        </AdminButton>
+        {locked && (
+          <AdminButton disabled={busy} onClick={onUnlock}>
+            <LockOpen size={14} /> Mở khoá
+          </AdminButton>
+        )}
+      </span>
+    </section>
+  );
+}
+
+function ReviewBox({ review }: { review: NonNullable<UrlTrace['review']> }) {
+  return (
+    <section className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-4 text-[13px]">
+      <p className="font-semibold text-amber-900">Kiểm tra kết quả format</p>
+      <p className="text-amber-900">
+        Vấn đề: {review.issues.length ? review.issues.join(', ') : 'không có'} · Độ dài gốc / sau format: {fmtInt(review.src_len)} /{' '}
+        {fmtInt(review.out_len)}
+        {review.length_ratio != null && ` (tỉ lệ ${review.length_ratio})`}
+        {review.prompt && ` · prompt ${review.prompt}`}
+      </p>
+      {review.lost_lines.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-amber-900">{review.lost_lines.length} dòng gốc có vẻ bị LLM bỏ</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[12px] text-slate-700">
+            {review.lost_lines.map((line, index) => (
+              <li key={index}>{line}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function RawTab({ raw }: { raw: UrlTrace['raw_html'] }) {
+  const [rendered, setRendered] = useState(false);
+  if (raw.error) return <Notice text={`Không đọc được file HTML: ${raw.error}`} />;
+  if (!raw.html) return <EmptyBox text="Chưa có HTML gốc (chưa tải, hoặc text nhập tay)" />;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-3 text-[12px] text-slate-500">
+        <span>
+          {fmtInt(raw.size)} byte{raw.truncated && ' — chỉ hiện ~200 KB đầu'}
+        </span>
+        <a href={raw.source_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+          Mở trang gốc
+        </a>
+        <button onClick={() => setRendered(!rendered)} className="ml-auto underline">
+          {rendered ? 'Xem mã nguồn' : 'Xem dạng trang (không chạy script)'}
+        </button>
+      </div>
+      {rendered ? (
+        // sandbox rỗng: không chạy script, không gửi form, không điều hướng — HTML trang ngoài chỉ để xem
+        <iframe sandbox="" srcDoc={raw.html} title="HTML gốc" className="h-[70vh] w-full rounded-2xl border border-slate-200 bg-white" />
+      ) : (
+        <TextBlock text={raw.html} empty="" />
+      )}
+    </div>
+  );
+}
+
+function ChunksTab({ chunks }: { chunks: KbChunkRow[] }) {
+  const [showEmbed, setShowEmbed] = useState(false);
+  if (!chunks.length) return <EmptyBox text="Chưa có chunk" />;
+  const short = chunks.filter((chunk) => chunk.text.length < SHORT_CHUNK_CHARS).length;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-3 text-[12px] text-slate-500">
+        <span>
+          {chunks.length} chunk{short > 0 && <span className="text-amber-700"> · {short} chunk ngắn (&lt; {SHORT_CHUNK_CHARS} ký tự)</span>}
+        </span>
+        <label className="ml-auto flex items-center gap-1">
+          <input type="checkbox" checked={showEmbed} onChange={() => setShowEmbed(!showEmbed)} /> Hiện embed_text
+        </label>
+      </div>
+      {chunks.map((chunk) => {
+        const isShort = chunk.text.length < SHORT_CHUNK_CHARS;
+        return (
+          <article key={chunk.id} className={`rounded-2xl border bg-white p-3 shadow-sm ${isShort ? 'border-amber-300' : 'border-slate-200'}`}>
+            <header className="mb-1 flex flex-wrap items-center gap-2 text-[12px]">
+              <span className="font-mono text-slate-400">#{chunk.chunk_index}</span>
+              <span className="font-medium text-slate-700">{chunk.section_path || '(không có mục)'}</span>
+              <span className="text-slate-500 tabular-nums">{fmtInt(chunk.text.length)} ký tự</span>
+              {isShort && <Tag tone="amber">Ngắn</Tag>}
+              {chunk.hidden && <Tag tone="red">Ẩn với chatbot</Tag>}
+              {chunk.valid_until && <Tag>hạn {chunk.valid_until}</Tag>}
+              <span className="ml-auto text-slate-400">{chunk.indexed_at ? `nạp ${fmtDateTime(chunk.indexed_at)}` : 'chưa nạp Qdrant'}</span>
+            </header>
+            <p className="text-[13px] whitespace-pre-wrap text-slate-800">{chunk.text}</p>
+            {showEmbed && <p className="mt-2 border-t border-slate-100 pt-2 text-[12px] whitespace-pre-wrap text-slate-500">{chunk.embed_text}</p>}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function EventsBox({ events }: { events: UrlTrace['events'] }) {
+  if (!events.length) return null;
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h3 className="mb-2 text-[13px] font-semibold text-slate-700">Log nhắc tới URL này (mới nhất trước)</h3>
+      <ul className="space-y-1 text-[12px]">
+        {events.map((event) => (
+          <li key={event.id} className="flex gap-2">
+            <span className="shrink-0 text-slate-400">{fmtDateTime(event.ts)}</span>
+            <span className={`shrink-0 ${event.level === 'INFO' ? 'text-slate-500' : 'text-red-600'}`}>{event.level}</span>
+            <Link href={`/admin/pipeline/runs/${event.run_id}`} className="shrink-0 font-mono text-primary hover:underline">
+              {event.run_id.slice(0, 8)}
+            </Link>
+            <span className="min-w-0 break-words text-slate-700">{event.message}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function TextBlock({ text, empty }: { text: string | null; empty: string }) {
+  if (!text) return <EmptyBox text={empty} />;
+  return (
+    <div>
+      <p className="mb-1 text-[12px] text-slate-500">{fmtInt(text.length)} ký tự</p>
+      <pre className="max-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-white p-4 text-[12.5px] leading-relaxed whitespace-pre-wrap text-slate-800">
+        {text}
+      </pre>
+    </div>
+  );
+}
+
+function EmptyBox({ text }: { text: string }) {
+  return <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-[13px] text-slate-400">{text}</p>;
+}

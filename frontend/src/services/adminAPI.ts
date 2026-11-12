@@ -6,10 +6,26 @@ import type {
   AdminUserRow,
   Airline,
   AuditRow,
+  KbReport,
+  KbUrlRow,
   Overview,
   Page,
+  PipelineEvent,
+  PromoState,
+  Promotion,
+  PromotionPatch,
+  PromotionPatchResult,
+  RerunStage,
   ReplayResult,
+  ReviewGroup,
+  RunConflict,
+  RunDetail,
+  RunRequest,
+  RunRow,
+  RunSummary,
   TurnDetail,
+  UrlTrace,
+  WorkerStatus,
 } from '@/types/Admin';
 
 // Chế độ xem trước (NEXT_PUBLIC_ADMIN_PREVIEW=1) → dữ liệu mẫu, không gọi backend
@@ -65,6 +81,66 @@ export const adminAPI = {
   updateAirline: (id: number, body: Omit<Airline, 'id'>) =>
     api.put<Airline>(`/admin/airlines/${id}`, body).then((r) => r.data),
   deleteAirline: (id: number) => api.delete(`/admin/airlines/${id}`),
+
+  // ── pipeline chạy nền (worker lấy run QUEUED ra chạy) ──
+  workerStatus: () => api.get<WorkerStatus>('/admin/pipeline/worker/status').then((r) => r.data),
+  runs: (params: { status?: string; limit?: number } = {}) =>
+    api.get<{ items: RunRow[] }>('/admin/pipeline/runs', { params: clean(params) }).then((r) => r.data.items),
+  run: (id: string) => api.get<RunDetail>(`/admin/pipeline/runs/${id}`).then((r) => r.data),
+  runEvents: (id: string, afterId = 0, limit = 500) =>
+    api
+      .get<{ items: PipelineEvent[]; last_id: number }>(`/admin/pipeline/runs/${id}/events`, {
+        params: { after_id: afterId, limit },
+      })
+      .then((r) => r.data),
+  enqueueRun: (body: RunRequest) => api.post<RunSummary>('/admin/pipeline/runs', body).then((r) => r.data),
+  enqueuePromo: (airlines: string[] = []) =>
+    api.post<RunSummary>('/admin/pipeline/runs/promo', { airlines }).then((r) => r.data),
+  cancelRun: (id: string) => api.post<RunSummary>(`/admin/pipeline/runs/${id}/cancel`).then((r) => r.data),
+  kbReport: () => api.get<KbReport>('/admin/pipeline/report').then((r) => r.data),
+
+  // ── kho tri thức: URL, trace, text tay ──
+  kbUrls: (params: Record<string, unknown>) =>
+    api.get<Page<KbUrlRow>>('/admin/kb/urls', { params: clean(params) }).then((r) => r.data),
+  kbUrl: (id: number) => api.get<UrlTrace>(`/admin/kb/urls/${id}`).then((r) => r.data),
+  reviewQueue: () =>
+    api.get<{ groups: ReviewGroup[]; total: number }>('/admin/kb/review-queue').then((r) => r.data),
+  addKbUrls: (body: { airline_code: string; urls: string[]; category: string }) =>
+    api.post<{ added: number; skipped: number; ids: number[] }>('/admin/kb/urls', body).then((r) => r.data),
+  patchKbUrl: (id: number, body: { is_active?: boolean; category?: string }) =>
+    api
+      .patch<{ id: number; is_active: boolean; category: string; qdrant_synced: boolean | null; note: string | null }>(
+        `/admin/kb/urls/${id}`,
+        body,
+      )
+      .then((r) => r.data),
+  rerunKbUrl: (id: number, fromStage: RerunStage) =>
+    api.post<RunSummary>(`/admin/kb/urls/${id}/rerun`, { from_stage: fromStage }).then((r) => r.data),
+  approveReview: (id: number) => api.post<RunSummary>(`/admin/kb/urls/${id}/approve-review`).then((r) => r.data),
+  putManualText: (id: number, text: string) =>
+    api
+      .put<{ id: number; status: string; locked: boolean; text_len: number }>(`/admin/kb/urls/${id}/manual-text`, { text })
+      .then((r) => r.data),
+  unlockKbUrl: (id: number) => api.post<{ id: number; locked: boolean }>(`/admin/kb/urls/${id}/unlock`).then((r) => r.data),
+
+  // ── khuyến mãi ──
+  promotions: (params: { airline?: string; state?: PromoState; q?: string } = {}) =>
+    api.get<{ items: Promotion[]; total: number }>('/admin/promotions', { params: clean(params) }).then((r) => r.data),
+  promotion: (id: number) => api.get<Promotion>(`/admin/promotions/${id}`).then((r) => r.data),
+  patchPromotion: (id: number, body: PromotionPatch) =>
+    api.patch<PromotionPatchResult>(`/admin/promotions/${id}`, body).then((r) => r.data),
+  setPromotionHidden: (id: number, hidden: boolean) =>
+    api
+      .post<{ id: number; hidden: boolean; qdrant_synced: boolean }>(`/admin/promotions/${id}/${hidden ? 'hide' : 'unhide'}`)
+      .then((r) => r.data),
+};
+
+/** Lỗi 409 "đang có run khác" của hàng đợi pipeline → thông tin run đang chiếm (để hiện link); không phải → null. */
+export const runConflictOf = (e: unknown): RunConflict | null => {
+  const response = (e as { response?: { status?: number; data?: { detail?: unknown } } })?.response;
+  const detail = response?.data?.detail as Partial<RunConflict> | undefined;
+  if (response?.status !== 409 || !detail || typeof detail !== 'object' || !detail.run_id) return null;
+  return detail as RunConflict;
 };
 
 /** Thông báo lỗi dễ đọc từ lỗi axios (FastAPI trả `detail`). */
@@ -72,5 +148,6 @@ export const errorText = (e: unknown): string => {
   const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) return detail.map((d) => d?.msg).join('; ');
+  if (detail && typeof detail === 'object' && 'message' in detail) return String((detail as { message: unknown }).message);
   return 'Có lỗi xảy ra, vui lòng thử lại.';
 };

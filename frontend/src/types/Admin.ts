@@ -154,3 +154,214 @@ export interface Airline {
   cons: string[];
   baggage_basic_info?: string | null;
 }
+
+// ── Pipeline (chạy nền) — backend: api/routes/admin/pipeline.py ──────────────────────────────────────────────
+
+/** queued → running → completed | failed | cancelled (Ctrl+C ở terminal: interrupted) */
+export type RunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+export type PipelineStage = 'import' | 'fetch' | 'extract' | 'format' | 'chunk' | 'index';
+
+export interface RunParams {
+  kind: 'stages' | 'promo';
+  stages: PipelineStage[];
+  airlines: string[];
+  categories: string[] | null;
+  url_ids: number[] | null;
+  force: boolean;
+  include_review: boolean;
+  source: 'admin' | 'cli';
+}
+
+export interface RunProgress {
+  stage: string;
+  done: number;
+  total: number | null;
+}
+
+export interface RunSummary {
+  id: string;
+  pipeline_type: string;
+  status: RunStatus;
+  params: RunParams | null;
+  progress: RunProgress | null;
+  cancel_requested: boolean;
+  queued_at: string | null;
+  started_at: string;
+  finished_at: string | null;
+  heartbeat_at: string | null;
+  requested_by: string | null;
+}
+
+/** Dòng bảng lịch sử (GET /runs) */
+export interface RunRow extends RunSummary {
+  llm_tokens_used: number;
+  requester_email: string | null;
+}
+
+export interface RunDetail extends RunSummary {
+  stage_stats: Record<string, Record<string, number | Record<string, unknown>>>;
+  llm_tokens_used: number;
+  llm_cost_usd: number;
+  urls_crawled: number;
+  urls_ingested: number;
+  error_message: string | null;
+  requester: { id: string; email: string } | null;
+}
+
+export type EventLevel = 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
+
+export interface PipelineEvent {
+  id: number;
+  ts: string;
+  level: EventLevel;
+  stage: string | null;
+  message: string;
+  data: { traceback?: string } | null;
+}
+
+export interface WorkerStatus {
+  alive: boolean;
+  last_heartbeat: string | null;
+  worker_id: string | null;
+  current_run: RunSummary | null;
+}
+
+export interface RunRequest {
+  stages: PipelineStage[];
+  airlines: string[];
+  categories: string[];
+  url_ids?: number[];
+  force: boolean;
+  include_review: boolean;
+}
+
+/** detail của lỗi 409 khi đang có run khác */
+export interface RunConflict {
+  message: string;
+  run_id: string;
+  status: RunStatus;
+}
+
+export interface KbReport {
+  rows: { category: string; status: string | null; skip_reason: string | null; count: number }[];
+  n_chunks: number;
+  n_indexed: number;
+  tokens: number;
+  needs_review: { url: string; validation: Record<string, unknown> | null }[];
+  errors: { url: string; stage: string | null; message: string | null }[];
+}
+
+// ── Kho tri thức — backend: api/routes/admin/kb.py ───────────────────────────────────────────────────────────
+
+export interface KbUrlRow {
+  id: number;
+  url: string;
+  title: string | null;
+  airline: string;
+  category: string;
+  kind: string;
+  is_active: boolean;
+  status: string | null;
+  skip_reason: string | null;
+  error_stage: string | null;
+  text_len: number | null;
+  n_chunks: number;
+  locked: boolean;
+  updated_at: string;
+}
+
+export interface ReviewGroup {
+  reason: string;
+  count: number;
+  items: KbUrlRow[];
+}
+
+export interface KbChunkRow {
+  id: string;
+  chunk_index: number;
+  section_path: string | null;
+  text: string;
+  embed_text: string;
+  valid_until: string | null;
+  hidden: boolean;
+  indexed_at: string | null;
+}
+
+export interface UrlTrace {
+  url: { id: number; url: string; title: string | null; category: string; kind: string; is_active: boolean; airline: string | null };
+  staging: (Record<string, unknown> & { status: string; locked: boolean; skip_reason: string | null }) | null;
+  raw_html: { source_url: string; path: string | null; html: string | null; size: number; truncated: boolean; error: string | null };
+  extracted_text: string | null;
+  formatted: Record<string, unknown> | null;
+  review: {
+    issues: string[];
+    saved_issues: string[] | null;
+    prompt: string | null;
+    src_len: number;
+    out_len: number;
+    length_ratio: number | null;
+    is_substantive: boolean | null;
+    lost_lines: string[];
+  } | null;
+  chunks: KbChunkRow[];
+  promotion: Record<string, unknown> | null;
+  events: { id: number; run_id: string; ts: string; level: EventLevel; stage: string | null; message: string }[];
+}
+
+export type RerunStage = 'fetch' | 'extract' | 'format' | 'chunk';
+
+// ── Khuyến mãi — backend: api/routes/admin/promotions.py ─────────────────────────────────────────────────────
+
+export type PromoState = 'active' | 'upcoming' | 'expired' | 'no_date';
+export interface PromoRoute {
+  from: string | null;
+  to: string | null;
+}
+
+export interface Promotion {
+  id: number;
+  airline: string;
+  url_id: number;
+  url: string;
+  promo_name: string;
+  promo_code: string | null;
+  discount_text: string | null;
+  booking_start_date: string | null;
+  booking_end_date: string | null;
+  travel_start_date: string | null;
+  travel_end_date: string | null;
+  scope: 'domestic' | 'international' | 'both' | 'unknown';
+  routes: PromoRoute[];
+  markets: string[];
+  fare_classes: string[];
+  description: string;
+  conditions: string;
+  state: PromoState;
+  hidden: boolean;
+  manual_overrides: Record<string, unknown>;
+  edited_at: string | null;
+  edited_by: string | null;
+  updated_at: string;
+}
+
+/** Trường admin sửa được (PATCH chỉ gửi trường đã đổi) */
+export type PromotionPatch = Partial<
+  Pick<
+    Promotion,
+    | 'promo_name'
+    | 'promo_code'
+    | 'discount_text'
+    | 'booking_start_date'
+    | 'booking_end_date'
+    | 'travel_start_date'
+    | 'travel_end_date'
+    | 'routes'
+    | 'scope'
+    | 'conditions'
+  >
+>;
+
+export interface PromotionPatchResult extends Promotion {
+  qdrant_synced: boolean | null;
+  rerun: { queued: boolean; run_id?: string; reason?: string; active_run_id?: string };
+}

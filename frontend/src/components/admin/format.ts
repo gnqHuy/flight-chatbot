@@ -54,3 +54,94 @@ export const fmtDateTime = (iso: string | null | undefined) =>
   iso
     ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
     : '—';
+
+// ── Pipeline / kho tri thức / khuyến mãi ──────────────────────────────────────────────────────────────────────
+
+/** Thứ tự chạy của pipeline (bước import chỉ chạy từ CLI — admin chọn từ fetch). */
+export const PIPELINE_STAGES = ['fetch', 'extract', 'format', 'chunk', 'index'] as const;
+export const STAGE_LABELS: Record<string, string> = {
+  import: 'Nạp danh sách URL',
+  promo: 'Tìm khuyến mãi',
+  fetch: 'Tải trang',
+  extract: 'Trích nội dung',
+  format: 'Chuẩn hoá (LLM)',
+  chunk: 'Chia đoạn',
+  index: 'Nạp Qdrant',
+};
+
+/** Hãng chạy pipeline — giữ QH: kho tri thức vẫn crawl Bamboo dù chatbot chưa hỗ trợ tìm vé QH. */
+export const PIPELINE_AIRLINES = ['VN', 'VJ', 'QH'] as const;
+
+/** = backend config.CATEGORY_LABEL (+ exclude) */
+export const CATEGORY_LABELS: Record<string, string> = {
+  policy: 'Chính sách',
+  service: 'Dịch vụ & hướng dẫn',
+  travel_tip: 'Cẩm nang thủ tục bay',
+  notice: 'Thông báo',
+  loyalty: 'Hội viên',
+  promotion: 'Khuyến mãi',
+  airport_guide: 'Sân bay',
+  destination: 'Cẩm nang điểm đến',
+  route: 'Chặng bay',
+  exclude: 'Loại bỏ',
+};
+
+export const RUN_STATUS_STYLE: Record<string, { label: string; cls: string }> = {
+  queued: { label: 'Đang chờ', cls: 'bg-slate-50 text-slate-600 border-slate-200' },
+  running: { label: 'Đang chạy', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  completed: { label: 'Hoàn tất', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  failed: { label: 'Lỗi', cls: 'bg-red-50 text-red-700 border-red-200' },
+  cancelled: { label: 'Đã huỷ', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  interrupted: { label: 'Bị ngắt', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+};
+export const ACTIVE_RUN_STATUSES = ['queued', 'running'];
+
+/** crawler_staging.status */
+export const STAGING_STATUS_STYLE: Record<string, { label: string; cls: string }> = {
+  FETCHED: { label: 'Đã tải', cls: 'bg-slate-50 text-slate-600 border-slate-200' },
+  EXTRACTED: { label: 'Đã trích', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+  FORMATTED: { label: 'Đã chuẩn hoá', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  NEEDS_REVIEW: { label: 'Cần xem lại', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  CHUNKED: { label: 'Đã chia đoạn', cls: 'bg-violet-50 text-violet-700 border-violet-200' },
+  INDEXED: { label: 'Đã nạp', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  SKIPPED: { label: 'Bỏ qua', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
+  ERROR: { label: 'Lỗi', cls: 'bg-red-50 text-red-700 border-red-200' },
+};
+
+/** Lý do trong hàng chờ xem lại (skip_reason / NEEDS_REVIEW / ERROR_<bước>) */
+export const REVIEW_REASON_LABELS: Record<string, string> = {
+  NEEDS_REVIEW: 'LLM có dấu hiệu sai / thiếu',
+  IMAGE_ONLY: 'Nội dung nằm trong ảnh',
+  EMPTY: 'Gần như không có chữ',
+  HUB: 'Chỉ có link điều hướng',
+  LLM_EMPTY: 'LLM đánh giá không có thông tin',
+  NOT_VIETNAMESE: 'Không phải tiếng Việt',
+  DUPLICATE: 'Trùng trang khác',
+  EXPIRED: 'Đã hết hạn',
+};
+export const reviewReasonLabel = (reason: string) =>
+  REVIEW_REASON_LABELS[reason] || (reason.startsWith('ERROR_') ? `Lỗi ở bước ${reason.slice(6).toLowerCase()}` : reason);
+
+export const PROMO_STATE_LABELS: Record<string, string> = {
+  active: 'Đang chạy',
+  upcoming: 'Sắp tới',
+  expired: 'Hết hạn',
+  no_date: 'Không rõ ngày',
+};
+
+/** "yyyy-mm-dd" → "dd/mm/yyyy" (ngày không giờ — không qua Date để khỏi lệch múi giờ) */
+export const fmtDay = (iso: string | null | undefined) => {
+  if (!iso) return '—';
+  const [year, month, day] = iso.slice(0, 10).split('-');
+  return `${day}/${month}/${year}`;
+};
+
+/** Thời lượng giữa 2 mốc (chưa xong → tới bây giờ) */
+export const fmtDuration = (start: string | null | undefined, end?: string | null) => {
+  if (!start) return '—';
+  const seconds = Math.max(0, Math.round(((end ? new Date(end) : new Date()).getTime() - new Date(start).getTime()) / 1000));
+  if (seconds < 60) return `${seconds} giây`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} phút ${seconds % 60} giây`;
+  return `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`;
+};

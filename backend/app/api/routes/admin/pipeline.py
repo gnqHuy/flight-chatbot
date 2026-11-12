@@ -133,7 +133,10 @@ def list_runs(db: DB, status_filter: Annotated[Optional[str], Query(alias="statu
     query = select(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(limit)
     if status_filter:
         query = query.where(PipelineRun.status == status_filter)
-    return {"items": [_run_summary(run) for run in db.exec(query).all()]}
+    runs = db.exec(query).all()
+    emails = _requester_emails(db, runs)
+    return {"items": [{**_run_summary(run), "llm_tokens_used": run.llm_tokens_used,
+                       "requester_email": emails.get(run.requested_by)} for run in runs]}
 
 
 @router.get("/runs/{run_id}")
@@ -203,6 +206,14 @@ def _run_summary(run: PipelineRun) -> dict:
             "queued_at": run.queued_at, "started_at": run.started_at, "finished_at": run.finished_at,
             "heartbeat_at": run.heartbeat_at,
             "requested_by": str(run.requested_by) if isinstance(run.requested_by, uuid.UUID) else None}
+
+
+def _requester_emails(db: Session, runs: list[PipelineRun]) -> dict:
+    """users.id → email cho bảng lịch sử (1 truy vấn cho cả trang, không 1 truy vấn / dòng)."""
+    user_ids = {run.requested_by for run in runs if run.requested_by}
+    if not user_ids:
+        return {}
+    return {user.id: user.email for user in db.exec(select(User).where(User.id.in_(user_ids))).all()}
 
 
 def _event_json(event: PipelineEvent) -> dict:

@@ -3,7 +3,7 @@
 import { ReactNode, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ArrowLeft, LayoutDashboard, MessagesSquare, Plane, ShieldAlert, Users } from 'lucide-react';
+import { ArrowLeft, BadgePercent, Database, LayoutDashboard, MessagesSquare, Plane, ShieldAlert, Users, Workflow } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ADMIN_PREVIEW, PREVIEW_USER } from '@/services/adminPreview';
 
@@ -12,6 +12,9 @@ const NAV = [
   { href: '/admin/conversations', label: 'Hội thoại & Trace', icon: MessagesSquare },
   { href: '/admin/users', label: 'Người dùng', icon: Users },
   { href: '/admin/airlines', label: 'Hãng bay', icon: Plane },
+  { href: '/admin/pipeline', label: 'Pipeline', icon: Workflow },
+  { href: '/admin/kb', label: 'URL & hàng chờ', icon: Database },
+  { href: '/admin/promotions', label: 'Khuyến mãi', icon: BadgePercent },
 ];
 
 /**
