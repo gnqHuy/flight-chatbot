@@ -3,6 +3,9 @@ import { ComponentType } from './enums/ComponentType';
 
 export interface FlightListPayload {
   search_id: string;
+  /** đợt A-1: bộ lọc / sắp xếp đang có trong state lúc tìm → panel vé mở ra đã lọc đúng */
+  filters?: FlightFilters;
+  sort?: FlightSort | null;
 }
 
 /** Bộ lọc backend gửi trong action apply_filters (khớp FE_FILTER_KEYS của filter_sort_flights_node). */
@@ -29,11 +32,88 @@ export interface ErrorPayload {
   msg: string;
 }
 
-export type ChatAction =
-  | { type: ComponentType.FLIGHT_LIST | 'flight_list'; payload: FlightListPayload }
-  | { type: ComponentType.APPLY_FILTERS | 'apply_filters'; payload: ApplyFiltersPayload }
-  | { type: ComponentType.REQUIRE_FLIGHT_SELECTION | 'require_flight_selection'; payload: FlightListPayload }
-  | { type: ComponentType.ERROR | 'error'; payload: ErrorPayload };
+// ── Generative UI (đợt A-1) — khớp backend app/schemas/ui_actions.py ──────────────────────────────────────
+
+export interface LocationSuggestion {
+  iata: string;
+  city: string;
+  airport: string;
+  /** tên không dấu + bí danh ("ha noi", "hn", "sai gon", "hcm"…) để ô tìm kiếm khớp */
+  aliases: string[];
+}
+
+export interface RequireLocationPayload {
+  target_field: 'origin' | 'destination';
+  suggestions: LocationSuggestion[];
+}
+
+export interface RequireAgePayload {
+  count_hint?: number | null;
+}
+
+export interface PromoCardItem {
+  id?: number | null;
+  airline: string;
+  name: string;
+  code?: string | null;
+  discount_text?: string | null;
+  booking_end?: string | null;
+  travel_start?: string | null;
+  travel_end?: string | null;
+  routes: { from: string | null; to: string | null }[];
+  url: string;
+}
+
+export interface ShowPromoCardPayload {
+  /** message: thẻ trong tin nhắn; flight_panel: dải ưu đãi đầu panel danh sách vé */
+  placement: 'message' | 'flight_panel';
+  promos: PromoCardItem[];
+}
+
+export interface SourceItem {
+  title: string;
+  airline?: string | null;
+  url: string;
+}
+
+export interface ShowSourcesPayload {
+  sources: SourceItem[];
+}
+
+/** Khung chung của mọi action (action cũ lưu trước đợt A-1 không có id). */
+interface ActionFrame {
+  id?: string | null;
+  /** form đã gửi → khoá, hiện lựa chọn trong `values` */
+  submitted?: boolean;
+  values?: Record<string, unknown> | null;
+}
+
+export type ChatAction = ActionFrame &
+  (
+    | { type: ComponentType.FLIGHT_LIST | 'flight_list'; payload: FlightListPayload }
+    | { type: ComponentType.APPLY_FILTERS | 'apply_filters'; payload: ApplyFiltersPayload }
+    | { type: ComponentType.REQUIRE_FLIGHT_SELECTION | 'require_flight_selection'; payload: FlightListPayload }
+    | { type: ComponentType.ERROR | 'error'; payload: ErrorPayload }
+    | { type: ComponentType.REQUIRE_LOCATION | 'require_location'; payload: RequireLocationPayload }
+    | { type: ComponentType.REQUIRE_AGE_CONFIRMATION | 'require_age_confirmation'; payload: RequireAgePayload }
+    | { type: ComponentType.SHOW_PROMO_CARD | 'show_promo_card'; payload: ShowPromoCardPayload }
+    | { type: ComponentType.SHOW_SOURCES | 'show_sources'; payload: ShowSourcesPayload }
+  );
+
+/** Action của 1 loại cụ thể (dùng trong component của registry): thành viên union có `type` chứa T.
+ *  (Không dùng Extract<ChatAction, {type: T}>: 'error' khớp sai vì enum cũ khai ERROR = 'ERROR'.) */
+export type ActionOf<T extends string> = ChatAction extends infer A
+  ? A extends { type: infer U }
+    ? T extends U
+      ? A
+      : never
+    : never
+  : never;
+
+/** Bộ lọc panel vé gửi kèm mỗi tin nhắn (ui_context.active_filters) — khớp backend schemas/message.py::ActiveFilters. */
+export interface ActiveFilters extends Omit<FlightFilters, 'travel_class'> {
+  sort_preference?: FlightSort | null;
+}
 
 export interface ChatMessage {
   conversation_id: string;

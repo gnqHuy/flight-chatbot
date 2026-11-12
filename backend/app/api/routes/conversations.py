@@ -13,12 +13,13 @@ from app.database.models.conversation import Conversation
 from app.database.models.user import User
 from app.repositories.conversation_repo import ConversationRepository
 from app.repositories.message_repo import MessageRepository
-from app.schemas.chat_response import ChatResponse, ResumeRequest
+from app.schemas.chat_response import ChatResponse, ResumeRequest, UISubmitRequest
 from app.schemas.conversation import ConversationRead, ConversationTitleUpdate
 from app.database.models.admin_models import MessageFeedback
 from app.database.models.message import Message
 from app.schemas.message import FeedbackBody, MessageCreateBody, MessageRead
-from app.services.chat_service import ChatService
+from app.services import ui_submission
+from app.services.chat_service import ChatService, UIActionAlreadySubmitted, UIActionNotFound
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
 
@@ -112,6 +113,22 @@ async def resume(conversation_id: UUID, body: ResumeRequest, user: CurrentUser,
         result = await service.resume_message(conversation_id, user.id, body.selected_flight_ids)
     except PermissionError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    return ChatResponse(**result)
+
+
+@router.post("/{conversation_id}/ui-submit", response_model=ChatResponse)
+async def ui_submit(conversation_id: UUID, body: UISubmitRequest, user: CurrentUser,
+                    service: Annotated[ChatService, Depends(chat_service)]):
+    """Khách gửi form giao diện (chọn sân bay, tuổi trẻ em) → ghi thẳng vào state, tìm vé lại — không qua LLM tách ý.
+    Trả ChatResponse như 1 tin nhắn bot mới."""
+    try:
+        result = await service.submit_ui_action(conversation_id, user.id, body.action_id, body.type, body.values)
+    except (PermissionError, UIActionNotFound):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy form trong hội thoại này")
+    except UIActionAlreadySubmitted as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    except ui_submission.InvalidSubmission as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e))
     return ChatResponse(**result)
 
 

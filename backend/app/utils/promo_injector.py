@@ -8,9 +8,14 @@ Bản này lọc chính xác trên bảng flight_promotions:
   - đang mở bán (booking_start ≤ hôm nay ≤ booking_end); không rõ hạn → KHÔNG chủ động gợi ý;
   - ngày bay của khách nằm trong khoảng travel_start–travel_end (nếu chương trình có ghi);
   - chặng: khớp routes nếu chương trình liệt kê chặng; nếu không thì khớp phạm vi nội địa/quốc tế.
+
+Generative UI (đợt A-1): trả DỮ LIỆU có cấu trúc (find_promotions) → search_flights dựng thẻ SHOW_PROMO_CARD ở đầu
+panel danh sách vé; LLM chỉ nhận 1 dòng ngắn (promo_hint) để nhắc khéo, không liệt kê lại chi tiết.
+Bản ghi admin ẩn (hidden) bị bỏ; trường admin sửa tay đã nằm sẵn trong cột (manual_overrides áp lúc chunk / sửa).
 """
 import json
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from sqlmodel import Session, or_, select
@@ -19,6 +24,7 @@ from app.core.constants import now
 from app.database.database import engine
 from app.database.models.airline import Airline
 from app.database.models.flight_promotion import FlightPromotion
+from app.schemas.ui_actions import PromoCardItem
 from app.services.redis_service import redis_service
 
 VN_AIRPORTS = {"HAN", "SGN", "DAD", "PQC", "CXR", "DLI", "HPH", "HUI", "UIH", "VCA", "VII", "THD", "BMV", "VDH",
@@ -61,27 +67,34 @@ def _travel_ok(p: FlightPromotion, day: date | None) -> bool:
     return (not p.travel_start_date or p.travel_start_date <= day) and (not p.travel_end_date or day <= p.travel_end_date)
 
 
-def check_and_inject_promos(current_search_id: str, filters: dict | None = None) -> str:
+@dataclass
+class MatchedPromo:
+    promo: FlightPromotion
+    airline: str                 # mã hãng (VN / VJ)
+
+
+def find_promotions(current_search_id: str | None, filters: dict | None = None) -> list[MatchedPromo]:
+    """Khuyến mãi CÒN HẠN của các hãng trong kết quả tìm vé, KHỚP chặng / ngày bay (tối đa MAX_PER_AIRLINE / hãng)."""
     if not current_search_id or current_search_id == "CLEAR":
-        return ""
+        return []
     cached = redis_service.get_flight_offers(current_search_id)
     if not cached:
-        return ""
+        return []
     flights = json.loads(cached) if isinstance(cached, str) else cached
     codes = {str(a).upper() for f in (flights or [])[:5] for a in f.get("airlines", [])}
     if not codes:
-        return ""
+        return []
     filters = filters or {}
     origin = (filters.get("origin") or "").upper() or None
     dest = (filters.get("destination") or "").upper() or None
     day = _parse_day(filters.get("departure_date"))
     today = now().date()
 
-    msgs = []
+    matches: list[MatchedPromo] = []
     with Session(engine) as s:
         airlines = {a.id: a.code for a in s.exec(select(Airline).where(Airline.code.in_(list(codes)))).all()}
         if not airlines:
-            return ""
+            return []
         rows = s.exec(select(FlightPromotion)
                       .where(FlightPromotion.airline_id.in_(list(airlines)))
                       .where(FlightPromotion.hidden == False)  # noqa: E712 — admin ẩn khuyến mãi
@@ -95,14 +108,25 @@ def check_and_inject_promos(current_search_id: str, filters: dict | None = None)
             if per.get(p.airline_id, 0) >= MAX_PER_AIRLINE or not _route_ok(p, origin, dest) or not _travel_ok(p, day):
                 continue
             per[p.airline_id] = per.get(p.airline_id, 0) + 1
-            code = f" (mã nhập khi thanh toán: {p.promo_code})" if p.promo_code else " (áp dụng trực tiếp)"
-            offer = f" — {p.discount_text}" if p.discount_text else ""
-            msgs.append(f"  + Hãng {airlines[p.airline_id]}: {p.promo_name}{offer}{code}. Đặt trước "
-                        f"{p.booking_end_date.strftime('%d/%m/%Y')}. Điều kiện: {p.conditions}")
-    if not msgs:
-        return ""
-    return ("[THÔNG TIN GỢI Ý KHÁCH HÀNG VỀ KHUYẾN MÃI]\n"
-            "Các hãng trong kết quả trên đang có khuyến mãi CÒN HẠN và KHỚP chặng/ngày bay của khách:\n"
-            + "\n".join(msgs) +
-            "\n\n[YÊU CẦU CHO AI]: Khéo léo nhắc 1–2 khuyến mãi phù hợp nhất ở cuối câu trả lời, tự nhiên như "
-            "nhân viên tư vấn (vd 'Bật mí: hãng X đang có mã Y...'). Không liệt kê máy móc, không bịa thêm điều kiện.")
+            matches.append(MatchedPromo(promo=p, airline=airlines[p.airline_id]))
+    return matches
+
+
+def promo_card_item(promo: FlightPromotion, airline: str) -> PromoCardItem:
+    """1 dòng flight_promotions → 1 thẻ khuyến mãi (dùng chung: dải ưu đãi panel vé + thẻ trong tin nhắn)."""
+    return PromoCardItem(id=promo.id, airline=airline, name=promo.promo_name, code=promo.promo_code or None,
+                         discount_text=promo.discount_text or None, booking_end=_iso(promo.booking_end_date),
+                         travel_start=_iso(promo.travel_start_date), travel_end=_iso(promo.travel_end_date),
+                         routes=list(promo.routes or []), url=promo.url)
+
+
+def promo_hint(matches: list[MatchedPromo]) -> str:
+    """1 dòng cho LLM: có khuyến mãi khớp, ĐÃ hiển thị thành thẻ → chỉ nhắc khéo 1 câu, không liệt kê lại."""
+    names = "; ".join(f"{match.airline}: {match.promo.promo_name}" for match in matches)
+    return (f"[THÔNG TIN GỢI Ý KHÁCH HÀNG VỀ KHUYẾN MÃI]: Có {len(matches)} khuyến mãi khớp chặng / ngày bay của khách "
+            f"({names}) — ĐÃ hiển thị thành thẻ ở đầu danh sách vé. Chỉ nhắc khéo 1 câu, KHÔNG liệt kê lại mã, "
+            "mức giảm, điều kiện.")
+
+
+def _iso(day: date | None) -> str | None:
+    return day.isoformat() if day else None

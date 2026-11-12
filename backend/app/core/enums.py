@@ -11,6 +11,11 @@ class ComponentType(str, Enum):
     FLIGHT_LIST = "flight_list"
     REQUIRE_FLIGHT_SELECTION = "require_flight_selection"
     APPLY_FILTERS = "apply_filters"
+    # Generative UI (đợt A-1) — luật trong node sinh ra, không do LLM quyết định
+    REQUIRE_LOCATION = "require_location"
+    REQUIRE_AGE_CONFIRMATION = "require_age_confirmation"
+    SHOW_PROMO_CARD = "show_promo_card"
+    SHOW_SOURCES = "show_sources"
 
 class ChatIntent(str, Enum):
     SEARCH_FLIGHT = "search_flight"

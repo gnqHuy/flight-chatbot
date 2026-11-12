@@ -5,8 +5,26 @@ import ChatWindow from './ChatWindow';
 import FlightListContainer from './FlightListContainer';
 import { X, Ticket, Heart } from 'lucide-react'; // Bổ sung import icon
 import SavedFlightsPanel from './SavedFlightsPanel';
-import { ApplyFiltersPayload, FlightFilters, FlightSort } from '@/types/ChatMessage';
+import {
+  ActiveFilters,
+  ApplyFiltersPayload,
+  FlightFilters,
+  FlightListPayload,
+  FlightSort,
+  PromoCardItem,
+  ShowPromoCardPayload,
+} from '@/types/ChatMessage';
+import { PanelFilterState } from '@/utils/quickFilters';
 import { AIRLINE_TABS, AirlineTab } from './FlightListContainer';
+
+const TAB_IDS = AIRLINE_TABS.map((tab) => tab.id as string);
+
+/** Bộ lọc panel → active_filters gửi backend (travel_class là thông số tìm vé, không phải bộ lọc panel). */
+function toActiveFilters(filters: FlightFilters | null, sort: FlightSort | null): ActiveFilters {
+  const panelOnly: FlightFilters = { ...(filters || {}) };
+  delete panelOnly.travel_class;
+  return { ...panelOnly, ...(sort ? { sort_preference: sort } : {}) };
+}
 
 
 type Props = {
@@ -24,16 +42,32 @@ export default function ChatLayout({ conversationId }: Props) {
   const [activeSort, setActiveSort] = useState<FlightSort | null>(null);
 
   const [isCartOpen, setIsCartOpen] = useState(false);
+  // dải ưu đãi đầu panel vé (SHOW_PROMO_CARD placement="flight_panel" của lượt tìm vé)
+  const [panelPromos, setPanelPromos] = useState<PromoCardItem[]>([]);
+
+  /** Lọc đúng 1 hãng (chip "Chỉ VJ" / chatbot "chỉ Vietjet") → chuyển sang tab hãng đó để thấy ngay kết quả. */
+  const showAirlineTabOf = (filters: FlightFilters | null | undefined) => {
+    const only = filters?.preferred_airlines;
+    if (only?.length === 1 && TAB_IDS.includes(only[0])) setActiveTab(only[0] as AirlineTab);
+  };
+
+  const applyPanelFilters = (filters: FlightFilters | null | undefined, sort: FlightSort | null | undefined) => {
+    setActiveFilters(filters && Object.keys(filters).length ? filters : null);
+    setActiveSort(sort || null);
+    showAirlineTabOf(filters);
+  };
 
   const handleActionDetected = (action: any) => {
     if (!action) return;
     const type = String(action.type).toLowerCase();
 
     if (type === 'flight_list') {
-      if (action.payload?.search_id) {
-        setCurrentSearchId(action.payload.search_id);
-        setActiveFilters(null);                 // danh sách vé mới → bỏ bộ lọc của lần trước
-        setActiveSort(null);
+      const payload = action.payload as FlightListPayload | undefined;
+      if (payload?.search_id) {
+        setCurrentSearchId(payload.search_id);
+        // danh sách vé mới: bộ lọc = bộ lọc đang có trong state lúc tìm (không có → bỏ lọc cũ); ưu đãi cũ bỏ
+        applyPanelFilters(payload.filters, payload.sort);
+        setPanelPromos([]);
         setIsWorkspaceOpen(true);
       }
     }
@@ -42,12 +76,19 @@ export default function ChatLayout({ conversationId }: Props) {
       const payload = action.payload as ApplyFiltersPayload | undefined;
       if (payload?.search_id) {
         setCurrentSearchId(payload.search_id);
-        setActiveFilters(payload.filters || null);
-        setActiveSort(payload.sort || null);
+        applyPanelFilters(payload.filters, payload.sort);
         setIsWorkspaceOpen(true);
       }
     }
+
+    if (type === 'show_promo_card') {
+      const payload = action.payload as ShowPromoCardPayload | undefined;
+      if (payload?.placement === 'flight_panel') setPanelPromos(payload.promos || []);
+    }
   };
+
+  /** Chip lọc nhanh trên panel — lọc client-side; tin nhắn sau sẽ gửi bộ lọc này cho backend (active_filters). */
+  const handlePanelFilters = (state: PanelFilterState) => applyPanelFilters(state.filters, state.sort);
 
   const handlePromptClick = (promptText: string) => {
     setExternalTrigger(`${promptText} `);
@@ -95,6 +136,7 @@ export default function ChatLayout({ conversationId }: Props) {
           conversationId={conversationId}
           onActionDetected={handleActionDetected}
           externalInputTrigger={externalTrigger}
+          activeFilters={currentSearchId ? toActiveFilters(activeFilters, activeSort) : null}
         />
       </div>
 
@@ -151,10 +193,9 @@ export default function ChatLayout({ conversationId }: Props) {
                 activeTab={activeTab}
                 initialFilters={activeFilters}
                 initialSort={activeSort}
-                onClearFilters={() => {
-                  setActiveFilters(null);
-                  setActiveSort(null);
-                }}
+                onClearFilters={() => applyPanelFilters(null, null)}
+                onChangeFilters={handlePanelFilters}
+                promos={panelPromos}
                 onAskAI={handlePromptClick}
                 onCompareComplete={handleCompareComplete}
               />

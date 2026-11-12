@@ -4,9 +4,11 @@ import { useEffect, useState, useMemo } from 'react';
 import FlightOfferCard from './FlightOfferCard';
 import { FlightOffer } from '@/types/FlightOffer';
 import { chatAPI } from '@/services/chatAPI';
-import { Heart, Scale, Loader2, ListFilter, X } from 'lucide-react';
-import { FlightFilters, FlightSort } from '@/types/ChatMessage';
+import { Heart, Scale, Loader2, ListFilter, X, BadgePercent, ChevronDown, ChevronUp } from 'lucide-react';
+import { FlightFilters, FlightSort, PromoCardItem } from '@/types/ChatMessage';
 import { applyFlightFilters, hasActiveFilters } from '@/utils/flightFilters';
+import { PanelFilterState, quickChips } from '@/utils/quickFilters';
+import PromoCards from './chat-ui/PromoCards';
 
 /** Hãng chatbot hỗ trợ (khớp backend core/constants.py::SUPPORTED_AIRLINES — đã gỡ Bamboo/QH). */
 export const AIRLINE_TABS = [
@@ -31,6 +33,10 @@ type Props = {
   initialFilters?: FlightFilters | null;
   initialSort?: FlightSort | null;
   onClearFilters?: () => void;
+  /** chip lọc nhanh đổi bộ lọc / sắp xếp (lọc client-side, ChatLayout giữ trạng thái) */
+  onChangeFilters?: (state: PanelFilterState) => void;
+  /** khuyến mãi khớp chặng của lượt tìm vé (SHOW_PROMO_CARD placement="flight_panel") */
+  promos?: PromoCardItem[];
   onAskAI: (prompt: string) => void;
   onCompareComplete?: (botResponse: any) => void;
 };
@@ -42,9 +48,12 @@ const FlightListContainer = ({
   initialFilters,
   initialSort,
   onClearFilters,
+  onChangeFilters,
+  promos = [],
   onAskAI,
   onCompareComplete,
 }: Props) => {
+  const [promosOpen, setPromosOpen] = useState(false);
   const [allFlights, setAllFlights] = useState<FlightOffer[]>([]);
   const [loading, setLoading] = useState(true);
   const [isComparing, setIsComparing] = useState(false);
@@ -90,6 +99,44 @@ const FlightListContainer = ({
   }, [allFlights, activeTab, initialFilters, initialSort]);
 
   const filtersActive = hasActiveFilters(initialFilters, initialSort);
+  // chip tính trên MỌI vé của lượt tìm (không chỉ tab đang xem): "Chỉ VN / Chỉ VJ" cần biết có cả 2 hãng
+  const panelState: PanelFilterState = { filters: initialFilters || {}, sort: initialSort || null };
+  const chips = quickChips(allFlights, panelState);
+  const chipRow = chips.length ? (
+    <div className="mb-2 flex flex-wrap gap-1.5">
+      {chips.map((chip) => (
+        <button
+          key={chip.key}
+          type="button"
+          onClick={() => onChangeFilters?.(chip.toggle(panelState))}
+          className={`rounded-full border px-3 py-1 text-[13px] font-medium transition-colors ${
+            chip.active ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-primary/50'
+          }`}
+        >
+          {chip.label}
+        </button>
+      ))}
+    </div>
+  ) : null;
+  const promoStrip = promos.length ? (
+    <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50">
+      <button
+        type="button"
+        onClick={() => setPromosOpen(!promosOpen)}
+        className="flex w-full items-center justify-between px-3 py-2 text-sm font-medium text-amber-800"
+      >
+        <span className="flex items-center gap-2">
+          <BadgePercent size={16} /> Có {promos.length} ưu đãi cho chặng này
+        </span>
+        {promosOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </button>
+      {promosOpen && (
+        <div className="px-3 pb-3">
+          <PromoCards promos={promos} />
+        </div>
+      )}
+    </div>
+  ) : null;
   const filterBar = filtersActive ? (
     <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
       <span className="flex items-center gap-2">
@@ -202,6 +249,8 @@ const FlightListContainer = ({
   if (displayedFlights.length === 0) {
     return (
       <div className="flex h-full flex-col">
+        {promoStrip}
+        {chipRow}
         {filterBar}
         <div className="flex flex-1 items-center justify-center text-center">
           <div className="rounded-2xl border border-slate-100 bg-white p-8 shadow-sm">
@@ -220,6 +269,8 @@ const FlightListContainer = ({
 
   return (
     <div className="relative flex flex-col gap-2 pb-24">
+      {promoStrip}
+      {chipRow}
       {filterBar}
       {displayedFlights.map((flight, idx) => {
         const flightId = flight.id || `flight-${idx}`;

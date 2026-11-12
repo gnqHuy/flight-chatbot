@@ -18,6 +18,9 @@ from app.core.constants import MAX_STORED_HISTORY
 from app.core.enums import ChatIntent
 
 CLEAR = "CLEAR"
+# merge_dicts: {REPLACE: giá trị} → GHI ĐÈ thay vì cộng dồn (preferred/excluded_airlines mặc định cộng dồn). Dùng khi
+# panel vé gửi toàn bộ bộ lọc đang áp (chat_service, ui_context.active_filters) — panel là nguồn đúng.
+REPLACE = "__replace__"
 IntentLike = Union[ChatIntent, str]
 
 
@@ -71,10 +74,16 @@ def normalize_date(value, today: date):
         return value
 
 
+def replace_value(value) -> dict:
+    return {REPLACE: value}
+
+
 def merge_dicts(left: dict, right: dict) -> dict:
     merged = dict(left or {})
     for k, v in (right or {}).items():
-        if v == CLEAR or v == [CLEAR]:
+        if isinstance(v, dict) and REPLACE in v:
+            merged[k] = v[REPLACE]
+        elif v == CLEAR or v == [CLEAR]:
             merged.pop(k, None)
         elif v is not None:
             if isinstance(v, list) and k in ("preferred_airlines", "excluded_airlines"):

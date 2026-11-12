@@ -1,5 +1,4 @@
-import realApi from '@/utils/api';
-import { ADMIN_PREVIEW, previewApi } from '@/services/adminPreview';
+import api from '@/utils/api';
 import type {
   AdminConversationDetail,
   AdminConversationRow,
@@ -31,9 +30,6 @@ import type {
   UrlTrace,
   WorkerStatus,
 } from '@/types/Admin';
-
-// Chế độ xem trước (NEXT_PUBLIC_ADMIN_PREVIEW=1) → dữ liệu mẫu, không gọi backend
-const api = ADMIN_PREVIEW ? previewApi : realApi;
 
 export type Period = { from?: string; to?: string; airline?: string };
 

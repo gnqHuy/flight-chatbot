@@ -17,6 +17,9 @@ Lỗi bản cũ:
 
 Đợt admin 4: lõi tìm + gom chương trình + dựng context tách sang rag/retrieval.py (dùng chung với trang thử
 truy vấn của admin). Admin ẩn khuyến mãi → retrieval bỏ chương trình đó.
+
+Generative UI (đợt A-1): chương trình có dòng flight_promotions → thẻ SHOW_PROMO_CARD trong tin nhắn (đã bỏ bản
+ẩn; trường admin sửa tay đã nằm trong cột).
 """
 
 import logging
@@ -26,9 +29,12 @@ from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES
 from app.core.constants import SUPPORTED_AIRLINES_SET
 from app.core.enums import ChatIntent
+from app.schemas.ui_actions import new_promo_card
+from app.utils.promo_injector import promo_card_item
 from app.utils.helpers import consume_task, intent_of
 
 logger = logging.getLogger(__name__)
+PROMO_IN_MESSAGE = "message"
 
 
 def _current_task(state: ChatState):
@@ -52,4 +58,7 @@ async def promo_retrieval_node(state: ChatState) -> dict:
     output = {"node_results": [result.context], "tasks": remaining}
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
+    if result.programs:
+        cards = [promo_card_item(promo, airline) for airline, promo in result.programs]
+        output["ui_actions"] = [new_promo_card(PROMO_IN_MESSAGE, cards)]
     return output

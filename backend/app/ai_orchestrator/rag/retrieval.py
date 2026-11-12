@@ -73,6 +73,9 @@ class RetrievalResult:
     context: str
     candidates: list[Candidate] = field(default_factory=list)
     trace: dict | None = None   # None: lỗi → node không gửi "_trace" (giữ như trước)
+    # luồng khuyến mãi: (mã hãng, dòng flight_promotions) của các chương trình đưa vào context, theo thứ tự
+    # → node dựng thẻ SHOW_PROMO_CARD (chương trình chưa có dòng flight_promotions không có thẻ)
+    programs: list[tuple[str, FlightPromotion]] = field(default_factory=list)
 
 
 async def retrieve(query: str, categories: list[str], airlines: list[str], scope: str | None = None,
@@ -204,6 +207,7 @@ async def _retrieve_promotions(query: str, airlines: list[str], top_k: int) -> R
         result.trace = {"retrieved": []}
         return result
     result.context = _promo_context(query, order, chunks, promos)
+    result.programs = [(chunks[uid][0].get("airline") or "", promos[uid]) for uid in order if uid in promos]
     result.trace = {"retrieved": [
         {"chunk_id": payload.get("chunk_id"), "airline": payload.get("airline"), "section": payload.get("section"),
          "url": payload.get("source_url"), "category": "promotion", "dense": None, "rerank": None, "used": True}

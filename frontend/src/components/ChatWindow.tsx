@@ -1,7 +1,7 @@
 'use client';
 
 import { chatAPI } from '@/services/chatAPI';
-import { ChatAction, ChatMessage, actionsOf } from '@/types/ChatMessage';
+import { ActiveFilters, ChatAction, ChatMessage, actionsOf } from '@/types/ChatMessage';
 import { Role } from '@/types/enums/Role';
 import { useState, useRef, useEffect } from 'react';
 import MessageItem from './MessageItem';
@@ -13,7 +13,41 @@ type Props = {
   conversationId?: string;
   onActionDetected?: (action: any) => void;
   externalInputTrigger?: string;
+  /** bộ lọc panel vé đang áp (null = panel không mở) — gửi kèm mỗi tin nhắn để backend đồng bộ state */
+  activeFilters?: ActiveFilters | null;
 };
+
+/** Action cần dựng lại panel vé khi tải lịch sử (danh sách vé, bộ lọc, dải ưu đãi) — phát lại theo đúng thứ tự. */
+const PANEL_ACTION_TYPES = ['flight_list', 'apply_filters', 'show_promo_card'];
+
+/** Phản hồi của POST …/messages, …/ui-submit, …/resume (backend ChatResponse). */
+type ChatReply = Partial<Pick<ChatMessage, 'message_id' | 'role' | 'intent' | 'action' | 'ui_actions' | 'created_at'>> & {
+  content: string;
+};
+
+/** Phản hồi chat → tin nhắn bot hiển thị. */
+function toBotMessage(conversationId: string, data: ChatReply): ChatMessage {
+  return {
+    conversation_id: conversationId,
+    message_id: data.message_id || (Date.now() + 1).toString(),
+    content: data.content,
+    role: data.role || Role.ASSISTANT,
+    intent: data.intent || '',
+    action: data.action || null,
+    ui_actions: data.ui_actions || null,
+    created_at: data.created_at || new Date().toISOString(),
+  };
+}
+
+/** Đánh dấu form đã gửi trong danh sách tin nhắn (khoá form, hiện lựa chọn) mà không cần tải lại lịch sử. */
+function markSubmitted(messages: ChatMessage[], actionId: string, values: Record<string, unknown>): ChatMessage[] {
+  const mark = (action: ChatAction | null) => (action && action.id === actionId ? { ...action, submitted: true, values } : action);
+  return messages.map((message) => ({
+    ...message,
+    action: mark(message.action),
+    ui_actions: message.ui_actions ? message.ui_actions.map((action) => mark(action)!) : message.ui_actions,
+  }));
+}
 
 const suggestions = [
   'Tìm vé máy bay từ Hà Nội đi Đà Nẵng vào ngày mai',
@@ -21,7 +55,7 @@ const suggestions = [
   'Khuyến mãi vé máy bay tháng này',
 ];
 
-const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externalInputTrigger }: Props) => {
+const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externalInputTrigger, activeFilters }: Props) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
@@ -46,14 +80,13 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
         const history = raw.map((m) => ({ ...m, message_id: m.message_id || m.id || '' }));
         setMessages(history);
 
-        // action danh sách vé / bộ lọc mới nhất của hội thoại → mở lại đúng danh sách (kèm bộ lọc nếu có)
-        const latestListAction = history
-          .flatMap((msg) => actionsOf(msg))
-          .filter((action) => ['flight_list', 'apply_filters'].includes(String(action.type)))
-          .pop();
-
-        if (latestListAction && onActionDetected) {
-          onActionDetected(latestListAction);
+        // phát lại action của panel vé theo thứ tự: flight_list mới reset panel, apply_filters / dải ưu đãi áp sau
+        // → panel về đúng trạng thái cuối (danh sách vé mới nhất + bộ lọc + ưu đãi của lượt tìm đó)
+        if (onActionDetected) {
+          history
+            .flatMap((msg) => actionsOf(msg))
+            .filter((action) => PANEL_ACTION_TYPES.includes(String(action.type)))
+            .forEach((action) => onActionDetected(action));
         }
       } catch (error) {
         console.error(error);
@@ -90,25 +123,8 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
     setIsSending(true);
 
     try {
-      const data = await chatAPI.sendMessage(conversationId, textToSend);
-
-      const botMsg: ChatMessage = {
-        conversation_id: conversationId,
-        message_id: data.message_id || (Date.now() + 1).toString(),
-        content: data.content,
-        role: data.role || Role.ASSISTANT,
-        intent: data.intent || '',
-        action: data.action || null,
-        ui_actions: data.ui_actions || null,
-        created_at: data.created_at || new Date().toISOString(),
-      };
-
-      setMessages((prev) => [...prev, botMsg]);
-
-      // theo thứ tự: flight_list mở danh sách vé mới, apply_filters sau đó áp bộ lọc lên chính danh sách đó
-      if (onActionDetected) {
-        actionsOf(botMsg).forEach((action: ChatAction) => onActionDetected(action));
-      }
+      const data = await chatAPI.sendMessage(conversationId, textToSend, activeFilters);
+      showBotReply(toBotMessage(conversationId, data));
     } catch {
       setMessages((prev) => [
         ...prev,
@@ -122,6 +138,27 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
           created_at: new Date().toISOString(),
         },
       ]);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const showBotReply = (botMsg: ChatMessage) => {
+    setMessages((prev) => [...prev, botMsg]);
+    // theo thứ tự: flight_list mở danh sách vé mới, apply_filters sau đó áp bộ lọc lên chính danh sách đó
+    if (onActionDetected) {
+      actionsOf(botMsg).forEach((action: ChatAction) => onActionDetected(action));
+    }
+  };
+
+  /** Form giao diện (chọn sân bay, tuổi) → ui-submit: không qua ô chat, backend tìm vé lại. Lỗi → form tự hiện. */
+  const handleFormSubmit = async (action: ChatAction, values: Record<string, unknown>) => {
+    if (!conversationId || !action.id) throw new Error('Form không hợp lệ');
+    setIsSending(true);
+    try {
+      const data = await chatAPI.uiSubmit(conversationId, action.id, String(action.type), values);
+      setMessages((prev) => markSubmitted(prev, action.id!, values));
+      showBotReply(toBotMessage(conversationId, data));
     } finally {
       setIsSending(false);
     }
@@ -162,9 +199,10 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
 
                 {actionsOf(msg).map((action, index) => (
                   <ActionRenderer
-                    key={`${msg.message_id}-action-${index}`}
+                    key={action.id || `${msg.message_id}-action-${index}`}
                     action={action}
                     onViewFlightList={() => onActionDetected?.(action)}
+                    onSubmit={handleFormSubmit}
                   />
                 ))}
               </div>

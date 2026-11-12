@@ -1,11 +1,11 @@
+from typing import Any, Dict, List, Optional
 from uuid import UUID
-from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any, List
-from app.core.enums import ChatIntent, ChatRole, ComponentType
 
-class ClientAction(BaseModel):
-    type: ComponentType = ComponentType.NONE
-    payload: Dict[str, Any] = Field(default_factory=dict) 
+from pydantic import BaseModel, Field
+
+from app.core.enums import ChatRole
+from app.schemas.ui_actions import UIAction
+
 
 class ChatResponse(BaseModel):
     conversation_id: UUID
@@ -13,8 +13,17 @@ class ChatResponse(BaseModel):
     role: ChatRole
     content: str
     slots: Dict[str, Any] = Field(default_factory=dict)
-    action: Optional[ClientAction] = None            # = phần tử cuối của ui_actions (tương thích ngược)
-    ui_actions: List[ClientAction] = Field(default_factory=list)   # mọi action giao diện của lượt, theo thứ tự
+    action: Optional[UIAction] = None            # = phần tử cuối của ui_actions (tương thích ngược)
+    ui_actions: List[UIAction] = Field(default_factory=list)   # mọi action giao diện của lượt, theo thứ tự
+
 
 class ResumeRequest(BaseModel):
     selected_flight_ids: List[str]
+
+
+class UISubmitRequest(BaseModel):
+    """Khách gửi form giao diện (Generative UI) — xem schemas/ui_actions.py.
+    REQUIRE_LOCATION: values = {"iata": "HAN"}; REQUIRE_AGE_CONFIRMATION: values = {"ages": [1, 7]}."""
+    action_id: str
+    type: str
+    values: Dict[str, Any] = Field(default_factory=dict)

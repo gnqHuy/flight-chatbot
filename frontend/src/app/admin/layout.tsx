@@ -17,7 +17,6 @@ import {
   Workflow,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { ADMIN_PREVIEW, PREVIEW_USER } from '@/services/adminPreview';
 
 const NAV = [
   { href: '/admin', label: 'Tổng quan', icon: LayoutDashboard, exact: true },
@@ -36,10 +35,7 @@ const NAV = [
  * (mọi API /admin/* trả 403 nếu không phải admin).
  */
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  const auth = useAuth();
-  // Xem trước: bỏ qua đăng nhập + kiểm tra quyền, dùng user giả (xem services/adminPreview.ts)
-  const user = ADMIN_PREVIEW ? { ...PREVIEW_USER, ...auth.user, role: 'admin' as const } : auth.user;
-  const isLoading = ADMIN_PREVIEW ? false : auth.isLoading;
+  const { user, isLoading } = useAuth();
   const router = useRouter();
   const pathname = usePathname() || '';
 
@@ -102,11 +98,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <div className="h-full min-w-0 flex-1 overflow-y-auto">
-        {ADMIN_PREVIEW && (
-          <div className="sticky top-0 z-20 border-b border-amber-200 bg-amber-50 px-6 py-1.5 text-xs text-amber-800">
-            Chế độ xem trước — dữ liệu mẫu, không gọi backend. Tắt bằng cách xóa NEXT_PUBLIC_ADMIN_PREVIEW trong .env.local.
-          </div>
-        )}
         {children}
       </div>
     </div>

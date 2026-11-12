@@ -1,4 +1,4 @@
-import { ChatMessage } from '@/types/ChatMessage';
+import { ActiveFilters, ChatMessage } from '@/types/ChatMessage';
 import { FlightOffer } from '@/types/FlightOffer';
 import api from '@/utils/api';
 
@@ -8,10 +8,18 @@ export const chatAPI = {
     return res.data;
   },
 
-  sendMessage: async (conversationId: string, content: string) => {
+  /** activeFilters: bộ lọc panel vé đang áp (chỉ gửi khi panel đang mở) → backend ghi đè bộ lọc hiển thị trong state */
+  sendMessage: async (conversationId: string, content: string, activeFilters?: ActiveFilters | null) => {
     const res = await api.post(`/conversations/${conversationId}/messages`, {
       message: content,
+      ...(activeFilters ? { ui_context: { active_filters: activeFilters } } : {}),
     });
+    return res.data;
+  },
+
+  /** Gửi form giao diện (chọn sân bay, tuổi trẻ em) → backend tìm vé lại, trả như 1 tin nhắn bot mới. */
+  uiSubmit: async (conversationId: string, actionId: string, type: string, values: Record<string, unknown>) => {
+    const res = await api.post(`/conversations/${conversationId}/ui-submit`, { action_id: actionId, type, values });
     return res.data;
   },
 

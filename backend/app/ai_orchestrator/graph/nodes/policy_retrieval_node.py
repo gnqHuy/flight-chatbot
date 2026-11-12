@@ -18,6 +18,8 @@ Lỗi bản cũ:
 
 Đợt admin 4: lõi tìm + rerank + dựng context tách sang rag/retrieval.py (dùng chung với trang thử truy vấn
 của admin). Node chỉ còn: đọc task → dựng câu truy vấn, hãng, phạm vi → retrieve() → trả node_results.
+
+Generative UI (đợt A-1): các trang chứa chunk ĐÃ đưa cho LLM → thẻ SHOW_SOURCES (tối đa 3, bỏ trùng URL).
 """
 
 import logging
@@ -25,8 +27,10 @@ import logging
 from app.ai_orchestrator.graph.state import ChatState
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
+from app.ai_orchestrator.rag.sources import sources_from_candidates
 from app.core.constants import SUPPORTED_AIRLINES_SET
 from app.core.enums import ChatIntent
+from app.schemas.ui_actions import new_sources
 from app.utils.helpers import consume_task, intent_of
 
 logger = logging.getLogger(__name__)
@@ -59,4 +63,7 @@ async def policy_retrieval_node(state: ChatState) -> dict:
     output = {"node_results": [result.context], "tasks": remaining}
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
+    sources = sources_from_candidates(result.candidates) if result.status == "ok" else []
+    if sources:
+        output["ui_actions"] = [new_sources(sources)]
     return output

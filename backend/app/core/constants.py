@@ -38,6 +38,7 @@ class ContextTag:
     SYS_NOT_FOUND = "[KHÔNG TÌM THẤY CHUYẾN BAY]"
     SYS_ERROR = "[TRỤC TRẶC HỆ THỐNG]"
     MISC_INFO = "[THÔNG TIN BỔ SUNG]"
+    UI_SHOWN = "[GIAO DIỆN ĐÃ HIỂN THỊ]"      # final node báo LLM các thẻ / form đã có → không lặp lại bằng chữ
 
 
 class ValidationTag:
