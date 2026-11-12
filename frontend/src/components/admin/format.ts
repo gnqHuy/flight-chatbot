@@ -69,8 +69,25 @@ export const STAGE_LABELS: Record<string, string> = {
   index: 'Nạp Qdrant',
 };
 
-/** Hãng chạy pipeline — giữ QH: kho tri thức vẫn crawl Bamboo dù chatbot chưa hỗ trợ tìm vé QH. */
-export const PIPELINE_AIRLINES = ['VN', 'VJ', 'QH'] as const;
+/** Hãng chạy pipeline = hãng có adapter website ở backend (data_pipeline/airlines/registry.py). */
+export const PIPELINE_AIRLINES = ['VN', 'VJ'] as const;
+
+/** Chỉ số luồng khuyến mãi theo hãng (= backend promo/run.py AirlinePromoReport), theo thứ tự hiển thị. */
+export const PROMO_METRIC_LABELS: Record<string, string> = {
+  found: 'Tìm thấy',
+  duplicates: 'Trùng URL',
+  live: 'Đang chạy',
+  new: 'Mới',
+  reactivated: 'Bật lại',
+  changed: 'Nội dung đổi',
+  unchanged: 'Không đổi',
+  skipped: 'Extract bỏ',
+  deactivated_gone: 'Tắt (đã gỡ)',
+  deactivated_expired: 'Tắt (hết hạn)',
+  expired_off: 'Hết hạn, giữ tắt',
+  protected: 'Giữ (sửa tay)',
+  tokens: 'Token format',
+};
 
 /** = backend config.CATEGORY_LABEL (+ exclude) */
 export const CATEGORY_LABELS: Record<string, string> = {

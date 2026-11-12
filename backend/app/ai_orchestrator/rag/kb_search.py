@@ -38,7 +38,7 @@ def build_filter(categories: list[str], airlines: list[str] | None = None, scope
         must.append(models.FieldCondition(key="airline", match=models.MatchAny(any=airlines)))
     if scope:
         must.append(models.FieldCondition(key="scope", match=models.MatchAny(any=[scope, "both", "unknown"])))
-    # admin ẩn khuyến mãi / tắt URL (data_pipeline/visibility.py). must_not: chunk không có key "hidden"
+    # admin ẩn khuyến mãi / tắt URL (data_pipeline/promo/sync.py). must_not: chunk không có key "hidden"
     # (dữ liệu cũ) vẫn được trả về
     hidden = models.FieldCondition(key="hidden", match=models.MatchValue(value=True))
     return models.Filter(must=must, must_not=[hidden])

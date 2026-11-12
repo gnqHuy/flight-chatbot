@@ -4,9 +4,8 @@ Thẻ "Nguồn" (SHOW_SOURCES) dưới câu trả lời chính sách: các trang
 Chuẩn hoá URL trước khi bỏ trùng:
   - bỏ phần "#…": các URL dạng support/faq#<nhóm>, monthly-offers#<slug> là định danh TỰ ĐẶT của pipeline (FAQ
     chép tay, popup khuyến mãi) — trình duyệt mở đúng trang gốc, mảnh "#slug" không có trên website hãng.
-  - Vietjet: link mở bằng host newweb.vietjetair.com (người dùng chọn 11/2026). Lưu ý: discovery/sites.py ghi newweb
-    là site thử nghiệm khi CRAWL (HTML tĩnh rỗng) — chỉ ảnh hưởng crawler, không ảnh hưởng người dùng mở bằng trình
-    duyệt. Đổi host tại VJ_LINK_HOST nếu cần.
+  - Vietjet: link mở bằng host newweb.vietjetair.com (người dùng chọn 11/2026; pipeline cũng lưu URL VJ theo host
+    này — data_pipeline/airlines/vj.py). Đổi host tại VJ_LINK_HOST nếu cần.
 """
 from urllib.parse import urlsplit, urlunsplit
 

@@ -49,7 +49,7 @@ class AnalysisCriteria(str, Enum):
     AIRLINE_REPUTATION = "AIRLINE" 
 
 class UrlCategory(str, Enum):
-    """Loại nội dung của 1 URL (xem data_pipeline/discovery/categorize.py). Lưu dạng VARCHAR, không dùng ENUM Postgres."""
+    """Loại nội dung của 1 URL (xem data_pipeline/steps/importer.py — phần phân loại). Lưu dạng VARCHAR, không dùng ENUM Postgres."""
     POLICY = "policy"                # chính sách, quy định
     SERVICE = "service"              # dịch vụ, FAQ, hướng dẫn
     TRAVEL_TIP = "travel_tip"        # cẩm nang dạng thủ tục bay

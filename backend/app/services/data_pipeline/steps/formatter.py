@@ -32,9 +32,8 @@ from app.services.data_pipeline.config import (
     LENGTH_RATIO_RANGE, CATEGORY_LABEL,
 )
 from app.services.data_pipeline.options import PipelineOptions
-from app.services.data_pipeline import run_control
+from app.services.data_pipeline import runs
 from app.services.data_pipeline.steps.prompts import PROMO_EXTRA, PROMPT_VERSION, SYSTEM_PROMPT
-from app.services.data_pipeline.steps.vision import IMAGE_TEXT_MARKER
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +74,7 @@ class Formatter:
             nonlocal done
             async with limit:
                 # huỷ: trang chưa bắt đầu thì bỏ qua (vẫn EXTRACTED, lần sau format tiếp); trang đang gọi LLM thì xong nốt
-                if run_control.cancel_requested(self.run_id):
+                if runs.cancel_requested(self.run_id):
                     return
                 try:
                     doc, tokens = await self._format_page(staging, url_row)
@@ -85,12 +84,12 @@ class Formatter:
             # ghi DB tuần tự trong event loop (không await giữa các lệnh session)
             self._save(staging, url_row, doc, tokens, error)
             done += 1
-            run_control.report_progress(self.run_id, "format", done, len(todo))
+            runs.report_progress(self.run_id, "format", done, len(todo))
             if done % PROGRESS_EVERY == 0 or done == len(todo):
                 logger.info("[format] %d/%d (%.0fs) %s", done, len(todo), time.monotonic() - started, self.stats)
 
         await asyncio.gather(*(format_and_save(staging, url_row) for staging, url_row in todo))
-        run_control.raise_if_cancelled(self.run_id)
+        runs.raise_if_cancelled(self.run_id)
         return dict(self.stats)
 
     # ── chọn trang ────────────────────────────────────────────────────────────────────────────────────────────
@@ -173,8 +172,6 @@ class Formatter:
     def _save_doc(self, staging: CrawlerStaging, doc: dict, tokens: int, now: datetime) -> None:
         source = staging.extracted_text or ""
         validation = validate(source, doc)
-        if source.startswith(IMAGE_TEXT_MARKER):
-            validation["issues"].append("from_image")      # chép từ ảnh: không có văn bản gốc để kiểm số → soát tay
         empty = not doc.get("is_substantive", True) or not doc.get("sections")
         if empty:   # trang ngắn → bỏ; trang dài mà LLM bảo rỗng → soát tay, không bỏ âm thầm
             long_page = len(source) >= LLM_EMPTY_MAX_CHARS

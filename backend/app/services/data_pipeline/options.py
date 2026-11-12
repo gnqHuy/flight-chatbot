@@ -6,7 +6,7 @@ Tách khỏi pipeline.py để steps/* import được mà không tạo vòng (p
 """
 from dataclasses import dataclass, field
 
-DEFAULT_AIRLINES = ("VN", "VJ", "QH")
+DEFAULT_AIRLINES = ("VN", "VJ")            # hãng có adapter (airlines/registry.py)
 
 
 @dataclass
@@ -29,6 +29,9 @@ class PipelineOptions:
     # (mọi bước) chỉ xử lý các URL này — người dùng chọn (admin / --url-id). Tách khỏi only_ids: only_ids chỉ lọc
     # fetch (extract … index của --sample / promo vẫn xử lý mọi trang sẵn sàng), url_ids lọc mọi bước.
     url_ids: set[int] | None = None
+    # (fetch) tải lại cả trang đã có, nhưng trang đã đi tiếp (FORMATTED…INDEXED) GIỮ trạng thái → extract (--force)
+    # so content_hash: không đổi → giữ nguyên, khỏi format lại; đổi → EXTRACTED. Dùng ở run promo (promo/run.py).
+    refresh: bool = False
 
     def __post_init__(self):
         self.airlines = [c.upper() for c in self.airlines]

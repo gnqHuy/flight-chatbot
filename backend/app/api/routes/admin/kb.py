@@ -19,8 +19,9 @@ from app.database.models.crawler_url import CrawlerUrl
 from app.database.models.flight_promotion import FlightPromotion
 from app.services.admin import kb as kb_queries
 from app.services.admin.audit import audit
-from app.services.data_pipeline import manual, visibility
-from app.services.data_pipeline.inspect.url_trace import UrlTrace, trace_url
+from app.services.data_pipeline import storage
+from app.services.data_pipeline.promo import sync as promo_sync
+from app.services.data_pipeline.inspect import UrlTrace, trace_url
 
 router = APIRouter(prefix="/kb")
 DB = Annotated[Session, Depends(get_session)]
@@ -92,8 +93,8 @@ def review_queue(db: DB):
 @router.post("/urls", status_code=status.HTTP_201_CREATED)
 def add_urls(body: AddUrlsRequest, db: DB, user: AdminUser):
     try:
-        result = manual.add_urls(db, body.airline_code, body.urls, body.category.value)
-    except manual.UnknownAirlineError as e:
+        result = storage.add_urls(db, body.airline_code, body.urls, body.category.value)
+    except storage.UnknownAirlineError as e:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
     audit(db, user.id, "kb.url.add", target=body.airline_code.upper(), added=result.added, ids=result.ids,
           category=body.category.value)
@@ -115,7 +116,7 @@ def patch_url(url_id: int, body: UrlPatch, db: DB, user: AdminUser):
     db.commit()
     qdrant_synced = None
     if "is_active" in changes:          # tắt URL → chatbot không dùng chunk của nó nữa (không xoá dữ liệu)
-        qdrant_synced = visibility.update_url_payload(db, url_id, {"hidden": _url_hidden(db, url_row)})
+        qdrant_synced = promo_sync.update_url_payload(db, url_id, {"hidden": _url_hidden(db, url_row)})
     audit(db, user.id, "kb.url.update", target=str(url_id), before=before,
           after={"is_active": url_row.is_active, "category": url_row.category})
     note = "Đổi category: chạy lại từ chunk để chunk / Qdrant mang category mới." if "category" in changes else None
@@ -126,7 +127,7 @@ def patch_url(url_id: int, body: UrlPatch, db: DB, user: AdminUser):
 @router.put("/urls/{url_id}/manual-text")
 def put_manual_text(url_id: int, body: ManualText, db: DB, user: AdminUser):
     url_row = _get_url_or_404(db, url_id)
-    staging = manual.write_manual_text(db, url_row, body.text, user_id=user.id)
+    staging = storage.write_manual_text(db, url_row, body.text, user_id=user.id)
     db.commit()
     audit(db, user.id, "kb.url.manual_text", target=str(url_id), text_len=len(body.text))
     return {"id": url_id, "status": staging.status, "locked": staging.locked, "text_len": staging.text_len,
@@ -138,7 +139,7 @@ def unlock_url(url_id: int, db: DB, user: AdminUser):
     url_row = _get_url_or_404(db, url_id)
     if url_row.staging is None or not url_row.staging.locked:
         raise HTTPException(status.HTTP_409_CONFLICT, "URL này không bị khoá")
-    manual.unlock(url_row.staging)
+    storage.unlock(url_row.staging)
     db.add(url_row.staging)
     db.commit()
     audit(db, user.id, "kb.url.unlock", target=str(url_id))
@@ -148,7 +149,7 @@ def unlock_url(url_id: int, db: DB, user: AdminUser):
 @router.post("/urls/{url_id}/rerun", status_code=status.HTTP_201_CREATED)
 def rerun_url(url_id: int, body: RerunRequest, db: DB, user: AdminUser):
     url_row = _get_url_or_404(db, url_id)
-    return enqueue_or_409(db, user, manual.rerun_params(url_row, body.from_stage), action="kb.url.rerun",
+    return enqueue_or_409(db, user, storage.rerun_params(url_row, body.from_stage), action="kb.url.rerun",
                           target=str(url_id))
 
 
@@ -157,7 +158,7 @@ def approve_review(url_id: int, db: DB, user: AdminUser):
     url_row = _get_url_or_404(db, url_id)
     if url_row.staging is None or url_row.staging.status != "NEEDS_REVIEW":
         raise HTTPException(status.HTTP_409_CONFLICT, "URL này không ở trạng thái NEEDS_REVIEW")
-    return enqueue_or_409(db, user, manual.approve_review_params(url_row), action="kb.url.approve_review",
+    return enqueue_or_409(db, user, storage.approve_review_params(url_row), action="kb.url.approve_review",
                           target=str(url_id))
 
 
@@ -172,7 +173,7 @@ def _get_url_or_404(db: Session, url_id: int) -> CrawlerUrl:
 
 def _url_hidden(db: Session, url_row: CrawlerUrl) -> bool:
     promo = db.exec(select(FlightPromotion).where(FlightPromotion.url_id == url_row.id)).first()
-    return visibility.is_hidden(url_row.is_active, bool(promo and promo.hidden))
+    return promo_sync.is_hidden(url_row.is_active, bool(promo and promo.hidden))
 
 
 def _trace_json(trace: UrlTrace) -> dict:

@@ -54,7 +54,7 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex items-center justify-between">
         <h2 className="text-[14px] font-semibold text-slate-800">Chạy pipeline</h2>
-        <AdminButton onClick={() => setConfirming('promo')} title="Đọc trang danh sách khuyến mãi → thêm/tắt bài → fetch … index">
+        <AdminButton onClick={() => setConfirming('promo')} title="Đọc trang danh sách khuyến mãi → thêm/tắt bài → tải lại, chỉ chuẩn hoá bài mới / đổi nội dung">
           <TagIcon size={14} /> Đồng bộ khuyến mãi
         </AdminButton>
       </div>
@@ -112,7 +112,10 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
           {confirming === 'promo' ? (
             <>
               <dt className="text-slate-500">Luồng</dt>
-              <dd>Đọc trang danh sách khuyến mãi → thêm / tắt bài → fetch → extract → format → chunk → index</dd>
+              <dd>
+                Đọc trang danh sách khuyến mãi → thêm / tắt bài → tải lại → trích, so nội dung → chỉ bài mới / đổi mới
+                chuẩn hoá → chunk → index → tắt bài hết hạn
+              </dd>
             </>
           ) : (
             <>
@@ -127,11 +130,13 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
             </>
           )}
           <dt className="text-slate-500">Hãng</dt>
-          <dd>{airlines.length ? airlines.join(', ') : 'VN, VJ, QH'}</dd>
+          <dd>{airlines.length ? airlines.join(', ') : PIPELINE_AIRLINES.join(', ')}</dd>
         </dl>
         {(stages.includes('format') || confirming === 'promo') && (
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
-            Bước format gọi LLM (tốn token) cho mọi trang chưa chuẩn hoá{force ? ' — có force: làm lại cả trang đã xong' : ''}.
+            {confirming === 'promo'
+              ? 'Bước format gọi LLM (tốn token) chỉ cho bài khuyến mãi mới hoặc đổi nội dung.'
+              : `Bước format gọi LLM (tốn token) cho mọi trang chưa chuẩn hoá${force ? ' — có force: làm lại cả trang đã xong' : ''}.`}
           </p>
         )}
       </Modal>

@@ -22,7 +22,7 @@ from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.kb_chunk import KbChunk
 from app.services.data_pipeline.config import EMBED_BATCH, NO_EXPIRY
 from app.services.data_pipeline.options import PipelineOptions
-from app.services.data_pipeline import run_control
+from app.services.data_pipeline import runs
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ class Indexer:
         all_texts = [chunk.embed_text for chunk in self.session.exec(select(KbChunk)).all()]
         avgdl = avg_len(all_texts or [chunk.embed_text for chunk in live])
         for start in range(0, len(live), EMBED_BATCH):
-            if run_control.cancel_requested(self.run_id):
+            if runs.cancel_requested(self.run_id):
                 return start
             batch = live[start:start + EMBED_BATCH]
             client.upsert(COLLECTION_NAME, points=_points(batch, avgdl), wait=True)
@@ -97,7 +97,7 @@ class Indexer:
                 self.session.add(chunk)
             self.session.commit()
             self.stats["chunks"] += len(batch)
-            run_control.report_progress(self.run_id, "index", self.stats["chunks"], len(live))
+            runs.report_progress(self.run_id, "index", self.stats["chunks"], len(live))
             if (start // EMBED_BATCH) % PROGRESS_EVERY_BATCHES == 0:
                 logger.info("[index] %d/%d chunk", self.stats["chunks"], len(live))
         return len(live)
@@ -119,7 +119,7 @@ class Indexer:
         expired_only = set(url_ids) - set(live_url_order)          # trang chỉ còn chunk hết hạn: xử lý như thường
         self._mark_pages(sorted(complete | expired_only), complete, stamp)
         logger.info("[index] huỷ: %d trang đã nạp đủ, %d trang để lần chạy sau", len(complete), len(not_finished))
-        raise run_control.RunCancelled("Đã huỷ theo yêu cầu")
+        raise runs.RunCancelled("Đã huỷ theo yêu cầu")
 
     def _mark_pages(self, url_ids: list[int], live_url_ids: set[int], stamp: datetime) -> None:
         """Trang có chunk còn hạn → INDEXED; mọi chunk đã hết hạn (khuyến mãi cũ) → SKIPPED EXPIRED."""

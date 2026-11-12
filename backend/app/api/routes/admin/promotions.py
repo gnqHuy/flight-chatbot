@@ -22,8 +22,8 @@ from app.database.models.crawler_url import CrawlerUrl
 from app.database.models.flight_promotion import FlightPromotion
 from app.services.admin import promotions as promo_service
 from app.services.admin.audit import audit
-from app.services.data_pipeline import run_queue
-from app.services.data_pipeline.manual import rerun_params
+from app.services.data_pipeline import runs
+from app.services.data_pipeline.storage import rerun_params
 
 router = APIRouter(prefix="/promotions")
 DB = Annotated[Session, Depends(get_session)]
@@ -145,8 +145,8 @@ def _queue_rechunk(db: Session, user, promo: FlightPromotion) -> dict:
     if url_row is None:
         return {"queued": False, "reason": "Không tìm thấy URL của khuyến mãi"}
     try:
-        run = run_queue.enqueue_run(db, rerun_params(url_row, "chunk"), user.id)
-    except run_queue.RunBusyError as busy:
+        run = runs.enqueue_run(db, rerun_params(url_row, "chunk"), user.id)
+    except runs.RunBusyError as busy:
         return {"queued": False, "reason": f"Đang có lần chạy {busy.active_id} — chạy lại từ chunk sau",
                 "active_run_id": busy.active_id}
     audit(db, user.id, "pipeline.run", target=run.id, **run.params)

@@ -20,10 +20,9 @@ CATEGORY_LABEL = {"policy": "Chính sách", "service": "Dịch vụ & hướng d
 SCOPE_LABEL = {"domestic": "nội địa", "international": "quốc tế", "both": "nội địa + quốc tế", "unknown": ""}
 
 # ── fetch ──
-FETCH_CONCURRENCY = {"VN": 2, "VJ": 2, "QH": 3}          # VN có WAF → chậm
-FETCH_DELAY_S = {"VN": 1.0, "VJ": 0.5, "QH": 0.5}
+FETCH_CONCURRENCY = {"VN": 2, "VJ": 2}                   # VN có WAF → chậm
+FETCH_DELAY_S = {"VN": 1.0, "VJ": 0.5}
 FETCH_TIMEOUT_S = 25
-BROWSER_AIRLINES = {"VJ"}                                 # site React: luôn mở bằng trình duyệt
 STATIC_MIN_TEXT = 600                                     # HTML tĩnh ít chữ hơn → mở lại bằng trình duyệt
 MAX_EXPAND_CLICKS = 40                                    # số accordion tối đa bấm mở / trang
 HEADERS = {
@@ -37,14 +36,6 @@ HUB_LINK_DENSITY = 0.5
 HUB_MAX_SENTENCES = 5
 MIN_TEXT_CHARS = 150
 IMAGE_ONLY_MAX_CHARS = 300
-
-# ── đọc ảnh (trang IMAGE_ONLY: nội dung nằm trong infographic) ──
-VISION_ENABLED = os.getenv("KB_VISION", "1") == "1"
-VISION_MODEL = os.getenv("VISION_MODEL") or os.getenv("KB_VISION_MODEL", "gpt-4o")
-VISION_CATEGORIES = {"policy", "service", "notice", "loyalty", "travel_tip", "airport_guide"}   # không đọc ảnh banner KM
-VISION_MAX_IMAGES = 6              # tối đa N ảnh nội dung / trang
-VISION_MIN_SIDE = 400              # ảnh có cạnh nhỏ hơn (px) → bỏ (huy hiệu, ảnh thu nhỏ)
-VISION_CONCURRENCY = 3
 
 # ── format (LLM) ──
 FORMAT_MODEL = os.getenv("FORMAT_MODEL") or os.getenv("KB_FORMAT_MODEL", "gpt-4o-mini")   # tên cũ KB_FORMAT_MODEL

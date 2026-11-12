@@ -45,7 +45,7 @@ class FlightPromotion(SQLModel, table=True):
     conditions: str = Field(default="", sa_column=Column(Text, nullable=False))
 
     # ── admin sửa tay ── manual_overrides: {trường: giá trị admin nhập}; chạy chunk / promo KHÔNG ghi đè các trường
-    # này (xem data_pipeline/promo_overrides.py). hidden: chatbot bỏ qua (node khuyến mãi, promo_injector, Qdrant).
+    # này (xem data_pipeline/promo/sync.py). hidden: chatbot bỏ qua (node khuyến mãi, promo_injector, Qdrant).
     manual_overrides: dict = Field(default_factory=dict,
                                    sa_column=Column(JSONB, nullable=False, server_default="{}"))
     hidden: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})

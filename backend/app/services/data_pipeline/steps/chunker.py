@@ -28,7 +28,8 @@ from app.services.data_pipeline.config import (
     CATEGORY_LABEL, CATEGORY_PRIORITY,
 )
 from app.services.data_pipeline.options import PipelineOptions
-from app.services.data_pipeline import promo_overrides, run_control, visibility
+from app.services.data_pipeline import runs
+from app.services.data_pipeline.promo import sync as promo_sync   # module: promo/sync import ngược chunker
 
 logger = logging.getLogger(__name__)
 
@@ -51,16 +52,16 @@ class Chunker:
         self.force, self.include_review = opts.force, opts.include_review
         self.categories = opts.categories                                # None = mọi category
         self.url_ids = opts.url_ids                                      # None = mọi URL
-        self.stats = {"pages": 0, "chunks": 0, "promotions": 0}
+        self.stats = {"pages": 0, "chunks": 0, "promotions": 0, "promo_no_data": 0}
 
     def run(self) -> dict:
         rows = self.session.exec(self._query()).all()
         for number, (staging, url_row) in enumerate(rows):
-            run_control.raise_if_cancelled(self.run_id)          # mỗi trang commit riêng → dừng giữa 2 trang an toàn
+            runs.raise_if_cancelled(self.run_id)          # mỗi trang commit riêng → dừng giữa 2 trang an toàn
             code = url_row.airline.code
             if self._wanted(staging, url_row, code):
                 self._chunk_page(staging, url_row, code)
-            run_control.report_progress(self.run_id, "chunk", number + 1, len(rows))
+            runs.report_progress(self.run_id, "chunk", number + 1, len(rows))
         logger.info("[chunk] %s", self.stats)
         return dict(self.stats)
 
@@ -84,17 +85,17 @@ class Chunker:
     def _chunk_page(self, staging: CrawlerStaging, url_row: CrawlerUrl, code: str) -> None:
         promotion = self._promotion_of(url_row)
         # admin sửa khuyến mãi → thẻ "Thông tin chương trình" + valid_until dùng giá trị admin, không phải của LLM
-        doc = promo_overrides.with_overrides(staging.formatted, promotion.manual_overrides if promotion else None)
+        doc = promo_sync.with_overrides(staging.formatted, promotion.manual_overrides if promotion else None)
         chunks = build_chunks(doc, url_row, code, "page")
-        if visibility.is_hidden(url_row.is_active, bool(promotion and promotion.hidden)):
+        if promo_sync.is_hidden(url_row.is_active, bool(promotion and promotion.hidden)):
             for chunk in chunks:
                 chunk["meta"]["hidden"] = True       # chỉ thêm khi ẩn: chunk thường giữ payload như cũ
         self.session.exec(delete(KbChunk).where(KbChunk.url_id == url_row.id))
         for chunk in chunks:
             self.session.add(KbChunk(url_id=url_row.id, airline=code, category=url_row.category, **chunk))
-        if url_row.category == "promotion" and _upsert_promotion(self.session, url_row, doc,
-                                                                 staging.extracted_text or ""):
-            self.stats["promotions"] += 1
+        if url_row.category == "promotion":
+            written = _upsert_promotion(self.session, url_row, doc, staging.extracted_text or "")
+            self.stats["promotions" if written else "promo_no_data"] += 1
         staging.status, staging.n_chunks, staging.indexed_at = "CHUNKED", len(chunks), None
         staging.pipeline_run_id = self.run_id or staging.pipeline_run_id
         staging.updated_at = datetime.now(timezone.utc)
@@ -313,7 +314,10 @@ def promo_valid_until(doc: dict) -> str | None:
 def _upsert_promotion(session: Session, url_row: CrawlerUrl, doc: dict, text: str = "") -> bool:
     """1 trang khuyến mãi = 1 dòng flight_promotions. LLM không điền khối promo (coi trang không phải 1 chương
     trình) → vẫn tạo dòng từ tiêu đề + tóm tắt: trang nào ở luồng khuyến mãi cũng là 1 ưu đãi. Thiếu ngày → lấy
-    "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy" trong văn bản (popup VN luôn có dòng này)."""
+    "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy" trong văn bản (popup VN luôn có dòng này).
+    Cổng chất lượng: không có ngày nào VÀ không có mức giảm / mã → KHÔNG ghi dòng mới (bài tin tức, trang giới thiệu
+    lọt vào danh sách — gợi ý cho người tìm vé sẽ vô nghĩa); chunk vẫn giữ để chatbot trả lời được. Dòng đã có
+    (admin sửa tay / lần chạy trước) giữ nguyên."""
     if doc.get("is_substantive") is False:
         return False
     promo = dict(doc.get("promo") or {})
@@ -323,13 +327,22 @@ def _upsert_promotion(session: Session, url_row: CrawlerUrl, doc: dict, text: st
     if not promo.get("booking_end"):
         _fill_dates_from_text(promo, text)
     row = session.exec(select(FlightPromotion).where(FlightPromotion.url_id == url_row.id)).first()
+    if row is None and not has_promo_data(promo):
+        logger.info("[chunk] khuyến mãi không có ngày / mức giảm / mã → không ghi flight_promotions: %s", url_row.url)
+        return False
     if row is None:
         row = FlightPromotion(airline_id=url_row.airline_id, url_id=url_row.id, url=url_row.url,
                               promo_name=promo["promo_name"])
     _fill_promotion_row(row, promo, doc)
-    promo_overrides.apply_to_row(row, row.manual_overrides)     # trường admin sửa tay: giữ nguyên giá trị admin
+    promo_sync.apply_to_row(row, row.manual_overrides)     # trường admin sửa tay: giữ nguyên giá trị admin
     session.add(row)
     return True
+
+
+def has_promo_data(promo: dict) -> bool:
+    """Có ít nhất 1 ngày (đặt / bay) hoặc mức giảm / mã khuyến mãi."""
+    dates = [parse_date(promo.get(key)) for key in ("booking_start", "booking_end", "travel_start", "travel_end")]
+    return any(dates) or bool(promo.get("discount_text") or promo.get("promo_code"))
 
 
 def _fill_dates_from_text(promo: dict, text: str) -> None:

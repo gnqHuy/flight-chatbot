@@ -1,7 +1,7 @@
 """
 Số liệu báo cáo pipeline (lệnh `report`, và in sau mỗi lần `run`). CHỈ ĐỌC DB:
 crawler_urls + crawler_staging (trạng thái từng URL đang bật), kb_chunks (số chunk / đã nạp Qdrant).
-Định dạng in: render.report_text.
+Định dạng in: cli.report_text.
 """
 from dataclasses import dataclass
 

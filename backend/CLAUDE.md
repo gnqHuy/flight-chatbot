@@ -10,8 +10,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Tôi có thể đang chạy pipeline ở terminal khác: không bật server/worker, không nạp model embedding, không chạy job nặng nếu tôi chưa đồng ý.
 - Kiểm thử: theo "Quy ước kiểm thử" ở dưới.
 
-(`tools/reset_tables` nay là `python -m app.services.data_pipeline admin reset`: DB tên không chứa "test" → cảnh báo đỏ,
-in số dòng từng bảng, bắt gõ lại tên DB ở terminal tương tác; `admin.reset_tables()` gọi thẳng cũng raise. Đừng gỡ.)
+(`tools/reset_tables.py` — lệnh `python -m app.services.data_pipeline admin reset`: DB tên không chứa "test" → cảnh
+báo đỏ, in số dòng từng bảng, bắt gõ lại tên DB ở terminal tương tác; `reset_tables()` gọi thẳng cũng raise. Đừng gỡ.)
 
 ## Quy ước kiểm thử
 - Người kiểm thử chính là người dùng, test thực tế qua giao diện / luồng chạy. `tests/` chỉ là công cụ phụ để Claude tự
@@ -64,7 +64,7 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 - Import ở đầu file. Ngoại lệ (phải có comment lý do): `cli.py` — module nặng / cần .env import ở NHỮNG DÒNG ĐẦU
   của hàm lệnh (import hết lên đầu: `--help` 4,7 s thay vì 0,2 s, lỗi khi thiếu .env); `pipeline._run_stage` —
   chạy 1 bước không nạp thư viện bước khác; thư viện nặng chỉ dùng ở nhánh hiếm; tránh vòng phụ thuộc.
-  Hàm test cần thay (monkeypatch, vd `promo_lists.acollect`) → gọi qua tên module, không `from … import hàm`.
+  Hàm test cần thay (monkeypatch, vd `promo_discover.discover`) → gọi qua tên module, không `from … import hàm`.
 - Viết lại cho dễ đọc thì KHÔNG đổi: logic, ngưỡng, config, prompt (PROMPT_VERSION), câu chữ log / output CLI,
   schema DB, payload Qdrant, định dạng URL popup `…/monthly-offers#<slug>`.
 
@@ -75,39 +75,71 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
   `search_flights` (Duffel), `filter_sort_flights`, `analyze_flights`, `policy_retrieval`, `promo_retrieval`
   (file `pomo_retrieval_node.py`), hết task → `final_response`.
 - Chọn chuyến bay dùng interrupt → client gọi `/{conversation_id}/resume` với `selected_flight_ids`.
+- Generative UI (`schemas/ui_actions.py`, luật ở `graph/ui_rules.py`): action do NODE sinh, LLM chỉ viết chữ —
+  `require_location` / `require_age_confirmation` (search_flights, thiếu điểm đi-đến / tuổi trẻ), `show_promo_card`
+  (promo_retrieval: trong tin nhắn; search_flights: dải đầu panel vé qua `promo_injector.find_promotions`),
+  `show_sources` (policy_retrieval, `rag/sources.py`: bỏ `#slug`, VJ → newweb, tối đa 3). Form gửi
+  `POST /{id}/ui-submit` → `chat_service.submit_ui_action` ghi thẳng search_filters + Task SEARCH_FLIGHT (KHÔNG gọi
+  extract LLM; chung `_run_structured` với /resume). Chip lọc nhanh ở frontend; mỗi tin nhắn gửi
+  `ui_context.active_filters` → ghi đè bộ lọc hiển thị (key vắng → CLEAR, danh sách hãng dùng `replace_value`).
+  Sân bay gợi ý: `app/resources/airports.json` (không đặt dưới `data/` — .gitignore bỏ mọi thư mục `data/`).
 - RAG: `rag/kb_search.py::hybrid_search` trên Qdrant (dữ liệu do pipeline dưới đây tạo); promo lấy thêm
   bảng `flight_promotions` theo `url_id`. Lõi chọn chunk + dựng context: `rag/retrieval.py::retrieve` — node policy /
   promo CHỈ dựng câu truy vấn rồi gọi hàm này; trang admin Thử truy vấn (`/admin/playground`) dùng chung (sửa ở đây là
   đổi cả chatbot). `final_response_node.generate_reply` = phần gọi LLM, playground dùng lại.
+- Lưu ý: `.gitignore` bỏ mọi thư mục `scripts/` → `app/scripts/**` và `backend/scripts/**` KHÔNG lên git.
 - Feedback 👎 → test case: rag → `eval_cases` (source=feedback, `source_ref` = id feedback); intent →
   `app/scripts/datasets/golden_feedback.json` (định dạng golden, intent viết hoa).
 - Admin API ở `api/routes/admin/*`, `admin_crawler.py`; phân quyền `api/permissions.py` (cột `users.role`).
 
 ## Pipeline kho tri thức — `app/services/data_pipeline/`
-`discovery` → `import` → `fetch` → `extract` → `format` (LLM) → `chunk` → `index` (Qdrant).
-- `discovery/categorize.py`: `category_of` phân loại URL (RULES, NEWS_*, GUIDE, KEYWORD_FALLBACK, tiêu đề bỏ dấu).
-  Cột `crawler_urls.category` (trước tên là tier; đã bỏ tier_rule).
+jsonl (crawler NGOÀI repo) → `import` → `fetch` → `extract` → `format` (LLM) → `chunk` → `index` (Qdrant).
+Chỉ hỗ trợ VN, VJ — không có lớp "chung" cho hãng khác. Cây file:
+```
+data_pipeline/  __main__ cli (lệnh + dựng chữ in) options config pipeline (điều phối)
+                runs (theo dõi run + hàng đợi pipeline_runs + worker) report storage (HTML gốc + thao tác tay URL)
+                inspect (trace 1 URL, review NEEDS_REVIEW, thử extract URL không lưu)
+  airlines/     base (adapter + PromoItem + trình duyệt) registry vn vj
+  steps/        importer (+ phân loại category) fetcher extractor (+ HTML → dòng) formatter prompts chunker indexer
+  promo/        discover sync (+ manual_overrides + ẩn chunk) run
+  tools/        reset_tables (+ migrate_vj_host: dùng 1 lần, xoá sau khi chạy)
+```
+Import vòng được tránh bằng import kiểu module (`from … import registry` rồi `registry.get_adapter()`) hoặc import trong
+hàm (có comment): extractor ↔ airlines, chunker ↔ promo/sync, storage → pipeline/runs, runs (worker) → pipeline.
+- `airlines/` — MỌI logic riêng website: `base.py` (`AirlineAdapter`, `PromoItem`), `registry.get_adapter(code)` (hãng
+  không có adapter, vd QH → `UnsupportedAirline`), `vn.py`, `vj.py`; trình duyệt mở trang danh sách khuyến mãi ở cuối `base.py`.
+  Adapter: `normalize_url` / `canonical_host`, `is_vietnamese_url`, `needs_browser`, `categorize` (None → luật chung),
+  `clean`, `main_content` (= `pick_main(main_selectors)` + `drop_shared_blocks`), `promo_list_pages`, `list_promos`,
+  `promo_exclude`.
+  - VN (AEM): `MAIN_SELECTORS` main/#main-content; `drop_shared_blocks` bỏ header/footer/popup AEM. VN dùng
+    experience fragment cho CẢ nội dung (`site/fare-conditions/…`) → `is_content_fragment`: chỉ bỏ fragment có tên
+    (sau `/site/` trong `/content/experience-fragments/`) khớp `header|footer|nav|menu|search|popup|more-support`;
+    fragment không có đường dẫn (form khảo sát, ô đặt vé, đăng nhập) vẫn bỏ.
+  - VJ (React/MUI): host chuẩn = `newweb.vietjetair.com` (www chỉ JS-redirect); luôn mở trình duyệt; vùng chính
+    `.MuiGrid-container:has(h1)` → main → #root; `clean`: icon greenSuccess/redClose → [Bao gồm]/[Không bao gồm].
+- `steps/importer.py` (phần phân loại): `category_of` phân loại URL (RULES, NEWS_*, GUIDE, KEYWORD_FALLBACK, tiêu đề bỏ dấu);
+  `category_rows` đưa URL về host chuẩn của adapter trước khi bỏ trùng. Cột `crawler_urls.category`.
 - `config.py`: `PIPELINE_CATEGORIES` (KHÔNG có promotion), `FORMAT_PART_CHARS=6000`, `FORMAT_RETRY_PART_CHARS=2500`,
   `FORMAT_RETRY_MIN_CHARS=1500`, `LENGTH_RATIO_RANGE=(0.6, 2.5)`.
-- `parsing.py` (HTML → dòng, dùng chung fetch/extract/vision/tools): `MAIN_SELECTORS` theo hãng
-  (VJ: `.MuiGrid-container:has(h1)`), `SHARED_BLOCKS["VN"]` bỏ header/footer/popup AEM. VN dùng experience fragment
-  cho CẢ nội dung (`site/fare-conditions/…`) → `is_content_fragment`: chỉ bỏ fragment có tên (sau `/site/` trong đường
-  dẫn `/content/experience-fragments/`) khớp `header|footer|nav|menu|search|popup|more-support`; fragment không có
-  đường dẫn (form khảo sát, ô đặt vé, đăng nhập) vẫn bỏ. `steps/extractor.py`: lọc,
-  chỉ số, lý do bỏ (HUB/EMPTY/IMAGE_ONLY/DUPLICATE), trang chỉ có ảnh → vision. `storage.py`: đọc/ghi HTML gốc `.gz`.
-- Module khác chỉ import hàm công khai (không `_x`); `parsing`/`storage` không import ngược `steps/*`.
+- `steps/extractor.py` phần 2 (HTML → dòng, chung mọi hãng; gọi adapter): dọn DOM, ảnh nội dung chỉ ĐẾM TRONG vùng chính,
+  link tài liệu giữ dạng "tên (URL)", bỏ khối toàn link. Phần 1: lọc, chỉ số, lý do bỏ
+  (HUB/EMPTY/IMAGE_ONLY/DUPLICATE/NOT_VIETNAMESE) — IMAGE_ONLY chỉ SKIPPED (KHÔNG đọc ảnh bằng LLM).
+  `storage.py`: đọc/ghi HTML gốc `.gz` + thao tác tay trên URL.
+- Module khác chỉ import hàm công khai (không `_x`); `storage` không import `steps/*`.
 - `steps/formatter.py` + `steps/prompts.py` (PROMPT_VERSION `kb-format-v5-promo-required`) + `app/schemas/kb_format.py`:
   gpt-4o-mini structured output, KHÔNG được tóm tắt bớt nội dung; trang dài chia phần, kết quả ngắn < 0.6 → chia
-  nhỏ hơn và format lại. Validate chỉ còn `length_ratio`, `llm_empty_long_page`, `from_image` (đã bỏ kiểm số).
+  nhỏ hơn và format lại. Validate chỉ còn `length_ratio`, `llm_empty_long_page`.
   Trang khuyến mãi dùng `PromoPageDoc`: `promo` BẮT BUỘC, đứng trước `sections`.
 - `steps/chunker.py`: chunk theo section; trang khuyến mãi → 1 dòng `flight_promotions` (LLM không điền promo →
-  tạo từ tiêu đề + "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy").
+  tạo từ tiêu đề + "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy"). Cổng chất lượng: không có ngày nào VÀ không có
+  mức giảm / mã → KHÔNG tạo dòng mới (chunk vẫn giữ).
 - `steps/indexer.py`: Qdrant hybrid (dense `AITeamVN/Vietnamese_Embedding` + sparse BM25), RRF, rerank
-  `AITeamVN/Vietnamese_Reranker` (cần `sentencepiece`).
-- Mọi bước nhận `--category`; `--force` để làm lại trang đã xử lý.
+  `AITeamVN/Vietnamese_Reranker` (cần `sentencepiece`); xoá điểm cũ theo url_id trước khi nạp.
+- Mọi bước nhận `--category`; `--force` để làm lại trang đã xử lý. `fetch --refresh`: tải lại trang đã có nhưng giữ
+  trạng thái đã xử lý → `extract --force` so content_hash: không đổi → giữ nguyên (khỏi format lại).
 - Điều phối: `pipeline.py` (`run_stages`, `run_promo`, `pick_sample`, ghi `pipeline_runs`) — không in, trả `RunResult`.
   Mọi bước có chữ ký `Bước(session, opts: PipelineOptions, run_id)` + `.run()` (`options.py`). `categories=None`:
-  fetch → `PIPELINE_CATEGORIES`, các bước sau → KHÔNG lọc (gồm cả promotion). Báo cáo: `report.py` + `render.py`.
+  fetch → `PIPELINE_CATEGORIES`, các bước sau → KHÔNG lọc (gồm cả promotion). Báo cáo: `report.py` + `cli.report_text`.
 
 Lệnh hay dùng — MỘT cửa vào `python -m app.services.data_pipeline <nhóm> <lệnh>` (viết tắt `dp`; `dp --help`):
 ```
@@ -115,60 +147,68 @@ dp run all --sample 30 --category policy
 dp report
 dp inspect page <phần URL> --show          # vì sao NEEDS_REVIEW (--needs-review: mọi trang)
 dp inspect extract URL… [--debug]          # thử fetch + extract, không ghi DB (trừ --save)
-dp inspect search "câu hỏi" --airline VN
-dp inspect trace "câu hỏi" --out trace.txt  # rerank chậm: ~1,5–3 phút/câu trên CPU
-dp discover crawl|categorize|compare …
+dp discover categorize VN VJ [--csv --no-db] # phân loại jsonl
 ```
-3 lớp: logic (`steps/`, `discovery/`, `inspect/` — chỉ đọc, trả dataclass; `admin.py` — reset bảng) →
-`pipeline.py` (điều phối) → `cli.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; chữ in ở `render.py`).
-Thêm lệnh mới: hàm trả dữ liệu ở module logic + hàm `render.*_text` + handler trong `cli.COMMANDS`
+Thử truy vấn RAG: trang admin Thử truy vấn (`/admin/playground`).
+3 lớp: logic (`steps/`, `airlines/`, `promo/`, `inspect.py` — chỉ đọc, trả dataclass; `tools/` — reset bảng) →
+`pipeline.py` (điều phối) → `cli.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; chữ in ở các hàm
+`*_text` cuối `cli.py`). Thêm lệnh mới: hàm trả dữ liệu ở module logic + hàm `*_text` + handler trong `cli.COMMANDS`
 (`tests/test_cli.py` tự kiểm `--help` mọi lệnh). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk cùng điểm
 KHÔNG cố định giữa các lần gọi.
 
 Chạy nền từ admin (không RQ): `pipeline_runs` là hàng đợi. API `/api/v1/admin/pipeline/*` (`api/routes/admin/pipeline.py`)
 chỉ ghi dòng `queued`; worker `dp worker` (tiến trình riêng) lấy ra chạy bằng CÙNG hàm `pipeline.run_stage_list` /
-`run_promo`. `run_queue.py`: enqueue / claim (SKIP LOCKED) / huỷ / run mất heartbeat > 2 phút → failed; mỗi lúc 1 run
-(cả CLI `run` cũng bị chặn → 409 / thông báo). `run_control.py`: log INFO+ → `pipeline_events`, heartbeat 10 s,
+`run_promo`. `runs.py` phần 2: enqueue / claim (SKIP LOCKED) / huỷ / run mất heartbeat > 2 phút → failed; mỗi lúc 1 run
+(cả CLI `run` cũng bị chặn → 409 / thông báo). `runs.py` phần 1: log INFO+ → `pipeline_events`, heartbeat 10 s,
 `progress`, huỷ giữa các lô (`report_progress` / `cancel_requested` / `raise_if_cancelled` trong steps). Trạng thái:
 queued → running → completed | failed | cancelled (Ctrl+C: interrupted). `--url-id` / `url_ids` lọc MỌI bước
 (khác `only_ids` chỉ lọc fetch).
 
-Admin đợt 2: `/admin/kb` (URL, trace `inspect/url_trace.py`, text tay, rerun, review-queue) và `/admin/promotions`.
-Text tay: `manual.write_manual_text` (chung với `scripts/import_manual_faq.py`, script KHÔNG khoá) → `crawler_staging.locked`:
-fetch / extract / promo inline bỏ qua. Sửa khuyến mãi → `flight_promotions.manual_overrides` (`promo_overrides.py`):
-chunker trộn vào doc trước khi chunk + ghi đè lại dòng sau khi điền từ LLM. Ẩn (`visibility.py`): chunk ẩn khi URL tắt
+Admin đợt 2: `/admin/kb` (URL, trace `inspect.trace_url`, text tay, rerun, review-queue) và `/admin/promotions`.
+Text tay: `storage.write_manual_text` (chung với `scripts/import_manual_faq.py`, script KHÔNG khoá) → `crawler_staging.locked`:
+fetch / extract / promo inline bỏ qua. Sửa khuyến mãi → `flight_promotions.manual_overrides` (`promo/sync.py` phần 2):
+chunker trộn vào doc trước khi chunk + ghi đè lại dòng sau khi điền từ LLM. Ẩn (`promo/sync.py` phần 3): chunk ẩn khi URL tắt
 hoặc khuyến mãi `hidden` → `meta.hidden` + payload Qdrant; `kb_search.build_filter` có `must_not hidden=true`.
 Cột mới thêm ở `app/database/schema_patches.py` (server, worker, mọi lệnh CLI mở DB đều gọi).
 
-## Luồng khuyến mãi riêng — `discovery/promo_lists.py`
-Khuyến mãi KHÔNG đi luồng chính. `run promo` đọc trang danh sách khuyến mãi (`PROMO_LIST_PAGES`), lấy:
-- TRANG: thẻ có link trang đích → fetch như thường (VN: trang đích ở `/vi-vn/<slug>`, `/vi-sg/<slug>`…).
-- POPUP (VN): thẻ chỉ có "Xem chi tiết" → nội dung lấy từ JSON `data-promotion` (`shortDescription`), lưu thành
-  `crawler_urls.kind="inline"`, URL `.../monthly-offers#<slug>`, HTML ghi sẵn → fetch bỏ qua. Popup dài
-  (≥ 500 ký tự) dù có trang đích (Mandai, Phố Xưa) → lấy cả hai. Lọc hết hạn theo `effectiveEndDate`.
-- Selector thẻ phải HẸP (selector rộng từng dính 125 link menu). VJ/QH: link phải khớp `PROMO_PATH`.
-- Khuyến mãi không còn trên trang danh sách → tắt + xoá chunk, điểm Qdrant, dòng `flight_promotions`
-  (trừ khi chạy `--page`, hoặc trang danh sách không trả về gì).
+## Luồng khuyến mãi riêng — `promo/` (discover → sync → run)
+Khuyến mãi KHÔNG đi luồng chính. `run promo`: mỗi hãng 1 phiên trình duyệt đọc `adapter.promo_list_pages` →
+`list_promos` → chuẩn hoá URL → loại (`promo_exclude`, website khác, không phải tiếng Việt) → bỏ trùng CHỈ khi 2 mục
+cùng URL sau chuẩn hoá (không so tiêu đề / nội dung, không ghép popup với trang).
+- VN — mỗi thẻ đúng 1 mục:
+  - thẻ có link (ctaDirect trong JSON `data-promotion` promotionList, thẻ lịch `a.promotion-calendar-card__cta`)
+    → tải trang đó (trang đích ở `/vi-vn/<slug>`, `/vi-sg/<slug>`…);
+  - thẻ không có link (chỉ popup "Xem chi tiết") → tài liệu inline từ nội dung popup (`shortDescription`):
+    `crawler_urls.kind="inline"`, URL `.../monthly-offers#<slug>`, HTML ghi sẵn → fetch bỏ qua.
+  Lọc hết hạn theo `effectiveEndDate`. Loại: trang vé theo chặng (vé-máy-bay-đến, from-vietnam-to-anywhere),
+  lotusmiles-offers, LotuSociety, special-offers-for-senior, nhom-lon-gia-nho.
+- VJ — bắt response API `/api/v1/post?slug=<mục khuyến mãi>` trên trang danh sách, gọi tiếp các trang (tối đa 60
+  bài); slug đã gồm mục → URL `https://newweb.vietjetair.com/vi/news/{slug}`; bỏ bài > 365 ngày.
+- Bài đang chạy: fetch `--refresh` → extract `--force` so hash → chỉ bài mới / đổi nội dung mới format → chunk → index.
+- Tắt + xoá chunk, điểm Qdrant, dòng `flight_promotions`: bài không còn trên trang danh sách (trừ khi chạy `--page`,
+  hoặc trang danh sách lỗi / không trả gì) và bài hết hạn (sau bước chunk). KHÔNG đụng bài admin đã sửa
+  (`manual_overrides`), đã ẩn (`hidden`) hoặc có text tay (`locked`). Bài đã tắt vì hết hạn → không bật lại.
+- Báo cáo theo hãng (`promo/run.AirlinePromoReport`, `pipeline_runs.stage_stats["promo"]`): tìm thấy / loại (lý do) /
+  trùng URL / mới / đổi / không đổi / tắt (đã gỡ, hết hạn) / token.
 ```
-dp promo list VJ QH --html                  # chạy thử, không ghi DB
-dp run promo                                # đủ luồng 3 hãng
+dp promo list VN VJ [--html]                # chạy thử: tìm + đối chiếu DB, KHÔNG ghi
+dp run promo                                # đủ luồng VN + VJ
 dp run promo --airline VN --page https://www.vietnamairlines.com/vn/vi/monthly-offers
-dp promo status VN [--full --off --url X --dump promo.json]
-dp promo check-vn [--html FILE --show --db] # đối chiếu từng thẻ trang VN với code
 ```
-Test offline: `tests/test_inspect_promos.py` dùng `tests/fixtures/vn_monthly_offers.html` (cắt từ trang thật 11/2026).
+Test offline: `tests/test_promo_flow.py` dùng `tests/fixtures/vn_monthly_offers.html` (cắt từ trang thật 11/2026).
 
-## Trạng thái (10/11/2026)
-- VN monthly-offers: chạy thật OK — 21 trang + 13 popup, 35 dòng `flight_promotions`, index xong.
+## Trạng thái (12/11/2026)
+- Refactor adapter (nhánh `refactor/airline-adapters`): bỏ đọc ảnh bằng LLM, khuyến mãi làm lại ở `promo/`. DB hiện KHÔNG có
+  dòng khuyến mãi nào. 250 URL VJ còn ở host www → chạy `tools/migrate_vj_host.py` (chạy thử, rồi `--apply`) trước
+  `run import` / `run promo`; xoá file đó sau khi chạy.
 - Test: chỉ test mock trong `tests/` (gitignore, không commit). Đã xoá test phá DB (e2e_kb_pipeline,
   e2e_admin_phase1) 12/11/2026 — người dùng tự test thực tế.
 
 ## Việc còn mở
-1. Chạy thử khuyến mãi VJ, QH (`dp promo list VJ QH --html`), sửa selector / PROMO_PATH nếu thiếu; rồi `run promo`
-   để tắt 391 URL khuyến mãi cũ từ jsonl.
+1. Chạy thật: backup → migrate_vj_host → `run promo --airline VN VJ` → chạy lại fetch … index cho URL VJ đổi host.
 2. Node policy (đề xuất, chưa duyệt): rerank chậm 25–63 s/câu trên CPU → rerank 12 ứng viên, max_length 512;
    chọn chunk: luôn giữ hybrid #1 + ngưỡng tương đối ≥ 30% điểm cao nhất (3–6 chunk) thay MIN_RERANK_SCORE 0.05;
-   dọn URL VJ trùng newweb/www; xem trang VJ "Mua trước hành lý" (chunk điểm ~0).
+   xem trang VJ "Mua trước hành lý" (chunk điểm ~0).
 3. gpt-4o-mini đôi khi không tách section theo mục đánh số / bảng → cân nhắc tách chunk theo mục đánh số hoặc
    đổi gpt-4.1-mini.
 4. Admin Đợt 1–2 (nhánh `feat/admin-1-pipeline`, `feat/admin-2-kb`): backend xong; còn giao diện admin (frontend).

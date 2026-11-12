@@ -13,7 +13,16 @@ import ProgressBar from '@/components/admin/ProgressBar';
 import StatusBadge from '@/components/admin/StatusBadge';
 import { AdminButton } from '@/components/admin/Modal';
 import { usePolling } from '@/components/admin/useAsync';
-import { ACTIVE_RUN_STATUSES, RUN_STATUS_STYLE, STAGE_LABELS, fmtDateTime, fmtDuration, fmtInt, fmtUsd } from '@/components/admin/format';
+import {
+  ACTIVE_RUN_STATUSES,
+  PROMO_METRIC_LABELS,
+  RUN_STATUS_STYLE,
+  STAGE_LABELS,
+  fmtDateTime,
+  fmtDuration,
+  fmtInt,
+  fmtUsd,
+} from '@/components/admin/format';
 
 const POLL_MS = 2500;             // run đang chờ / chạy → hỏi run + log mới 2,5 s/lần; xong thì thôi
 const EVENTS_PAGE = 500;          // = limit mỗi lần đọc log; đủ trang → đọc tiếp ngay
@@ -153,20 +162,61 @@ function StageStats({ stats }: { stats: RunDetail['stage_stats'] }) {
         <p className="text-[13px] text-slate-400">Chưa có bước nào xong</p>
       ) : (
         <div className="space-y-2">
-          {stages.map(([stage, values]) => (
-            <div key={stage}>
-              <p className="text-[12px] font-medium text-slate-600">{STAGE_LABELS[stage] || stage}</p>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {Object.entries(values || {}).map(([key, value]) => (
-                  <span key={key} className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] text-slate-700">
-                    {key}: <b className="tabular-nums">{typeof value === 'number' ? fmtInt(value) : JSON.stringify(value)}</b>
-                  </span>
-                ))}
+          {stages.map(([stage, values]) =>
+            stage === 'promo' ? (
+              <PromoStats key={stage} reports={values as Record<string, Record<string, unknown>>} />
+            ) : (
+              <div key={stage}>
+                <p className="text-[12px] font-medium text-slate-600">{STAGE_LABELS[stage] || stage}</p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {Object.entries(values || {}).map(([key, value]) => (
+                    <span key={key} className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] text-slate-700">
+                      {key}: <b className="tabular-nums">{typeof value === 'number' ? fmtInt(value) : JSON.stringify(value)}</b>
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ),
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+/** Luồng khuyến mãi: mỗi hãng 1 dòng chỉ số (PROMO_METRIC_LABELS) + lý do loại + lỗi trang danh sách. */
+function PromoStats({ reports }: { reports: Record<string, Record<string, unknown>> }) {
+  return (
+    <div>
+      <p className="text-[12px] font-medium text-slate-600">{STAGE_LABELS.promo}</p>
+      {Object.entries(reports || {}).map(([code, report]) => {
+        const excluded = (report.excluded || {}) as Record<string, number>;
+        const errors = (report.errors || []) as string[];
+        return (
+          <div key={code} className="pt-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <b className="text-[12px] text-slate-700">{code}</b>
+              {Object.entries(PROMO_METRIC_LABELS).map(([key, label]) =>
+                typeof report[key] === 'number' ? (
+                  <span key={key} className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] text-slate-700">
+                    {label}: <b className="tabular-nums">{fmtInt(report[key] as number)}</b>
+                  </span>
+                ) : null,
+              )}
+            </div>
+            {Object.keys(excluded).length > 0 && (
+              <p className="pt-1 text-[12px] text-slate-500">
+                Loại: {Object.entries(excluded).map(([reason, count]) => `${reason} ${count}`).join(' · ')}
+              </p>
+            )}
+            {errors.map((error) => (
+              <p key={error} className="pt-1 text-[12px] text-amber-700">
+                Trang danh sách lỗi (không tắt bài nào): {error}
+              </p>
+            ))}
+          </div>
+        );
+      })}
+    </div>
   );
 }

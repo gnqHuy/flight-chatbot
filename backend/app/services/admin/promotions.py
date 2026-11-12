@@ -2,7 +2,7 @@
 Tab Khuyến mãi của admin: xem, sửa tay (ghi manual_overrides), ẩn / hiện.
 
 Sau khi sửa ngày / ẩn: cập nhật NGAY payload Qdrant (valid_until, hidden) của các chunk thuộc URL đó
-(data_pipeline/visibility.py) — chatbot thấy thay đổi không cần chờ worker; người gọi (API) xếp thêm
+(data_pipeline/promo/sync.py — phần visibility) — chatbot thấy thay đổi không cần chờ worker; người gọi (API) xếp thêm
 chunk + index để thẻ "Thông tin chương trình" trong chunk mang nội dung mới.
 Đọc / ghi: flight_promotions, airlines (đọc), crawler_urls (đọc), crawler_staging, kb_chunks (meta) + Qdrant.
 """
@@ -18,10 +18,10 @@ from app.database.models.airline import Airline
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.crawler_url import CrawlerUrl
 from app.database.models.flight_promotion import FlightPromotion
-from app.services.data_pipeline import promo_overrides, visibility
+from app.services.data_pipeline.promo import sync as promo_sync
 
 STATES = ("active", "upcoming", "expired", "no_date")
-DATE_FIELDS = set(promo_overrides.DATE_FIELDS)
+DATE_FIELDS = set(promo_sync.DATE_FIELDS)
 
 
 @dataclass
@@ -51,9 +51,9 @@ def update_promotion(session: Session, promo: FlightPromotion, changes: dict, us
     FORMATTED để lần chunk + index sau nạp lại."""
     overrides = dict(promo.manual_overrides or {})
     for field, value in changes.items():
-        json_value = promo_overrides.to_json_value(value)
+        json_value = promo_sync.to_json_value(value)
         overrides[field] = json_value
-        setattr(promo, field, promo_overrides.to_column_value(field, json_value))
+        setattr(promo, field, promo_sync.to_column_value(field, json_value))
     now = datetime.now(timezone.utc)
     promo.manual_overrides = overrides                 # gán dict mới: SQLAlchemy mới thấy JSONB đổi
     promo.edited_by, promo.edited_at, promo.updated_at = user_id, now, now
@@ -73,8 +73,8 @@ def set_hidden(session: Session, promo: FlightPromotion, hidden: bool, user_id: 
     session.commit()
     url_row = session.get(CrawlerUrl, promo.url_id)
     url_active = url_row.is_active if url_row else False
-    return visibility.update_url_payload(session, promo.url_id,
-                                         {"hidden": visibility.is_hidden(url_active, promo.hidden)})
+    return promo_sync.update_url_payload(session, promo.url_id,
+                                         {"hidden": promo_sync.is_hidden(url_active, promo.hidden)})
 
 
 def promotion_json(promo: FlightPromotion, airline_code: str, today: date) -> dict:
@@ -125,7 +125,7 @@ def _sync_valid_until(session: Session, promo: FlightPromotion) -> bool | None:
     if valid_until is None:
         return None                 # không có hạn mới → để lần chunk sau tính (có thể lấy valid_until của trang)
     payload = {"valid_until": valid_until.isoformat(), "valid_until_int": int(valid_until.strftime("%Y%m%d"))}
-    return visibility.update_url_payload(session, promo.url_id, payload)
+    return promo_sync.update_url_payload(session, promo.url_id, payload)
 
 
 def _revive_expired_page(session: Session, promo: FlightPromotion) -> None:

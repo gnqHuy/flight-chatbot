@@ -19,7 +19,7 @@ from app.database.database import get_session
 from app.database.models.pipeline_run import PipelineEvent, PipelineRun, PipelineWorker, RunStatus, utc_now
 from app.database.models.user import User
 from app.services.admin.audit import audit
-from app.services.data_pipeline import run_queue
+from app.services.data_pipeline import runs
 from app.services.data_pipeline.config import CATEGORY_LABEL
 from app.services.data_pipeline.options import DEFAULT_AIRLINES
 from app.services.data_pipeline.pipeline import PROMO_STAGES, STAGES
@@ -30,7 +30,7 @@ DB = Annotated[Session, Depends(get_session)]
 
 RUNS_DEFAULT_LIMIT, RUNS_MAX_LIMIT = 20, 200
 EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT = 200, 1000
-# worker ghi nhịp 10 s/lần (run_control.HEARTBEAT_SECONDS) → 30 s không thấy = coi như đã tắt
+# worker ghi nhịp 10 s/lần (runs.HEARTBEAT_SECONDS) → 30 s không thấy = coi như đã tắt
 WORKER_ALIVE_SECONDS = 30
 
 
@@ -38,7 +38,7 @@ WORKER_ALIVE_SECONDS = 30
 
 class RunRequest(BaseModel):
     stages: list[str] = Field(min_length=1, description=f"các bước trong {STAGES}")
-    airlines: list[str] = Field(default_factory=list, description="rỗng = cả 3 hãng")
+    airlines: list[str] = Field(default_factory=list, description="rỗng = mọi hãng có adapter (VN, VJ)")
     categories: list[str] = Field(default_factory=list, description="rỗng = mặc định của từng bước")
     url_ids: Optional[list[int]] = Field(default=None, description="chỉ xử lý các crawler_urls.id này")
     force: bool = False
@@ -67,7 +67,7 @@ class RunRequest(BaseModel):
 
 
 class PromoRequest(BaseModel):
-    airlines: list[str] = Field(default_factory=list, description="rỗng = cả 3 hãng")
+    airlines: list[str] = Field(default_factory=list, description="rỗng = mọi hãng có adapter (VN, VJ)")
 
     @field_validator("airlines")
     @classmethod
@@ -87,7 +87,7 @@ def _validate_airlines(airlines: list[str]) -> list[str]:
 
 @router.post("/runs", status_code=status.HTTP_201_CREATED)
 def enqueue_stages(body: RunRequest, db: DB, user: AdminUser):
-    params = run_queue.RunParams(kind="stages", stages=body.stages,
+    params = runs.RunParams(kind="stages", stages=body.stages,
                                  airlines=body.airlines or list(DEFAULT_AIRLINES),
                                  categories=body.categories or None, url_ids=body.url_ids or None,
                                  force=body.force, include_review=body.include_review)
@@ -96,14 +96,14 @@ def enqueue_stages(body: RunRequest, db: DB, user: AdminUser):
 
 @router.post("/runs/promo", status_code=status.HTTP_201_CREATED)
 def enqueue_promo(body: PromoRequest, db: DB, user: AdminUser):
-    params = run_queue.RunParams(kind="promo", stages=list(PROMO_STAGES),
+    params = runs.RunParams(kind="promo", stages=list(PROMO_STAGES),
                                  airlines=body.airlines or list(DEFAULT_AIRLINES))
     return enqueue_or_409(db, user, params)
 
 
 @router.post("/runs/{run_id}/cancel")
 def cancel_run(run_id: str, db: DB, user: AdminUser):
-    run = run_queue.request_cancel(db, run_id)
+    run = runs.request_cancel(db, run_id)
     if run is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có lần chạy này")
     if run.status not in (RunStatus.CANCELLED, RunStatus.RUNNING):
@@ -112,12 +112,12 @@ def cancel_run(run_id: str, db: DB, user: AdminUser):
     return _run_summary(run)
 
 
-def enqueue_or_409(db: Session, user: User, params: run_queue.RunParams, action: str = "pipeline.run",
+def enqueue_or_409(db: Session, user: User, params: runs.RunParams, action: str = "pipeline.run",
                    target: str | None = None) -> dict:
     """Xếp hàng 1 run + ghi audit; đang có run khác → HTTP 409. Dùng chung với routes/admin/kb.py."""
     try:
-        run = run_queue.enqueue_run(db, params, user.id)
-    except run_queue.RunBusyError as busy:
+        run = runs.enqueue_run(db, params, user.id)
+    except runs.RunBusyError as busy:
         raise HTTPException(status.HTTP_409_CONFLICT, {
             "message": "Đang có lần chạy khác — đợi xong hoặc huỷ trước",
             "run_id": busy.active_id, "status": busy.active_status}) from busy
@@ -181,7 +181,7 @@ def get_report(db: DB):
 
 @router.get("/worker/status")
 def worker_status(db: DB):
-    worker = run_queue.latest_worker(db)
+    worker = runs.latest_worker(db)
     if worker is None:
         return {"alive": False, "last_heartbeat": None, "worker_id": None, "current_run": None}
     current = db.get(PipelineRun, worker.current_run_id) if worker.current_run_id else None

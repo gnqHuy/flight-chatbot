@@ -1,7 +1,7 @@
 """
 Bước 2 — Tải HTML gốc của các URL active → file .gz trong KB_DIR (storage.py), trạng thái vào crawler_staging.
 
-- HTML tĩnh trước (nhanh); quá ít chữ / bị chặn / site React (VJ) → mở bằng trình duyệt.
+- HTML tĩnh trước (nhanh); quá ít chữ / bị chặn / adapter.needs_browser (VJ: React) → mở bằng trình duyệt.
 - Trong trình duyệt: bấm mở accordion ([aria-expanded=false], <details>) và bấm từng tab ([role=tab]) rồi
   gom nội dung MỌI tab vào cuối trang — nội dung tab ẩn thường không có trong DOM tới khi bấm.
   (Bản cũ XOÁ phần tử display:none → mất câu trả lời FAQ và tab Nội địa/Quốc tế.)
@@ -22,12 +22,14 @@ from sqlmodel import Session, select
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.crawler_url import CrawlerUrl
 from app.services.data_pipeline.config import (
-    BROWSER_AIRLINES, FETCH_CONCURRENCY, FETCH_DELAY_S, FETCH_TIMEOUT_S, HEADERS, MAX_EXPAND_CLICKS,
+    FETCH_CONCURRENCY, FETCH_DELAY_S, FETCH_TIMEOUT_S, HEADERS, MAX_EXPAND_CLICKS,
     PIPELINE_CATEGORIES, STATIC_MIN_TEXT,
 )
 from app.services.data_pipeline.options import PipelineOptions
-from app.services.data_pipeline import run_control
-from app.services.data_pipeline.parsing import html_to_lines
+from app.services.data_pipeline import runs
+from app.services.data_pipeline.airlines.base import block_heavy_resources
+from app.services.data_pipeline.airlines.registry import get_adapter
+from app.services.data_pipeline.steps.extractor import main_text_len
 from app.services.data_pipeline.storage import raw_path, write_raw
 
 logger = logging.getLogger(__name__)
@@ -37,10 +39,11 @@ BROWSER_GOTO_TIMEOUT_MS = FETCH_TIMEOUT_S * 2000  # trình duyệt chậm hơn H
 BROWSER_IDLE_TIMEOUT_MS = 8000                  # chờ mạng yên sau khi tải trang
 EXPAND_TIMEOUT_S = 40                           # mở accordion + bấm từng tab (EXPAND_JS)
 CONTEXT_CLOSE_TIMEOUT_S = 15
-BLOCKED_RESOURCES = ("image", "media", "font")  # không cần để lấy chữ → tải nhanh hơn
 DEFAULT_CONCURRENCY = 2                         # hãng không có trong FETCH_CONCURRENCY
 DEFAULT_DELAY_S = 0.5                           # hãng không có trong FETCH_DELAY_S
 PROGRESS_EVERY = 25                             # log tiến độ sau mỗi N trang
+# đã qua extract — opts.refresh: tải lại nhưng giữ trạng thái này để extract so content_hash (không đổi → khỏi format)
+PROCESSED_STATES = ("FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED")
 
 # JS chạy trong trang: mở accordion, gom nội dung từng tab. Không bấm <a href> thật (tránh chuyển trang),
 # không bấm nút submit.
@@ -85,12 +88,6 @@ async (maxClicks) => {
 """
 
 
-# Host chỉ trả về khung trang (không có nội dung) → tải bản tương ứng trên host chính, cùng đường dẫn.
-# newweb.vietjetair.com: site thử nghiệm của VJ, trang nào cũng trả tiêu đề trang chủ + ~400 ký tự menu;
-# www.vietjetair.com cùng path có đủ nội dung (kiểm tra 11/2026: điều lệ vận chuyển 959 vs 62.880 ký tự).
-FETCH_HOST_ALIAS = {"newweb.vietjetair.com": "www.vietjetair.com"}
-
-
 class FetchError(RuntimeError):
     """Tải 1 trang thất bại; status = mã HTTP nếu có."""
 
@@ -102,11 +99,12 @@ class FetchError(RuntimeError):
 class Fetcher:
     """Tải các URL cần tải của opts.airlines (các hãng song song), ghi file HTML + crawler_staging.
 
-    Dùng lại ở inspect/extract: download() (không đụng DB), save_staging(), close()."""
+    Dùng lại ở inspect.fetch_and_extract: download() (không đụng DB), save_staging(), close()."""
 
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.retry_errors, self.limit = opts.force, opts.retry_errors, opts.limit
+        self.refresh = opts.refresh                  # run promo: tải lại trang đã có, giữ trạng thái đã xử lý
         self.only_ids = opts.only_ids                # --sample / run promo: chỉ tải các URL này
         self.url_ids = opts.url_ids                  # admin / --url-id: chỉ các URL này
         # fetch: None = PIPELINE_CATEGORIES (các bước sau: None = không lọc) — xem options.py
@@ -130,23 +128,23 @@ class Fetcher:
             await self.close()
         # huỷ: các task chưa bắt đầu đã tự bỏ qua, trang đang tải dở đã xong & commit → giờ mới dừng hẳn.
         # KHÔNG ném lỗi trong task: gather ném ngay → close() đóng trình duyệt khi task khác còn dùng → ghi nhầm ERROR
-        run_control.raise_if_cancelled(self.run_id)
+        runs.raise_if_cancelled(self.run_id)
         return dict(self.stats)
 
     async def download(self, url: str, code: str) -> tuple[int, str, bytes, str]:
         """Tải 1 trang, KHÔNG đụng DB → (http_status, final_url, html_bytes, "static" | "browser").
-        HTML tĩnh trước; hãng SPA (VJ) hoặc trang ít chữ / bị chặn → Playwright (bấm mở accordion/tab).
-        Lỗi → FetchError (kèm mã HTTP nếu có). Host trong FETCH_HOST_ALIAS được đổi sang host chính."""
-        url = fetch_url(url)
+        HTML tĩnh trước; adapter.needs_browser (VJ) hoặc trang ít chữ / bị chặn → Playwright (bấm mở accordion/tab).
+        Lỗi → FetchError (kèm mã HTTP nếu có). (URL www.vietjetair.com cũ: trình duyệt tự theo redirect sang newweb.)"""
+        adapter = get_adapter(code)
         method, status, final_url, data = None, None, url, b""
-        if code not in BROWSER_AIRLINES:
+        if not adapter.needs_browser(url):
             status, final_url, data, content_type = await asyncio.to_thread(_static_get, url)
             if status in (404, 410):
                 raise FetchError(f"HTTP {status}", status)
             if status == 200 and "html" not in (content_type or "html").lower():
                 raise FetchError(f"không phải trang HTML ({content_type}) — tài liệu không được xử lý riêng", status)
             method = "static"
-            if status != 200 or _text_len(data.decode("utf-8", "ignore"), code) < STATIC_MIN_TEXT:
+            if status != 200 or main_text_len(data.decode("utf-8", "ignore"), adapter) < STATIC_MIN_TEXT:
                 method = None  # ít chữ / bị chặn → thử trình duyệt
         if method is None:
             status, final_url, data = await asyncio.wait_for(self._browser_fetch(url), PAGE_HARD_TIMEOUT_S)
@@ -181,7 +179,7 @@ class Fetcher:
         todo = []
         for url_row in self.session.exec(query).all():
             if url_row.kind in ("document", "inline"):  # tài liệu: không tải riêng (link giữ trong trang);
-                continue                                # inline: khuyến mãi lấy từ JSON, HTML đã ghi sẵn (promo_lists)
+                continue                                # inline: khuyến mãi lấy từ JSON, HTML đã ghi sẵn (promo/run.py)
             if url_row.airline.code not in self.codes:
                 continue
             if self.only_ids is not None and url_row.id not in self.only_ids:
@@ -199,7 +197,7 @@ class Fetcher:
         Trang admin đã sửa text tay (locked) → luôn bỏ qua, kể cả --force: tải lại sẽ đổi trạng thái / lỗi đè lên."""
         if staging is not None and staging.locked:
             return True
-        if staging is None or self.force:
+        if staging is None or self.force or self.refresh:
             return False
         if staging.status == "ERROR" and staging.error_stage == "fetch":
             return not self.retry_errors
@@ -216,13 +214,13 @@ class Fetcher:
         async def fetch_with_limit(url_row):
             nonlocal done
             async with limit:
-                if run_control.cancel_requested(self.run_id):
+                if runs.cancel_requested(self.run_id):
                     return
                 await self._fetch_one(url_row, code)
                 await asyncio.sleep(FETCH_DELAY_S.get(code, DEFAULT_DELAY_S))
             done += 1
             self.done += 1
-            run_control.report_progress(self.run_id, "fetch", self.done, self.total)
+            runs.report_progress(self.run_id, "fetch", self.done, self.total)
             if done % PROGRESS_EVERY == 0 or done == len(url_rows):
                 pages_per_minute = done / max(time.monotonic() - started, 1) * 60
                 logger.info("[fetch] %s: %d/%d (%.0f trang/phút) | %s", code, done, len(url_rows), pages_per_minute,
@@ -236,7 +234,7 @@ class Fetcher:
             status, final_url, data, method = await self.download(url, code)
             path = raw_path(code, url, "html")
             write_raw(path, data)
-            self.save_staging(url_row, status="FETCHED", http_status=status, final_url=final_url, fetch_method=method,
+            self.save_staging(url_row, status=self._status_after_fetch(url_row.staging), http_status=status, final_url=final_url, fetch_method=method,
                               html_path=path, fetched_at=datetime.now(timezone.utc), error_stage=None,
                               error_message=None, skip_reason=None)
             url_row.last_crawled_at = datetime.now(timezone.utc)
@@ -247,9 +245,16 @@ class Fetcher:
             self.stats["error"] += 1
             message = str(e) or e.__class__.__name__
             logger.warning("[fetch] %s ✗ %s", url, message[:200])
+            if self._status_after_fetch(url_row.staging) != "FETCHED":
+                return              # refresh: lỗi tải lại tạm thời → giữ bản đã xử lý (chunk vẫn dùng được)
             self.save_staging(url_row, status="ERROR", error_stage="fetch", error_message=message[:2000],
                               http_status=getattr(e, "status", None))
             self.session.commit()
+
+    def _status_after_fetch(self, staging: CrawlerStaging | None) -> str:
+        if self.refresh and staging is not None and staging.status in PROCESSED_STATES:
+            return staging.status
+        return "FETCHED"
 
     async def _get_browser(self):
         """Trình duyệt dùng chung, chỉ mở khi có trang đầu tiên cần đến."""
@@ -266,7 +271,7 @@ class Fetcher:
         context = await browser.new_context(locale="vi-VN", user_agent=HEADERS["User-Agent"])
         try:
             page = await context.new_page()
-            await page.route("**/*", _block_heavy_resources)
+            await page.route("**/*", block_heavy_resources)
             response = await page.goto(url, wait_until="domcontentloaded", timeout=BROWSER_GOTO_TIMEOUT_MS)
             try:
                 await page.wait_for_load_state("networkidle", timeout=BROWSER_IDLE_TIMEOUT_MS)
@@ -283,26 +288,6 @@ class Fetcher:
             await asyncio.wait_for(context.close(), timeout=CONTEXT_CLOSE_TIMEOUT_S)
 
 
-def fetch_url(url: str) -> str:
-    """URL thật sẽ tải (đổi host theo FETCH_HOST_ALIAS)."""
-    for alias_host, main_host in FETCH_HOST_ALIAS.items():
-        url = url.replace(f"://{alias_host}/", f"://{main_host}/", 1)
-    return url
-
-
 def _static_get(url: str) -> tuple[int, str, bytes, str]:
     response = requests.get(url, headers=HEADERS, timeout=FETCH_TIMEOUT_S, allow_redirects=True)
     return response.status_code, response.url, response.content, response.headers.get("content-type", "")
-
-
-def _text_len(html: str, code: str) -> int:
-    """Số ký tự của VÙNG NỘI DUNG (cùng cách bước extract chọn), không phải cả trang: trang VN có header/footer
-    hàng nghìn chữ trong HTML tĩnh dù nội dung chính chỉ render bằng JS → đếm cả trang sẽ không mở trình duyệt."""
-    lines, _, _ = html_to_lines(html, code)
-    return sum(len(line.text) for line in lines)
-
-
-def _block_heavy_resources(route):
-    if route.request.resource_type in BLOCKED_RESOURCES:
-        return route.abort()
-    return route.continue_()
