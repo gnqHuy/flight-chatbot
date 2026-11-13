@@ -87,9 +87,14 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
   bảng `flight_promotions` theo `url_id`. Lõi chọn chunk + dựng context: `rag/retrieval.py::retrieve` — node policy /
   promo CHỈ dựng câu truy vấn rồi gọi hàm này; trang admin Thử truy vấn (`/admin/playground`) dùng chung (sửa ở đây là
   đổi cả chatbot). `final_response_node.generate_reply` = phần gọi LLM, playground dùng lại.
-- Lưu ý: `.gitignore` bỏ mọi thư mục `scripts/` → `app/scripts/**` và `backend/scripts/**` KHÔNG lên git.
-- Feedback 👎 → test case: rag → `eval_cases` (source=feedback, `source_ref` = id feedback); intent →
-  `app/scripts/datasets/golden_feedback.json` (định dạng golden, intent viết hoa).
+  Tham số truy xuất ở `.env` (core/config.py): `RAG_CANDIDATES` 50, `RAG_TOP_K` 10, `RAG_MIN_RERANK` 0.05,
+  `RAG_MAX_PER_URL` 3, `RAG_CONTEXT_MAX_TOKENS` 6000, `RAG_NEAR_DUP_RATIO` 0.9 (gần trùng chỉ khi dãy con số giống
+  hệt). Ghi đè: `retrieve(settings=…)` hoặc `with retrieval.use_settings(…)`. Cấu hình cũ = 30 / 6 / 99 / 1.0.
+- In top-k truy vấn của bộ câu hỏi ra file text: `python -m app.scripts.eval.dump_topk --group VN|VJ|GENERAL|all
+  [--ids … --top-k … --candidates …]` (đúng `retrieve()` + điểm dense / BM25 riêng). Chỉ đọc Qdrant nhưng NẠP MODEL
+  — hỏi trước khi chạy.
+  Lưu ý: `.gitignore` bỏ mọi thư mục `scripts/` → `app/scripts/**` và `backend/scripts/**` KHÔNG lên git.
+- Feedback 👎 → test case intent → `app/scripts/datasets/golden_feedback.json` (định dạng golden, intent viết hoa).
 - Admin API ở `api/routes/admin/*`, `admin_crawler.py`; phân quyền `api/permissions.py` (cột `users.role`).
 
 ## Pipeline kho tri thức — `app/services/data_pipeline/`
@@ -154,7 +159,7 @@ dp inspect <URL | id> [--extract-only]      # trace 1 URL (như /admin/kb); --ex
 Mỗi lệnh = argparse → tham số → ĐÚNG hàm admin dùng (`run`/`promo`: `runs.RunParams` → `options_from_params` →
 `pipeline.run_stage_list` / `run_promo`, như worker). Không có trên CLI (dùng admin): chạy thử `--sample`/`--until`,
 `--retry-errors` (chạy lại URL ở /admin/kb), xuất CSV phân loại, debug cây HTML.
-Thử truy vấn RAG: trang admin Thử truy vấn (`/admin/playground`).
+Thử truy vấn RAG: trang admin Thử truy vấn (`/admin/playground`) hoặc `app/scripts/eval/dump_topk.py`.
 3 lớp: logic (`steps/`, `airlines/`, `promo/`, `inspect.py` — chỉ đọc, trả dataclass; `tools/` — reset bảng) →
 `pipeline.py` (điều phối) → `__main__.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; bảng in ở các hàm
 `*_text` của `report.py`). Thêm lệnh CLI: chỉ khi admin cũng có chức năng đó — gọi đúng hàm admin dùng
@@ -209,9 +214,9 @@ Test offline: `tests/test_promo_flow.py` dùng `tests/fixtures/vn_monthly_offers
 
 ## Việc còn mở
 1. Chạy thật: backup → `promo` → chạy lại fetch … index cho URL VJ đổi host (nếu migration www → newweb đã chạy).
-2. Node policy (đề xuất, chưa duyệt): rerank chậm 25–63 s/câu trên CPU → rerank 12 ứng viên, max_length 512;
-   chọn chunk: luôn giữ hybrid #1 + ngưỡng tương đối ≥ 30% điểm cao nhất (3–6 chunk) thay MIN_RERANK_SCORE 0.05;
-   xem trang VJ "Mua trước hành lý" (chunk điểm ~0).
+2. Node policy: đã nới top-k + tối đa / URL + bỏ gần trùng (cấu hình được) — đo bằng script đánh giá trước khi
+   chốt (dump_topk). Còn: rerank chậm trên CPU (giờ 50 ứng viên → chậm hơn), trang VJ
+   "Mua trước hành lý" (chunk điểm ~0).
 3. gpt-4o-mini đôi khi không tách section theo mục đánh số / bảng → cân nhắc tách chunk theo mục đánh số hoặc
    đổi gpt-4.1-mini.
 4. Admin Đợt 1–2 (nhánh `feat/admin-1-pipeline`, `feat/admin-2-kb`): backend xong; còn giao diện admin (frontend).

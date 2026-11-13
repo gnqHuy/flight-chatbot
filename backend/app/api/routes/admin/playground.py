@@ -1,14 +1,14 @@
 """
 Tab Thử truy vấn — chạy lõi truy xuất của chatbot với câu hỏi bất kỳ, xem MỌI ứng viên + context gửi LLM,
-tuỳ chọn xem câu trả lời; lưu thành eval case. Prefix /api/v1/admin/playground.
+tuỳ chọn xem câu trả lời. Prefix /api/v1/admin/playground.
 
 Tìm kiếm nạp model embed + rerank trên server (lần đầu chậm); with_answer gọi OpenAI (tốn token).
-Quyền admin gắn ở router gốc; thao tác ghi (lưu eval case) và gọi LLM ghi audit().
-Đọc: Qdrant, flight_promotions. Ghi: eval_cases, audit_logs.
+Quyền admin gắn ở router gốc; gọi LLM ghi audit().
+Đọc: Qdrant, flight_promotions. Ghi: audit_logs.
 """
 from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
 
@@ -55,14 +55,6 @@ class SearchRequest(BaseModel):
         return categories
 
 
-class EvalCaseRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=QUERY_MAX_CHARS)
-    airline: Optional[str] = None
-    category: Optional[str] = None
-    expected_urls: list[str] = Field(min_length=1, description="URL / chunk_id chứa đáp án đúng")
-    reference_answer: Optional[str] = None
-
-
 @router.post("/search")
 async def search(body: SearchRequest, db: DB, user: AdminUser):
     result = await playground.search(body.query, body.airlines, body.categories, body.scope, body.top_k,
@@ -72,11 +64,3 @@ async def search(body: SearchRequest, db: DB, user: AdminUser):
         audit(db, user.id, "playground.answer", target=body.query[:200], tokens_in=answer["tokens_in"],
               tokens_out=answer["tokens_out"], cost_usd=answer["cost_usd"])
     return result
-
-
-@router.post("/eval-cases", status_code=status.HTTP_201_CREATED)
-def create_eval_case(body: EvalCaseRequest, db: DB, user: AdminUser):
-    case = playground.save_eval_case(db, body.question, body.airline, body.category, body.expected_urls,
-                                     body.reference_answer)
-    audit(db, user.id, "eval_case.create", target=str(case.id), source=case.source, expected_urls=case.expected_urls)
-    return {"id": str(case.id), "source": case.source}

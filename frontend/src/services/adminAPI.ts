@@ -137,13 +137,6 @@ export const adminAPI = {
   // ── thử truy vấn (chạy lõi truy xuất của chatbot) ──
   playgroundSearch: (body: PlaygroundRequest) =>
     api.post<PlaygroundResult>('/admin/playground/search', body).then((r) => r.data),
-  createEvalCase: (body: {
-    question: string;
-    airline?: string | null;
-    category?: string | null;
-    expected_urls: string[];
-    reference_answer?: string | null;
-  }) => api.post<{ id: string; source: string }>('/admin/playground/eval-cases', body).then((r) => r.data),
 
   // ── feedback của người dùng ──
   /** rating: -1 = 👎, 1 = 👍, 0 = cả hai */
@@ -151,7 +144,7 @@ export const adminAPI = {
     api.get<Page<FeedbackRow>>('/admin/feedback', { params: clean(params) }).then((r) => r.data),
   feedbackToEval: (id: string, body: ToEvalRequest) =>
     api
-      .post<{ type: string; eval_case_id?: string; case_id?: string; file?: string }>(`/admin/feedback/${id}/to-eval`, body)
+      .post<{ type: string; case_id: string; file: string }>(`/admin/feedback/${id}/to-eval`, body)
       .then((r) => r.data),
 };
 

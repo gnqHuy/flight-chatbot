@@ -7,7 +7,7 @@ import type { PlaygroundCandidate } from '@/types/Admin';
 import { Tag } from '../StatusBadge';
 import { CATEGORY_LABELS } from '../format';
 
-const COLUMNS = 8;
+const COLUMNS = 7;
 const SNIPPET_CHARS = 180;
 
 /** Sắp như chatbot chọn: điểm rerank giảm dần; luồng khuyến mãi (không rerank) → theo điểm hybrid. */
@@ -19,13 +19,10 @@ const score = (value: number | null) => (value == null ? '—' : value.toFixed(3
 
 type Props = {
   candidates: PlaygroundCandidate[];
-  /** URL đã tick "đúng" (để lưu eval case) */
-  selectedUrls: Set<string>;
-  onToggleUrl: (url: string) => void;
 };
 
 /** Mọi ứng viên của 1 lần truy xuất: dòng xanh = chunk được đưa vào context cho LLM. */
-export default function CandidateTable({ candidates, selectedUrls, onToggleUrl }: Props) {
+export default function CandidateTable({ candidates }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const rows = sortCandidates(candidates);
   return (
@@ -40,9 +37,6 @@ export default function CandidateTable({ candidates, selectedUrls, onToggleUrl }
             <th className="px-2 py-2 font-medium">Hãng</th>
             <th className="px-2 py-2 font-medium">Trang › mục</th>
             <th className="px-2 py-2 font-medium">Nội dung</th>
-            <th className="px-2 py-2 font-medium" title="Tick URL chứa đáp án đúng để lưu eval case">
-              URL đúng
-            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -88,17 +82,6 @@ export default function CandidateTable({ candidates, selectedUrls, onToggleUrl }
                   </td>
                   <td className="max-w-[420px] px-2 py-2 text-slate-700">
                     {candidate.text.length > SNIPPET_CHARS ? `${candidate.text.slice(0, SNIPPET_CHARS)}…` : candidate.text}
-                  </td>
-                  <td className="px-2 py-2 text-center">
-                    {candidate.url && (
-                      <input
-                        type="checkbox"
-                        checked={selectedUrls.has(candidate.url)}
-                        onChange={() => onToggleUrl(candidate.url!)}
-                        className="accent-primary"
-                        aria-label="URL đúng"
-                      />
-                    )}
                   </td>
                 </tr>
                 {expanded && (

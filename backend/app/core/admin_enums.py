@@ -15,18 +15,3 @@ class TurnOutcome(str, Enum):
     OK = "ok"
     NOT_FOUND = "not_found"      # retrieval không có kết quả / không tìm thấy vé
     ERROR = "error"
-
-
-class GapStatus(str, Enum):
-    NEW = "new"
-    IN_PROGRESS = "in_progress"
-    ADDED = "added"              # đã bổ sung tri thức
-    VERIFIED = "verified"        # đã chạy lại, bot trả lời được
-    OUT_OF_SCOPE = "out_of_scope"
-
-
-class ReviewStatus(str, Enum):
-    PENDING = "pending"
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    AUTO_APPROVED = "auto_approved"   # nội dung không đổi so với bản đang trong kho

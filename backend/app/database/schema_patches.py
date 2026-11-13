@@ -32,9 +32,6 @@ PIPELINE_COLUMNS = {
         "edited_by": "UUID",
         "edited_at": "TIMESTAMPTZ",
     },
-    "eval_cases": {                         # Admin đợt 4: case tạo từ feedback / playground
-        "source_ref": "TEXT",
-    },
 }
 NEW_TABLES = ("pipeline_runs", "pipeline_events", "pipeline_workers")
 

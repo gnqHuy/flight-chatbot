@@ -3,23 +3,19 @@ Trang thử truy vấn (playground) của admin: chạy ĐÚNG lõi truy xuất 
 nếu muốn, ĐÚNG hàm soạn câu trả lời (final_response_node.generate_reply) — không qua LangGraph, không ghi
 chat_turn_logs / tin nhắn. Chỉ khác chatbot ở chỗ câu hỏi đi thẳng vào truy xuất (không qua bước tách intent):
 query = nguyên câu admin gõ, hãng / category / phạm vi do admin chọn.
-Đọc: Qdrant, model embed + rerank, flight_promotions; gọi OpenAI khi with_answer. Ghi: eval_cases (save_eval_case).
+Đọc: Qdrant, model embed + rerank, flight_promotions; gọi OpenAI khi with_answer. Không ghi DB.
 """
 import time
 from dataclasses import asdict
-
-from sqlmodel import Session
 
 from app.ai_orchestrator.graph.nodes import final_response_node
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
 from app.core.config import CHAT_MODEL
-from app.database.models.admin_models import EvalCase
 from app.services.tracing.trace_collector import PRICES
 
 SCOPE_AUTO = "auto"        # như node: tự đoán nội địa / quốc tế từ câu hỏi
 SCOPE_NONE = "none"        # không lọc phạm vi
-PLAYGROUND_SOURCE = "playground"
 
 
 async def search(query: str, airlines: list[str], categories: list[str] | None, scope: str = SCOPE_AUTO,
@@ -36,16 +32,6 @@ async def search(query: str, airlines: list[str], categories: list[str] | None, 
     if with_answer:
         output["answer"] = await _answer(query, result.context)
     return output
-
-
-def save_eval_case(session: Session, question: str, airline: str | None, category: str | None,
-                   expected_urls: list[str], reference_answer: str | None) -> EvalCase:
-    case = EvalCase(question=question, airline=airline, category=category, expected_urls=expected_urls,
-                    reference_answer=reference_answer, source=PLAYGROUND_SOURCE)
-    session.add(case)
-    session.commit()
-    session.refresh(case)
-    return case
 
 
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { MessageSquareText, Save, Search } from 'lucide-react';
+import { MessageSquareText, Search } from 'lucide-react';
 import { adminAPI, errorText } from '@/services/adminAPI';
 import type { PlaygroundRequest, PlaygroundResult, PlaygroundScope } from '@/types/Admin';
 import CandidateTable from '@/components/admin/playground/CandidateTable';
 import MarkdownRenderer from '@/components/ui/MarkdownRenderer';
-import Modal, { AdminButton } from '@/components/admin/Modal';
+import { AdminButton } from '@/components/admin/Modal';
 import Notice from '@/components/admin/Notice';
 import { CATEGORY_LABELS, PIPELINE_AIRLINES, fmtInt, fmtMs, fmtUsd } from '@/components/admin/format';
 
@@ -33,9 +33,6 @@ export default function PlaygroundPage() {
   const [result, setResult] = useState<PlaygroundResult | null>(null);
   const [loading, setLoading] = useState<'search' | 'answer' | null>(null);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [selectedUrls, setSelectedUrls] = useState<Set<string>>(new Set());
-  const [saving, setSaving] = useState(false);
 
   const request = (withAnswer: boolean): PlaygroundRequest => ({
     query: query.trim(),
@@ -51,23 +48,14 @@ export default function PlaygroundPage() {
     if (withAnswer && !window.confirm('Gọi LLM của chatbot để soạn câu trả lời (tốn token)?')) return;
     setLoading(withAnswer ? 'answer' : 'search');
     setError('');
-    setSuccess('');
     try {
       const next = await adminAPI.playgroundSearch(request(withAnswer));
       setResult(next);
-      if (!withAnswer) setSelectedUrls(new Set());
     } catch (e) {
       setError(errorText(e));
     } finally {
       setLoading(null);
     }
-  };
-
-  const toggleUrl = (url: string) => {
-    const next = new Set(selectedUrls);
-    if (next.has(url)) next.delete(url);
-    else next.add(url);
-    setSelectedUrls(next);
   };
 
   return (
@@ -156,7 +144,6 @@ export default function PlaygroundPage() {
       </form>
 
       <Notice text={error} onClose={() => setError('')} />
-      <Notice text={success} tone="success" onClose={() => setSuccess('')} />
 
       {loading === 'search' && !result && <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />}
 
@@ -173,11 +160,10 @@ export default function PlaygroundPage() {
               <AdminButton disabled={loading !== null} onClick={() => run(true)}>
                 <MessageSquareText size={14} /> {loading === 'answer' ? 'Đang soạn…' : 'Xem câu trả lời'}
               </AdminButton>
-              <SaveEvalButton result={result} selectedUrls={selectedUrls} saving={saving} setSaving={setSaving} onSaved={setSuccess} onError={setError} />
             </span>
           </div>
 
-          <CandidateTable candidates={result.candidates} selectedUrls={selectedUrls} onToggleUrl={toggleUrl} />
+          <CandidateTable candidates={result.candidates} />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -206,86 +192,5 @@ export default function PlaygroundPage() {
         </>
       )}
     </div>
-  );
-}
-
-type SaveProps = {
-  result: PlaygroundResult;
-  selectedUrls: Set<string>;
-  saving: boolean;
-  setSaving: (value: boolean) => void;
-  onSaved: (message: string) => void;
-  onError: (message: string) => void;
-};
-
-/** Lưu câu hỏi + URL đã tick là "đúng" thành eval case (source = playground). */
-function SaveEvalButton({ result, selectedUrls, saving, setSaving, onSaved, onError }: SaveProps) {
-  const [open, setOpen] = useState(false);
-  const [reference, setReference] = useState('');
-  const urls = [...selectedUrls];
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      await adminAPI.createEvalCase({
-        question: result.query,
-        airline: result.airlines.length === 1 ? result.airlines[0] : null,
-        category: result.categories.length === 1 ? result.categories[0] : null,
-        expected_urls: urls,
-        reference_answer: reference.trim() || null,
-      });
-      setOpen(false);
-      setReference('');
-      onSaved(`Đã lưu eval case với ${urls.length} URL đúng.`);
-    } catch (e) {
-      onError(errorText(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <>
-      <AdminButton disabled={!urls.length} title={urls.length ? '' : 'Tick cột "URL đúng" ở bảng trước'} onClick={() => setOpen(true)}>
-        <Save size={14} /> Lưu thành eval case{urls.length ? ` (${urls.length})` : ''}
-      </AdminButton>
-      <Modal
-        open={open}
-        title="Lưu thành eval case"
-        onClose={() => setOpen(false)}
-        footer={
-          <>
-            <AdminButton onClick={() => setOpen(false)}>Huỷ</AdminButton>
-            <AdminButton variant="primary" disabled={saving} onClick={save}>
-              {saving ? 'Đang lưu…' : 'Lưu'}
-            </AdminButton>
-          </>
-        }
-      >
-        <div className="space-y-3 text-[13px]">
-          <p>
-            <span className="text-slate-500">Câu hỏi:</span> {result.query}
-          </p>
-          <div>
-            <p className="text-slate-500">URL chứa đáp án đúng:</p>
-            <ul className="list-disc pl-5 text-[12px] break-all">
-              {urls.map((url) => (
-                <li key={url}>{url}</li>
-              ))}
-            </ul>
-          </div>
-          <label className="block">
-            <span className="text-slate-500">Câu trả lời mẫu (tuỳ chọn — dùng cho chấm điểm bằng LLM):</span>
-            <textarea
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              rows={4}
-              placeholder={result.answer?.text.slice(0, 200)}
-              className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-[13px] outline-none focus:border-primary"
-            />
-          </label>
-        </div>
-      </Modal>
-    </>
   );
 }

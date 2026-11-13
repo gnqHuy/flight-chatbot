@@ -440,9 +440,7 @@ export interface FeedbackRow {
   outcome: 'ok' | 'not_found' | 'error' | null;
   retrieved_urls: string[];
   intent_template: { tasks: IntentTask[] } | null;
-  converted: { rag: boolean; intent: boolean };
+  converted: { intent: boolean };
 }
 
-export type ToEvalRequest =
-  | { type: 'rag'; expected_urls: string[]; reference_answer?: string }
-  | { type: 'intent'; expected_extraction: { tasks: IntentTask[] } };
+export type ToEvalRequest = { type: 'intent'; expected_extraction: { tasks: IntentTask[] } };

@@ -122,7 +122,6 @@ function FeedbackCard({ row, onConvert }: { row: FeedbackRow; onConvert: () => v
           </Tag>
         ))}
         <StatusBadge value={row.outcome} styles={OUTCOME_STYLE} empty="" />
-        {row.converted.rag && <Tag tone="amber">Đã có case rag</Tag>}
         {row.converted.intent && <Tag tone="amber">Đã có case intent</Tag>}
         <span className="ml-auto flex gap-2">
           {row.turn_id && row.conversation_id && (
@@ -143,7 +142,7 @@ function FeedbackCard({ row, onConvert }: { row: FeedbackRow; onConvert: () => v
       {row.comment && <p className="rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-800">“{row.comment}”</p>}
       {row.question && (
         <div className="flex justify-end">
-          <AdminButton onClick={onConvert} disabled={row.converted.rag && row.converted.intent}>
+          <AdminButton onClick={onConvert} disabled={row.converted.intent}>
             <FlaskConical size={14} /> Chuyển thành test case
           </AdminButton>
         </div>
