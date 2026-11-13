@@ -1,14 +1,13 @@
 """
-Luồng khuyến mãi (`run promo`) — pipeline._execute gọi theo thứ tự:
+Luồng khuyến mãi (nút Đồng bộ khuyến mãi ở /admin/pipeline) — pipeline._execute gọi theo thứ tự:
 
   prepare      tìm khuyến mãi (promo/discover.py) → đối chiếu + ghi DB (promo/sync.py) → id bài đang chạy
   options_for  tham số từng bước: fetch tải lại mọi bài đang chạy (refresh: trang đã xử lý giữ trạng thái);
-               extract --force trên các bài đó → so content_hash: không đổi → giữ trạng thái (khỏi format lại),
+               extract (force) trên các bài đó → so content_hash: không đổi → giữ trạng thái (khỏi format lại),
                đổi / mới → EXTRACTED → format (PromoPageDoc) → chunk → index như thường
   after_stage  sau extract: đếm mới / đổi / không đổi theo hãng
   finish       tắt bài hết hạn (sau chunk: ngày mới nhất), cộng token format
 
-dry_run: `promo --dry-run` — tìm + đối chiếu DB, CHỈ ĐỌC, cùng báo cáo trừ phần ghi.
 Báo cáo theo hãng (AirlinePromoReport) ghi vào pipeline_runs.stage_stats["promo"].
 """
 import asyncio
@@ -68,11 +67,10 @@ class PromoRun:
 
 def prepare(session: Session, opts: PipelineOptions) -> PromoRun:
     now = datetime.now(timezone.utc)
-    discoveries = asyncio.run(promo_discover.discover(opts.airlines, pages=opts.pages))
+    discoveries = asyncio.run(promo_discover.discover(opts.airlines))
     run = PromoRun(started_at=now, reports={}, live_ids={}, new_ids=set())
     for code, discovery in discoveries.items():
-        # opts.pages: chỉ đọc vài trang danh sách → không biết bài nào đã gỡ ở trang khác → không tắt gì
-        plan = plan_sync(session, discovery, now.date(), deactivate=not opts.pages)
+        plan = plan_sync(session, discovery, now.date())
         report = report_from(discovery, plan)
         before = set(_ids_by_url(session, plan))
         run.live_ids[code] = apply_sync(session, plan, now)
@@ -81,18 +79,6 @@ def prepare(session: Session, opts: PipelineOptions) -> PromoRun:
         logger.info("[promo] %s: %d bài đang chạy (mới %d, bật lại %d) — tắt %d bài đã gỡ, giữ %d bài sửa tay",
                     code, report.live, report.new, report.reactivated, report.deactivated_gone, report.protected)
     return run
-
-
-def dry_run(session: Session, codes: list[str], pages: list[str] | None = None,
-            html_prefix: str | None = None) -> tuple[dict[str, AirlineDiscovery], dict[str, SyncPlan],
-                                                     dict[str, AirlinePromoReport]]:
-    """`promo --dry-run`: tìm + đối chiếu DB, KHÔNG ghi gì."""
-    now = datetime.now(timezone.utc)
-    discoveries = asyncio.run(promo_discover.discover(codes, pages=pages, html_prefix=html_prefix))
-    plans = {code: plan_sync(session, discovery, now.date(), deactivate=not pages)
-             for code, discovery in discoveries.items()}
-    reports = {code: report_from(discoveries[code], plans[code]) for code in discoveries}
-    return discoveries, plans, reports
 
 
 def report_from(discovery: AirlineDiscovery, plan: SyncPlan) -> AirlinePromoReport:

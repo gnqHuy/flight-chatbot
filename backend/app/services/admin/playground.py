@@ -62,22 +62,22 @@ async def _answer(query: str, context: str) -> dict:
     """Câu trả lời của LLM chatbot trên đúng context này (không lịch sử, không bộ lọc tìm vé) + token / chi phí."""
     started = time.perf_counter()
     message = await final_response_node.generate_reply(context, query)
-    tokens_in, tokens_out = _usage(message)
+    tokens_in, tokens_out = token_usage(message)
     return {"text": message.content, "tokens_in": tokens_in, "tokens_out": tokens_out,
-            "cost_usd": round(_cost(tokens_in, tokens_out), 6), "model": CHAT_MODEL, "latency_ms": _ms_since(started)}
+            "cost_usd": round(token_cost(tokens_in, tokens_out), 6), "model": CHAT_MODEL, "latency_ms": _ms_since(started)}
 
 
-def _usage(message) -> tuple[int, int]:
+def token_usage(message) -> tuple[int, int]:
     """Như trace_collector: usage_metadata, dự phòng response_metadata.token_usage (bản langchain-openai cũ)."""
     usage = getattr(message, "usage_metadata", None) or {}
     tokens_in, tokens_out = int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
     if not (tokens_in or tokens_out):
-        token_usage = (getattr(message, "response_metadata", None) or {}).get("token_usage") or {}
-        tokens_in, tokens_out = int(token_usage.get("prompt_tokens", 0)), int(token_usage.get("completion_tokens", 0))
+        legacy = (getattr(message, "response_metadata", None) or {}).get("token_usage") or {}
+        tokens_in, tokens_out = int(legacy.get("prompt_tokens", 0)), int(legacy.get("completion_tokens", 0))
     return tokens_in, tokens_out
 
 
-def _cost(tokens_in: int, tokens_out: int) -> float:
+def token_cost(tokens_in: int, tokens_out: int) -> float:
     # tên model dài nhất khớp trước (gpt-4o-mini trước gpt-4o), giống trace_collector
     price = next((p for name, p in sorted(PRICES.items(), key=lambda x: -len(x[0])) if CHAT_MODEL.startswith(name)), None)
     if not price:

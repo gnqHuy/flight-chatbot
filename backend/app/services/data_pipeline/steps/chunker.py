@@ -9,7 +9,7 @@ So với ingester cũ (cắt cứng 1.200 ký tự):
   - Khuyến mãi: thêm 1 chunk "thẻ chương trình" (tên, mã, thời gian đặt/bay, chặng, mức ưu đãi).
   - embed_text = tiền tố ngữ cảnh [Hãng | Loại | Trang > Mục | phạm vi] + tóm tắt trang + nội dung.
   - Metadata: airline, category, scope, valid_until(_int), priority, section, url... → lọc ở Qdrant.
-Đọc: crawler_staging FORMATTED (+ NEEDS_REVIEW khi --include-review, + đã chunk khi --force).
+Đọc: crawler_staging FORMATTED (+ NEEDS_REVIEW khi include_review, + đã chunk khi force).
 Ghi: kb_chunks (xoá chunk cũ của trang rồi thêm), flight_promotions (trang khuyến mãi), crawler_staging CHUNKED.
 """
 import logging

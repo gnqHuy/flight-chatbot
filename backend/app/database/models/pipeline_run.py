@@ -1,7 +1,7 @@
 """
 Bảng lần chạy pipeline kho tri thức + hàng đợi chạy nền từ admin.
 
-- pipeline_runs: 1 dòng / lần chạy (CLI `run …` hoặc admin xếp hàng). Cũng là HÀNG ĐỢI: worker
+- pipeline_runs: 1 dòng / lần chạy admin xếp hàng. Cũng là HÀNG ĐỢI: worker
   (`python -m app.services.data_pipeline worker`) lấy dòng `queued` cũ nhất.
 - pipeline_events: log INFO+ của lần chạy (thay cho file log — xem trên trang admin).
 - pipeline_workers: nhịp sống của worker (trang admin hỏi worker còn chạy không).
@@ -28,7 +28,7 @@ class RunStatus:
     DONE = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"          # admin bấm huỷ
-    INTERRUPTED = "interrupted"      # Ctrl+C ở terminal
+    INTERRUPTED = "interrupted"      # Ctrl+C ở terminal của worker
 
     ACTIVE = (QUEUED, RUNNING)
     FINISHED = (DONE, FAILED, CANCELLED, INTERRUPTED)
@@ -55,7 +55,7 @@ class PipelineRun(SQLModel, table=True):
     stage_stats: dict = Field(default_factory=dict, sa_column=Column(JSONB, nullable=False, server_default="{}"))
     error_message: Optional[str] = Field(default=None, sa_column=Column(Text))
     # ── hàng đợi chạy nền (admin) ──
-    requested_by: Optional[uuid.UUID] = Field(default=None)      # users.id; None = chạy từ CLI
+    requested_by: Optional[uuid.UUID] = Field(default=None)      # users.id; None = dòng cũ chạy từ CLI (đã bỏ)
     # stages, airlines, categories, url_ids, force, include_review… — đủ để dựng lại PipelineOptions
     params: Optional[dict] = Field(default=None, sa_column=Column(JSONB, nullable=True))
     cancel_requested: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})

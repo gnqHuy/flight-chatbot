@@ -4,7 +4,7 @@ Bước 6 — kb_chunks → Qdrant (vector dense + sparse), đánh dấu INDEXED
 - Xoá point cũ của các URL được nạp lại trước khi upsert (số chunk có thể đổi) → không còn chunk mồ côi.
 - Chunk đã hết hạn (khuyến mãi/thông báo có valid_until < hôm nay) không nạp; point hết hạn cũ bị dọn.
 - ID point = kb_chunks.id (uuid5 theo url + thứ tự) → chạy lại không sinh bản trùng.
-Đọc: kb_chunks (chưa nạp, hoặc tất cả khi --force). Ghi: Qdrant, kb_chunks.indexed_at / embed_model,
+Đọc: kb_chunks (chưa nạp, hoặc tất cả khi force). Ghi: Qdrant, kb_chunks.indexed_at / embed_model,
 crawler_staging (INDEXED / SKIPPED EXPIRED).
 """
 import logging
@@ -108,7 +108,7 @@ class Indexer:
 
         Trang nạp ĐỦ → INDEXED như thường. Trang chưa đủ → xoá dấu indexed_at của MỌI chunk trong trang: lần chạy
         sau thấy trang chưa nạp → xoá point cũ của trang rồi nạp lại cả trang. Nếu để nguyên dấu (nhất là khi
-        --force: chunk mang dấu của lần nạp trước) thì lần sau bỏ qua trang, mà point đã bị xoá ở đầu lần này
+        force: chunk mang dấu của lần nạp trước) thì lần sau bỏ qua trang, mà point đã bị xoá ở đầu lần này
         → trang mất khỏi Qdrant.
         live_url_order: url_id của từng chunk trong live (theo url_id, chunk_index → chunk 1 trang nằm liền nhau)."""
         not_finished = set(live_url_order[uploaded:])

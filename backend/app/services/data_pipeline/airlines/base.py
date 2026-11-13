@@ -66,9 +66,8 @@ class AirlineAdapter:
         self.drop_shared_blocks(main)
         return main
 
-    def drop_shared_blocks(self, main: Tag, apply: bool = True) -> list[tuple[str, int, str]]:
-        """Bỏ khối dùng chung (header / popup…) còn nằm trong vùng chính. Trả (mô tả, số ký tự, đoạn đầu) để debug."""
-        return []
+    def drop_shared_blocks(self, main: Tag) -> None:
+        """Bỏ khối dùng chung (header / popup…) còn nằm trong vùng chính."""
 
     # ── khuyến mãi ──
     async def list_promos(self, page, list_url: str) -> list[PromoItem]:

@@ -4,7 +4,7 @@ Luồng khuyến mãi, bước 1 — tìm khuyến mãi đang chạy trên trang
 Mỗi hãng 1 phiên trình duyệt (context Playwright) → adapter.list_promos từng trang danh sách → chuẩn hoá URL →
 loại (adapter.promo_exclude, khác website, không phải tiếng Việt) → bỏ trùng: CHỈ khi 2 mục cùng URL đã chuẩn hoá
 (giữ bản đầu). Không so tiêu đề / nội dung giữa popup và trang.
-Dùng ở promo/run.py (chạy thật) và `promo --dry-run` (chạy thử).
+Dùng ở promo/run.py.
 """
 import logging
 from dataclasses import dataclass, field
@@ -32,10 +32,7 @@ class AirlineDiscovery:
         return bool(self.found) and not self.errors
 
 
-async def discover(codes: list[str], pages: list[str] | None = None,
-                   html_prefix: str | None = None) -> dict[str, AirlineDiscovery]:
-    """pages: chỉ đọc các trang danh sách này (theo host của hãng). html_prefix: lưu HTML trang danh sách ra
-    {html_prefix}_{HÃNG}_{i}.html (để soát / làm fixture test)."""
+async def discover(codes: list[str]) -> dict[str, AirlineDiscovery]:
     # import trong hàm: Playwright nạp chậm, module này còn được import để dùng PromoItem / dataclass
     from playwright.async_api import async_playwright
     results = {}
@@ -44,33 +41,25 @@ async def discover(codes: list[str], pages: list[str] | None = None,
         try:
             for code in codes:
                 adapter = get_adapter(code)
-                results[code] = await _discover_airline(browser, adapter, _list_pages(adapter, pages), html_prefix)
+                results[code] = await _discover_airline(browser, adapter)
         finally:
             await browser.close()
     return results
 
 
-def _list_pages(adapter: AirlineAdapter, pages: list[str] | None) -> list[str]:
-    if not pages:
-        return list(adapter.promo_list_pages)
-    return [url for url in pages if adapter.canonical_host(urlsplit(url).netloc.lower()) == adapter.host]
-
-
-async def _discover_airline(browser, adapter: AirlineAdapter, list_pages: list[str],
-                            html_prefix: str | None) -> AirlineDiscovery:
+async def _discover_airline(browser, adapter: AirlineAdapter) -> AirlineDiscovery:
+    list_pages = list(adapter.promo_list_pages)
     result = AirlineDiscovery(code=adapter.code, pages=list_pages)
     context = await browser.new_context(locale="vi-VN", user_agent=HEADERS["User-Agent"])
     items: list[PromoItem] = []
     try:
-        for number, list_url in enumerate(list_pages):
+        for list_url in list_pages:
             page = await context.new_page()
             await page.route("**/*", block_heavy_resources)
             try:
                 found = await adapter.list_promos(page, list_url)
                 logger.info("[promo] %s: %s → %d khuyến mãi", adapter.code, list_url, len(found))
                 items += found
-                if html_prefix:
-                    _save_html(f"{html_prefix}_{adapter.code}_{number}.html", await page.content())
             except Exception as e:  # noqa: BLE001 — 1 trang danh sách lỗi: ghi lại, hãng đó sẽ không tắt gì
                 result.errors.append(f"{list_url}: {e.__class__.__name__}: {e}"[:300])
                 logger.warning("[promo] %s: đọc %s lỗi: %s", adapter.code, list_url, e)
@@ -114,9 +103,3 @@ def _drop_same_url(items: list[PromoItem], duplicates: list[PromoItem]) -> list[
         else:
             by_url[item.url] = item
     return list(by_url.values())
-
-
-def _save_html(path: str, html: str) -> None:
-    with open(path, "w", encoding="utf-8") as file:
-        file.write(html)
-    logger.info("[promo] đã lưu %s", path)

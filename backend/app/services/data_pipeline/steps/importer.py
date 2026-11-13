@@ -2,15 +2,13 @@
 Bước 1 — Lưu danh sách URL đã crawl + phân loại (category) vào bảng crawler_urls.
 
 Đọc thẳng crawler_logs/{HÃNG}_all.jsonl (danh sách URL tìm được), phân loại bằng phần 2 của file này
-trong bộ nhớ rồi upsert theo URL (UNIQUE) — KHÔNG cần CSV. Chạy lại an toàn: đổi luật phân loại rồi import lại là DB
-cập nhật. jsonl do crawler ngoài repo tạo; CSV chỉ dùng khi muốn nạp danh sách đã sửa tay
-(PipelineOptions.from_csv). Ghi: crawler_urls (thêm / cập nhật / tắt URL không còn trong danh sách — trừ khuyến mãi).
+trong bộ nhớ rồi upsert theo URL (UNIQUE). Chạy lại an toàn: đổi luật phân loại rồi import lại là DB cập nhật.
+jsonl do crawler ngoài repo tạo. Ghi: crawler_urls (thêm / cập nhật / tắt URL không còn trong danh sách — trừ
+khuyến mãi).
 
 Phần 2 — Phân loại (category) các trang đã crawl → biết trang nào là chính sách, dịch vụ, khuyến mãi, cẩm nang...
 
 Không cần crawl lại: đọc crawler_logs/{HÃNG}_all.jsonl (url, title, h1, …). Chỉ dựa vào URL + tiêu đề.
-
-    python -m app.services.data_pipeline run import --airline VN VJ           # phân loại + lưu DB (crawler_urls)
 
 Luật ở đây là luật CHUNG (theo thứ tự, khớp đầu tiên thắng); website có luật riêng → adapter.categorize (trả None
 = dùng luật chung) — xem classify(). URL được đưa về host chuẩn của adapter trước khi bỏ trùng (VJ: newweb).
@@ -28,12 +26,10 @@ Loại trang (category) và cách dùng ở giai đoạn 2:
   exclude       Doanh nghiệp, báo chí, đấu thầu, cargo, COVID cũ, rác                       → bỏ
   review        Luật không chắc → xem tay / để LLM đọc nội dung lúc nạp
 
-Hàm thuần (classify, category_of, category_rows) dùng ở import_categories; save_to_db ghi crawler_urls.
+Hàm thuần (classify, category_of, category_rows) dùng ở import_categories.
 """
-import csv
 import json
 import logging
-import os
 import re
 import unicodedata
 from collections import Counter
@@ -42,7 +38,6 @@ from urllib.parse import unquote, urlparse, urlsplit, urlunsplit
 
 from sqlmodel import Session, select
 
-from app.database.database import engine
 from app.database.models.airline import Airline
 from app.database.models.crawler_url import CrawlerUrl
 from app.services.data_pipeline.airlines.base import AirlineAdapter
@@ -56,32 +51,20 @@ INACTIVE_CATEGORIES = ("exclude", "review")    # có trong DB để xem lại nh
 
 
 def import_categories(session: Session, opts: PipelineOptions) -> dict:
-    """opts.from_csv: nạp {DIR}/{HÃNG}_categories.csv đã sửa tay thay vì tự phân loại từ crawler_logs.
-    opts.verified_only: chỉ nạp trang crawler ĐÃ MỞ được (+ tài liệu), bỏ link mới chỉ thấy mà chưa mở."""
-    stats = {}
     now = datetime.now(timezone.utc)
-    for code in opts.airlines:
-        csv_path = f"{opts.from_csv}/{code}_categories.csv" if opts.from_csv else None
-        stats[code] = _import_airline(session, code, csv_path, opts.verified_only, now)
-    return stats
+    return {code: _import_airline(session, code, now) for code in opts.airlines}
 
 
-def _import_airline(session: Session, code: str, csv_path: str | None, verified_only: bool, now: datetime) -> dict:
+def _import_airline(session: Session, code: str, now: datetime) -> dict:
     get_adapter(code)        # hãng chưa có adapter (vd QH) → báo lỗi rõ ràng trước khi đụng DB
     airline = session.exec(select(Airline).where(Airline.code == code)).first()
     if not airline:
-        raise RuntimeError(f"Chưa có hãng {code} trong bảng airlines — chạy: "
-                           f"python -m app.services.data_pipeline.tools.reset_tables --yes (tự seed)")
-    rows = _rows(code, csv_path)
-    if not csv_path:     # khuyến mãi đi luồng riêng (run promo, lấy từ trang danh sách) → bỏ khỏi luồng chính
-        rows = _without_promotions(code, rows)
-    origin = Counter(row.get("origin") or "csv" for row in rows)
-    active_origin = Counter(row.get("origin") or "csv" for row in rows
+        raise RuntimeError(f"Chưa có hãng {code} trong bảng airlines — thêm ở trang admin Hãng bay")
+    # khuyến mãi đi luồng riêng (run promo, lấy từ trang danh sách) → bỏ khỏi luồng chính
+    rows = _without_promotions(code, category_rows(code))
+    origin = Counter(row["origin"] for row in rows)
+    active_origin = Counter(row["origin"] for row in rows
                             if (row.get("category") or "review") not in INACTIVE_CATEGORIES)
-    logger.info("[import] %s: nguồn — %s | trong đó sẽ xử lý (không exclude/review): %s", code,
-                dict(origin), dict(active_origin))
-    if verified_only:
-        rows = [row for row in rows if row.get("origin") != "unopened"]
 
     existing = {url_row.url: url_row
                 for url_row in session.exec(select(CrawlerUrl).where(CrawlerUrl.airline_id == airline.id))}
@@ -96,18 +79,11 @@ def _import_airline(session: Session, code: str, csv_path: str | None, verified_
             "origin": dict(origin), "active_origin": dict(active_origin)}
 
 
-def _rows(code: str, csv_path: str | None) -> list[dict]:
-    if csv_path:                                   # danh sách đã soát/sửa tay
-        with open(csv_path, encoding="utf-8-sig") as file:
-            return list(csv.DictReader(file))
-    return category_rows(code, f"{CRAWLER_LOG_DIR}/{code}_all.jsonl")
-
-
 def _without_promotions(code: str, rows: list[dict]) -> list[dict]:
     kept = [row for row in rows if (row.get("category") or "") != "promotion"]
     n_promo = len(rows) - len(kept)
     if n_promo:
-        logger.info("[import] %s: bỏ %d URL khuyến mãi (khuyến mãi lấy riêng bằng `run promo`)", code, n_promo)
+        logger.info("[import] %s: bỏ %d URL khuyến mãi (khuyến mãi lấy riêng bằng luồng Đồng bộ khuyến mãi)", code, n_promo)
     return kept
 
 
@@ -145,7 +121,7 @@ def _url_fields(url: str, row: dict) -> dict:
 
 def _deactivate_missing(session: Session, rows: list[dict], existing: dict[str, CrawlerUrl], now: datetime) -> int:
     """URL có trong DB nhưng không còn trong danh sách (bản trùng bị thay bằng bản tốt hơn, link chưa mở khi
-    verified_only, hoặc đã bị bỏ khỏi file) → TẮT, không xoá (giữ lịch sử, staging, để admin xem lại)."""
+    hoặc đã bị bỏ khỏi file) → TẮT, không xoá (giữ lịch sử, staging, để admin xem lại)."""
     keep = {(row.get("url") or "").strip() for row in rows}
     deactivated = 0
     for url, url_row in existing.items():
@@ -156,8 +132,6 @@ def _deactivate_missing(session: Session, rows: list[dict], existing: dict[str, 
     return deactivated
 
 # ════ Phân loại trang (category) ══════════════════════════════════════════════════════════════════════════════════════
-
-LOG_DIR = "crawler_logs"
 
 # ── Luật theo đường dẫn: (category, regex) — duyệt theo thứ tự, khớp đầu tiên thắng ──────────────
 # Đường dẫn đã bỏ host + tiền tố ngôn ngữ (/vn/vi/, /vi/), chữ thường, đã giải mã %xx, bỏ hậu tố -1234567890123.
@@ -339,8 +313,9 @@ def _too_old(path: str) -> bool:
     return bool(match) and CURRENT_YEAR - int(match.group(1)) > NOTICE_MAX_AGE_YEARS
 
 
-def load(code: str, path_jsonl: str | None = None) -> list[dict]:
-    with open(path_jsonl or f"{LOG_DIR}/{code}_all.jsonl", encoding="utf-8") as file:
+def load(code: str) -> list[dict]:
+    """Danh sách URL crawler tìm được của 1 hãng: crawler_logs/{HÃNG}_all.jsonl."""
+    with open(f"{CRAWLER_LOG_DIR}/{code}_all.jsonl", encoding="utf-8") as file:
         return [json.loads(line) for line in file if line.strip()]
 
 
@@ -373,7 +348,7 @@ def canonical_host_url(adapter: AirlineAdapter, url: str) -> str:
     return urlunsplit(parts._replace(netloc=adapter.canonical_host(parts.netloc.lower())))
 
 
-def category_rows(code: str, path_jsonl: str | None = None) -> list[dict]:
+def category_rows(code: str) -> list[dict]:
     """Phân loại toàn bộ URL đã crawl của 1 hãng (trong bộ nhớ, không ghi file).
 
     Bỏ trùng theo rel_path(): coi là MỘT trang khi chỉ khác host (www / không www / newweb.), tiền tố ngôn ngữ
@@ -381,7 +356,7 @@ def category_rows(code: str, path_jsonl: str | None = None) -> list[dict]:
     Mỗi nhóm trùng giữ 1 bản theo _keep_score (bản cũ giữ bản ĐẦU TIÊN trong file — file sắp theo chữ cái nên
     "https://newweb…" luôn thắng "https://www…" và link chưa mở có thể thắng trang đã mở), rồi đổi sang host chuẩn."""
     adapter = get_adapter(code)
-    items = load(code, path_jsonl)
+    items = load(code)
     best, n_dupes = _dedupe(items, adapter)
     rows = []
     for item in best.values():
@@ -410,42 +385,3 @@ def _dedupe(items: list[dict], adapter: AirlineAdapter) -> tuple[dict[str, dict]
         if _keep_score(item, adapter) < _keep_score(best[key], adapter):
             best[key] = item
     return best, n_dupes
-
-
-ORDER = ["policy", "service", "travel_tip", "notice", "loyalty", "promotion", "airport_guide", "route",
-         "destination", "exclude", "review"]
-
-
-def summary_table(counts: dict[str, Counter]) -> str:
-    codes = list(counts)
-    lines = ["category".ljust(14) + "".join(code.rjust(7) for code in codes)]
-    lines += [category.ljust(14) + "".join(str(counts[code][category]).rjust(7) for code in codes)
-              for category in ORDER]
-    return "\n".join(lines)
-
-
-def export_csv(code: str, rows: list[dict]) -> str:
-    os.makedirs(LOG_DIR, exist_ok=True)
-    path = f"{LOG_DIR}/{code}_categories.csv"
-    with open(path, "w", encoding="utf-8-sig", newline="") as file:   # utf-8-sig: Excel mở đúng tiếng Việt
-        writer = csv.DictWriter(file, fieldnames=["category", "url", "title"], extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(sorted(rows, key=lambda row: (row["category"], row["url"])))
-    return path
-
-
-def save_to_db(codes: list[str]) -> dict:
-    """Phân loại + upsert vào crawler_urls (dùng importer của pipeline kb)."""
-    with Session(engine) as session:
-        return import_categories(session, PipelineOptions(airlines=codes))
-
-
-def run(codes: list[str], csv_out: bool = True, **paths) -> dict[str, Counter]:
-    """Phân loại (và xuất CSV nếu csv_out) — giữ cho test/soát tay; lưu DB dùng save_to_db()."""
-    summary: dict[str, Counter] = {}
-    for code in codes:
-        rows = category_rows(code, paths.get(f"{code}_jsonl"))
-        if csv_out:
-            export_csv(code, rows)
-        summary[code] = Counter(row["category"] for row in rows)
-    return summary

@@ -11,7 +11,7 @@ So với content_extractor cũ (get_text cả trang, chỉ xoá <nav>/<header>/<
      IMAGE_ONLY (ít chữ, nhiều ảnh TRONG vùng chính) → chỉ SKIPPED, không đọc ảnh bằng LLM.
   5. Link tới tài liệu (PDF/Word/Excel, /content/dam/ của VN) GIỮ NGUYÊN trong nội dung dạng "tên link (URL)"
      — tài liệu không được tải/trích riêng; chatbot đưa link cho người dùng mở.
-Mỗi trang xử lý độc lập (cùng kết quả khi chạy 1 trang bằng inspect --extract-only hay cả kho).
+Mỗi trang xử lý độc lập (cùng kết quả khi chạy lại 1 URL ở /admin/kb hay cả kho).
 Đọc: crawler_staging có html_path + file HTML. Ghi: crawler_staging (EXTRACTED / SKIPPED / ERROR, văn bản, chỉ số),
 crawler_urls.title (nếu chưa có).
 
@@ -24,7 +24,7 @@ dùng chung, icon) nằm ở adapter (airlines/vn.py, vj.py) — hàm ở đây 
   4. Bỏ khối toàn link trong vùng chính (menu cạnh bên, "bài liên quan").
   5. Duyệt cây → Line: "# tiêu đề", "- mục", bảng "| ô | ô |", nút accordion → "### câu hỏi".
 Ảnh nội dung chỉ đếm TRONG vùng chính (ảnh banner / quảng cáo ngoài nội dung không làm trang thành IMAGE_ONLY).
-Hàm thuần (không DB, không mạng); dùng ở fetch (đo độ dài nội dung), extract, inspect --extract-only.
+Hàm thuần (không DB, không mạng); dùng ở fetch (đo độ dài nội dung), extract.
 """
 from __future__ import annotations   # dataclass phía trên dùng kiểu khai báo phía dưới file
 
@@ -69,7 +69,7 @@ LOWEST_PRIORITY = 9                  # category không có trong CATEGORY_PRIORI
 ERROR_MESSAGE_MAX_CHARS = 2000
 # "Hành lý xách tay | Vietnam Airlines" → "Hành lý xách tay"
 TITLE_SUFFIX = re.compile(r"\s*[|–-]\s*(Bamboo Airways|Vietjet Air|Vietnam Airlines).*$")
-REPROCESSED_STATES = ("FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED")   # đã qua extract (dùng khi --force)
+REPROCESSED_STATES = ("FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED")   # đã qua extract (dùng khi force)
 
 
 @dataclass
@@ -141,7 +141,7 @@ class Extractor:
                 continue
             if staging.fetch_method == "pdf" or url_row.kind == "document":   # tài liệu tải từ bản cũ → bỏ qua
                 continue
-            if staging.locked:                  # admin đã sửa text tay → không extract đè (kể cả --force)
+            if staging.locked:                  # admin đã sửa text tay → không extract đè (kể cả force)
                 continue
             pages.append(self._parse(Page(staging, url_row), code))
         return pages
@@ -188,7 +188,7 @@ class Extractor:
     def _write_extraction(self, result: Extraction, canonical: dict[str, Page], now: datetime) -> None:
         page, staging, info = result.page, result.page.staging, result.info
         content_hash = info.get("hash") or _content_hash(result.text or "")
-        # --force mà nội dung không đổi và trang đã đi tiếp → giữ trạng thái (không format lại tốn LLM)
+        # force mà nội dung không đổi và trang đã đi tiếp → giữ trạng thái (không format lại tốn LLM)
         unchanged = self.force and staging.content_hash == content_hash and staging.status in REPROCESSED_STATES
         staging.extracted_text, staging.content_hash = result.text, content_hash
         staging.text_len, staging.link_density = info["text_len"], info["link_density"]
@@ -304,7 +304,6 @@ LINK_BLOCK_TAGS = ["nav", "aside", "ul", "ol", "div", "section"]
 LINK_BLOCK_MIN_LINKS = 5           # khối có ≥ N link …
 LINK_BLOCK_RATIO = 0.7             # … và chữ của link chiếm ≥ 70% chữ của khối → menu / "bài liên quan" / "xem thêm"
 LINK_BLOCK_MAX_SHARE = 0.8         # khối bao > 80% chữ của vùng chính = chính nội dung → không bỏ
-DEBUG_SNIPPET_CHARS = 60           # đoạn đầu khối bị bỏ, trả về để debug (adapter.drop_shared_blocks, drop_link_blocks)
 
 # ── duyệt cây ─────────────────────────────────────────────────────────────────────────────────────────────────
 HEADINGS = {f"h{i}": i for i in range(1, 7)}
@@ -340,7 +339,7 @@ def html_to_lines(html: str, adapter: "AirlineAdapter", base_url: str = "") -> t
 
 
 def prepare_main(soup: BeautifulSoup, adapter: "AirlineAdapter", base_url: str = "") -> Tag:
-    """Bước 1–4 (dọn DOM → chọn vùng chính → bỏ khối toàn link). Tách riêng để fetch / inspect dùng lại."""
+    """Bước 1–4 (dọn DOM → chọn vùng chính → bỏ khối toàn link)."""
     adapter.clean(soup)
     drop_page_chrome(soup)
     replace_images(soup)
@@ -451,22 +450,16 @@ def text_size(el) -> int:
 
 # ── bỏ khối toàn link trong vùng chính ────────────────────────────────────────────────────────────────────────
 
-def drop_link_blocks(main: Tag, apply: bool = True) -> list[tuple[str, int, str]]:
+def drop_link_blocks(main: Tag) -> None:
     """Bỏ các khối toàn link nằm TRONG vùng nội dung chính (menu cạnh bên, "thông tin hữu ích", "bài liên quan").
-    Chỉ bỏ khi phần còn lại vẫn đủ nội dung (≥ 2 × MIN_TEXT_CHARS) — trang mục lục giữ nguyên để bị đánh HUB.
-    Trả [(mô tả khối, số ký tự, 60 ký tự đầu)] — để debug."""
+    Chỉ bỏ khi phần còn lại vẫn đủ nội dung (≥ 2 × MIN_TEXT_CHARS) — trang mục lục giữ nguyên để bị đánh HUB."""
     total = text_size(main)
     blocks = _link_heavy_blocks(main, total)
     removed = sum(text_size(el) for el in blocks)
     if not blocks or total - removed < 2 * MIN_TEXT_CHARS:
-        return []
-    dropped = []
+        return
     for el in blocks:
-        snippet = norm_ws(el.get_text(" ", strip=True))[:DEBUG_SNIPPET_CHARS]
-        dropped.append((block_ident(el), text_size(el), snippet))
-        if apply:
-            el.decompose()
-    return dropped
+        el.decompose()
 
 
 def _link_heavy_blocks(main: Tag, total: int) -> list[Tag]:
@@ -485,16 +478,6 @@ def _link_heavy_blocks(main: Tag, total: int) -> list[Tag]:
         if link_chars >= LINK_BLOCK_RATIO * size:
             picked.append(el)
     return picked
-
-
-def block_ident(el: Tag) -> str:
-    """tag#id.class1.class2 — mô tả khối cho debug."""
-    ident = el.name
-    if el.get("id"):
-        ident += "#" + el["id"]
-    if el.get("class"):
-        ident += "." + ".".join(el.get("class", [])[:2])
-    return ident
 
 
 # ── duyệt cây → dòng ──────────────────────────────────────────────────────────────────────────────────────────

@@ -67,23 +67,15 @@ class VietnamAirlines(AirlineAdapter):
     def is_vietnamese_url(self, url: str) -> bool:
         return bool(VI_PATH.match(urlsplit(url).path))
 
-    def drop_shared_blocks(self, main: Tag, apply: bool = True) -> list[tuple[str, int, str]]:
-        """Bỏ khối dùng chung trong vùng chính (giữ khối chứa <h1> và fragment nội dung). Trả mô tả để debug."""
-        # import trong hàm: steps/extractor import airlines.registry → vn (file này) → import ở đầu file sẽ vòng
-        from app.services.data_pipeline.steps.extractor import DEBUG_SNIPPET_CHARS
-        dropped = []
+    def drop_shared_blocks(self, main: Tag) -> None:
+        """Bỏ khối dùng chung trong vùng chính (giữ khối chứa <h1> và fragment nội dung)."""
         for selector in SHARED_BLOCKS:
             for el in main.select(selector):
                 if getattr(el, "decomposed", False) or el.find("h1"):   # đã bỏ theo khối cha / chứa tiêu đề trang
                     continue
                 if selector in FRAGMENT_SELECTORS and is_content_fragment(el):
                     continue
-                text = el.get_text(" ", strip=True)
-                classes = ".".join((el.get("class") or [])[:3])
-                dropped.append((f"{el.name}.{classes}", len(text), text[:DEBUG_SNIPPET_CHARS]))
-                if apply:
-                    el.decompose()
-        return dropped
+                el.decompose()
 
     # ── khuyến mãi ──
     async def list_promos(self, page, list_url: str) -> list[PromoItem]:

@@ -12,7 +12,7 @@ Dùng ở pipeline._execute (bọc cả lần chạy) và ở các bước (step
         raise_if_cancelled(run_id)                  # steps (sync): sau khi đã commit lô trước
         if cancel_requested(run_id): return         # steps (async): task chưa bắt đầu thì bỏ qua
 
-run_id None (vd inspect --extract-only gọi Fetcher không qua pipeline) → mọi hàm không làm gì.
+run_id None (gọi 1 bước ngoài pipeline, vd trong test) → mọi hàm không làm gì.
 Ghi DB bằng kết nối RIÊNG (engine.begin), không dùng session của pipeline → không lẫn vào giao dịch đang dở.
 Đọc / ghi: pipeline_runs (progress, heartbeat_at, đọc cancel_requested), pipeline_events.
 
@@ -20,7 +20,6 @@ Phần 2 — Hàng đợi chạy pipeline trên chính bảng pipeline_runs (kh�
 
     admin API  → enqueue_run()          tạo dòng QUEUED (đang có run QUEUED/RUNNING → RunBusyError → HTTP 409)
     worker     → claim_next_run()       lấy dòng QUEUED cũ nhất (FOR UPDATE SKIP LOCKED) → RUNNING
-    CLI `run`  → start_direct_run()     tạo thẳng dòng RUNNING (cũng từ chối khi đang có run khác)
     admin API  → request_cancel()       QUEUED → CANCELLED ngay; RUNNING → bật cancel_requested (bước tự dừng)
     worker     → fail_stale_runs()      RUNNING mất nhịp > 2 phút → FAILED ("worker bị dừng")
 
@@ -32,8 +31,8 @@ Phần 3 — Worker chạy nền pipeline do admin xếp hàng — tiến trình
 
     python -m app.services.data_pipeline worker            # chạy mãi, Ctrl+C để dừng
 
-Vòng lặp: run QUEUED cũ nhất → RUNNING → pipeline.run_stage_list / run_promo (CÙNG hàm CLI `run` dùng, chỉ
-dựng PipelineOptions từ pipeline_runs.params) → completed | failed | cancelled. Không có việc → ngủ vài giây.
+Vòng lặp: run QUEUED cũ nhất → RUNNING → pipeline.run_stage_list / run_promo (PipelineOptions dựng từ
+pipeline_runs.params) → completed | failed | cancelled. Không có việc → ngủ vài giây.
 Khởi động (và mỗi lần rảnh): run RUNNING mất heartbeat > 2 phút → FAILED ("worker bị dừng").
 Nhịp sống của worker ghi ở pipeline_workers mỗi 10 s (trang admin: worker còn chạy không, đang chạy run nào).
 Đọc / ghi: pipeline_runs, pipeline_workers (+ mọi bảng pipeline mà các bước ghi).
@@ -98,7 +97,11 @@ def monitor_run(run_id: str) -> Iterator[None]:
         _states[run_id] = _RunState()
     handler = PipelineEventHandler(run_id)
     for name in EVENT_LOGGERS:
-        logging.getLogger(name).addHandler(handler)
+        event_logger = logging.getLogger(name)
+        # logger chưa đặt mức thì theo logger gốc (worker: WARNING) → log INFO bị bỏ trước khi tới handler này
+        if event_logger.level == logging.NOTSET:
+            event_logger.setLevel(logging.INFO)
+        event_logger.addHandler(handler)
     heartbeat = Heartbeat(lambda: beat_run(run_id))
     heartbeat.start()
     try:
@@ -250,7 +253,7 @@ def _read_cancel_flag(run_id: str) -> bool:
 
 # ════ Hàng đợi (pipeline_runs) ════════════════════════════════════════════════════════════════════════════════════════
 
-# Số bất kỳ, cố định: khoá advisory của Postgres dùng chung giữa API / worker / CLI cho thao tác "tạo run"
+# Số bất kỳ, cố định: khoá advisory của Postgres cho thao tác "tạo run"
 QUEUE_LOCK_KEY = 7_315_001
 STALE_RUN_MESSAGE = "worker bị dừng (mất heartbeat > 2 phút)"
 CANCELLED_MESSAGE = "Đã huỷ theo yêu cầu"
@@ -273,25 +276,30 @@ class RunParams:
     url_ids: list[int] | None = None
     force: bool = False
     include_review: bool = False
-    source: str = "admin"                     # "admin" | "cli"
 
 
 # ── tạo run ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def enqueue_run(session: Session, params: RunParams, user_id: uuid.UUID | None) -> PipelineRun:
     """Tạo run QUEUED cho worker. Đang có run QUEUED / RUNNING (còn sống) → RunBusyError."""
-    return _create_run(session, params, RunStatus.QUEUED, user_id)
-
-
-def start_direct_run(session: Session, params: RunParams) -> PipelineRun:
-    """CLI `run …` chạy ngay trong terminal: tạo run RUNNING. Đang có run khác → RunBusyError."""
-    return _create_run(session, params, RunStatus.RUNNING, user_id=None)
+    lock_queue(session)
+    busy = active_run(session)
+    if busy is not None:
+        session.rollback()                     # nhả advisory lock
+        raise RunBusyError(busy)
+    now = utc_now()
+    run = PipelineRun(pipeline_type=_pipeline_type(params), status=RunStatus.QUEUED, params=_params_json(params),
+                      requested_by=user_id, queued_at=now, started_at=now)
+    session.add(run)
+    session.commit()                           # commit cũng nhả advisory lock (khoá theo giao dịch)
+    session.refresh(run)
+    return run
 
 
 def active_run(session: Session) -> PipelineRun | None:
     """Run đang chiếm hàng đợi: QUEUED, hoặc RUNNING còn heartbeat trong 2 phút.
 
-    RUNNING mất nhịp (worker / terminal bị tắt ngang, hoặc dòng cũ trước khi có heartbeat) KHÔNG tính —
+    RUNNING mất nhịp (worker bị tắt ngang, hoặc dòng cũ trước khi có heartbeat) KHÔNG tính —
     không thì 1 dòng "running" bỏ dở chặn hàng đợi mãi mãi."""
     alive_since = utc_now() - timedelta(seconds=STALE_AFTER_SECONDS)
     query = (select(PipelineRun)
@@ -301,24 +309,8 @@ def active_run(session: Session) -> PipelineRun | None:
     return session.exec(query).first()
 
 
-def _create_run(session: Session, params: RunParams, status: str, user_id: uuid.UUID | None) -> PipelineRun:
-    lock_queue(session)
-    busy = active_run(session)
-    if busy is not None:
-        session.rollback()                     # nhả advisory lock
-        raise RunBusyError(busy)
-    now = utc_now()
-    run = PipelineRun(pipeline_type=_pipeline_type(params), status=status, params=_params_json(params),
-                      requested_by=user_id, queued_at=now, started_at=now,
-                      heartbeat_at=now if status == RunStatus.RUNNING else None)
-    session.add(run)
-    session.commit()                           # commit cũng nhả advisory lock (khoá theo giao dịch)
-    session.refresh(run)
-    return run
-
-
 def lock_queue(session: Session) -> None:
-    """Khoá theo giao dịch: API / worker / CLI cùng tạo run một lúc thì lần lượt từng cái."""
+    """Khoá theo giao dịch: 2 request admin cùng tạo run một lúc thì lần lượt từng cái."""
     session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": QUEUE_LOCK_KEY})
 
 
@@ -387,18 +379,10 @@ def request_cancel(session: Session, run_id: str) -> PipelineRun | None:
     return run
 
 
-# ── params ↔ PipelineOptions ─────────────────────────────────────────────────────────────────────────────────
-
-def params_from_options(stages: list[str], opts: PipelineOptions, promo: bool, source: str) -> RunParams:
-    """Lần chạy từ CLI cũng ghi params → trang admin xem được ai chạy gì."""
-    return RunParams(kind="promo" if promo else "stages", stages=list(stages), airlines=list(opts.airlines),
-                     categories=sorted(opts.categories) if opts.categories else None,
-                     url_ids=sorted(opts.url_ids) if opts.url_ids else None,
-                     force=opts.force, include_review=opts.include_review, source=source)
-
+# ── params → PipelineOptions ─────────────────────────────────────────────────────────────────────────────────
 
 def options_from_params(params: dict) -> PipelineOptions:
-    """Worker dựng PipelineOptions từ pipeline_runs.params (các cờ CLI khác giữ mặc định)."""
+    """Worker dựng PipelineOptions từ pipeline_runs.params."""
     categories = params.get("categories")
     url_ids = params.get("url_ids")
     return PipelineOptions(airlines=params.get("airlines") or list(DEFAULT_AIRLINES),

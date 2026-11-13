@@ -13,7 +13,6 @@ Khuyến mãi: trang danh sách gọi API {cms}/api/v1/post?slug=<mục khuyến
 mục ("khuyen-mai-1697696806643/<bài>-<mã>") → URL bài = {host}/vi/news/{slug}. Bắt response đầu tiên trên trang rồi
 gọi tiếp các trang sau (tối đa MAX_PROMOS bài); bỏ bài cũ hơn PROMO_MAX_AGE_DAYS.
 """
-import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -78,8 +77,6 @@ class Vietjet(AirlineAdapter):
             logger.warning("[promo] VJ: không bắt được API %s trên %s", POST_API, list_url)
             return []
         posts = await _all_posts(page, first["url"], first["data"])
-        if posts:
-            logger.debug("[promo] VJ: 1 bài trong API: %s", json.dumps(posts[0], ensure_ascii=False)[:800])
         return posts_to_promos(posts, datetime.now(timezone.utc))
 
 

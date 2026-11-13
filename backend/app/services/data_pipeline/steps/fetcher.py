@@ -6,7 +6,7 @@ Bước 2 — Tải HTML gốc của các URL active → file .gz trong KB_DIR (
   gom nội dung MỌI tab vào cuối trang — nội dung tab ẩn thường không có trong DOM tới khi bấm.
   (Bản cũ XOÁ phần tử display:none → mất câu trả lời FAQ và tab Nội địa/Quốc tế.)
 - Lưu HTML gốc → sửa extractor chạy lại thoải mái, không phải tải lại.
-- Chạy tiếp được: URL đã có file thì bỏ qua (trừ force), lỗi thì thử lại khi retry_errors.
+- Chạy tiếp được: URL đã có file hoặc đã lỗi fetch thì bỏ qua (trừ force — vd chạy lại 1 URL ở /admin/kb).
 Đọc: crawler_urls (đang bật, đúng loại).
 Ghi: file HTML, crawler_staging (FETCHED / ERROR), crawler_urls.last_crawled_at.
 """
@@ -97,16 +97,14 @@ class FetchError(RuntimeError):
 
 
 class Fetcher:
-    """Tải các URL cần tải của opts.airlines (các hãng song song), ghi file HTML + crawler_staging.
-
-    Dùng lại ở inspect.fetch_and_extract: download() (không đụng DB), save_staging(), close()."""
+    """Tải các URL cần tải của opts.airlines (các hãng song song), ghi file HTML + crawler_staging."""
 
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
-        self.force, self.retry_errors, self.limit = opts.force, opts.retry_errors, opts.limit
+        self.force = opts.force
         self.refresh = opts.refresh                  # run promo: tải lại trang đã có, giữ trạng thái đã xử lý
-        self.only_ids = opts.only_ids                # sample / promo: chỉ tải các URL này
-        self.url_ids = opts.url_ids                  # admin / --url-id: chỉ các URL này
+        self.only_ids = opts.only_ids                # luồng khuyến mãi: chỉ tải các URL này
+        self.url_ids = opts.url_ids                  # admin chọn: chỉ các URL này
         # fetch: None = PIPELINE_CATEGORIES (các bước sau: None = không lọc) — xem options.py
         self.categories = set(opts.categories or PIPELINE_CATEGORIES)
         self._playwright = self._browser = None
@@ -190,17 +188,17 @@ class Fetcher:
                 self.stats["skipped_existing"] += 1
                 continue
             todo.append(url_row)
-        return todo[: self.limit] if self.limit else todo
+        return todo
 
     def _already_done(self, staging: CrawlerStaging | None) -> bool:
-        """Đã tải (file còn) hoặc đã lỗi fetch (trừ retry_errors) → bỏ qua; force → tải lại hết.
-        Trang admin đã sửa text tay (locked) → luôn bỏ qua, kể cả --force: tải lại sẽ đổi trạng thái / lỗi đè lên."""
+        """Đã tải (file còn) hoặc đã lỗi fetch → bỏ qua; force → tải lại hết.
+        Trang admin đã sửa text tay (locked) → luôn bỏ qua, kể cả force: tải lại sẽ đổi trạng thái / lỗi đè lên."""
         if staging is not None and staging.locked:
             return True
         if staging is None or self.force or self.refresh:
             return False
         if staging.status == "ERROR" and staging.error_stage == "fetch":
-            return not self.retry_errors
+            return True             # lỗi tải (404, chặn…) không thử lại hàng loạt — chạy lại từng URL ở /admin/kb
         return bool(staging.html_path and os.path.exists(staging.html_path))
 
     # ── tải ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -278,10 +276,9 @@ class Fetcher:
             except Exception:  # noqa: BLE001 — site có kết nối nền không bao giờ "idle"
                 pass
             try:
-                info = await asyncio.wait_for(page.evaluate(EXPAND_JS, MAX_EXPAND_CLICKS), timeout=EXPAND_TIMEOUT_S)
-                logger.debug("[fetch] mở rộng %s: %s", url, info)
-            except Exception as e:  # noqa: BLE001
-                logger.debug("[fetch] mở rộng lỗi %s: %s", url, e)
+                await asyncio.wait_for(page.evaluate(EXPAND_JS, MAX_EXPAND_CLICKS), timeout=EXPAND_TIMEOUT_S)
+            except Exception:  # noqa: BLE001 — không mở được accordion / tab: vẫn lấy HTML đang có
+                pass
             html = await page.content()
             return (response.status if response else 200), page.url, html.encode("utf-8")
         finally:

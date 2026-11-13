@@ -2,7 +2,7 @@
 Thêm bảng / cột mới cho DB đang chạy (không có Alembic; create_all KHÔNG sửa bảng đã có).
 
 CHỈ tạo bảng chưa có + ADD COLUMN cột chưa có — không xoá / đổi kiểu cột có dữ liệu.
-Gọi ở: main._init_db (server), worker, CLI pipeline (trước khi đọc bảng pipeline bằng model mới — model có cột
+Gọi ở: main._init_db (server), worker (trước khi đọc bảng pipeline bằng model mới — model có cột
 mà DB chưa có thì mọi SELECT đều lỗi).
 """
 from sqlalchemy import text
@@ -43,7 +43,7 @@ def ensure_pipeline_schema(engine: Engine) -> None:
     """Tạo bảng mới (pipeline_events, pipeline_workers) + thêm cột còn thiếu ở PIPELINE_COLUMNS.
 
     Chỉ ALTER khi cột THẬT SỰ thiếu: ALTER TABLE luôn xin khoá độc quyền bảng, kể cả khi có IF NOT EXISTS —
-    worker / CLI gọi hàm này mỗi lần khởi động, không muốn chờ khoá khi pipeline khác đang ghi."""
+    worker gọi hàm này mỗi lần khởi động, không muốn chờ khoá khi pipeline khác đang ghi."""
     SQLModel.metadata.create_all(engine, tables=[SQLModel.metadata.tables[name] for name in NEW_TABLES])
     with engine.begin() as conn:
         for table, columns in PIPELINE_COLUMNS.items():

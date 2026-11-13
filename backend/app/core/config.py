@@ -20,6 +20,16 @@ def get_env(name: str, default: str | None = None, required: bool = False) -> st
 OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
 CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-4o-mini")
 JUDGE_MODEL = get_env("JUDGE_MODEL", default="gpt-4o")
+
+# ── truy xuất kho tri thức (rag/retrieval.py) — đổi qua .env để thử cấu hình, script đánh giá ghi đè từng lần chạy ──
+RAG_CANDIDATES = int(get_env("RAG_CANDIDATES", default="50"))            # ứng viên hybrid đưa vào rerank (trước: 30)
+RAG_TOP_K = int(get_env("RAG_TOP_K", default="10"))                      # tối đa chunk đưa cho LLM (trước: 6)
+RAG_MIN_RERANK = float(get_env("RAG_MIN_RERANK", default="0.05"))         # dưới ngưỡng coi như không liên quan
+RAG_MAX_PER_URL = int(get_env("RAG_MAX_PER_URL", default="3"))           # 1 trang không chiếm hết top (fare-* dài)
+RAG_CONTEXT_MAX_TOKENS = int(get_env("RAG_CONTEXT_MAX_TOKENS", default="6000"))   # cắt context theo thứ tự rerank
+# 2 chunk giống nhau ≥ tỉ lệ này (sau chuẩn hoá khoảng trắng / dấu câu) → giữ 1 (vd trang fare-…-eco và …-eco-popup).
+# 1.0 = chỉ bỏ trùng khớp tuyệt đối (như trước)
+RAG_NEAR_DUP_RATIO = float(get_env("RAG_NEAR_DUP_RATIO", default="0.9"))
 DUFFEL_ACCESS_TOKEN = get_env("DUFFEL_ACCESS_TOKEN", required=True)
 SECRET_KEY = get_env("SECRET_KEY", required=True)
 

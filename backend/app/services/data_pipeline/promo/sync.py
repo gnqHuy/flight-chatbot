@@ -1,8 +1,7 @@
 """
 Luồng khuyến mãi, bước 2 — đối chiếu khuyến mãi tìm được (promo/discover.py) với DB.
 
-  plan_sync   CHỈ ĐỌC: khuyến mãi nào mới / bật lại / đang chạy / đã gỡ khỏi trang / hết hạn (dùng cả cho
-              `promo --dry-run` chạy thử).
+  plan_sync   CHỈ ĐỌC: khuyến mãi nào mới / bật lại / đang chạy / đã gỡ khỏi trang / hết hạn.
   apply_sync  ghi: thêm / bật lại crawler_urls (category=promotion), ghi HTML popup (inline) vào KB_DIR + staging,
               tắt khuyến mãi đã gỡ.
   deactivate  tắt URL + xoá kb_chunks, flight_promotions, điểm Qdrant (dùng cho đã gỡ và hết hạn — promo/run.py).
@@ -24,7 +23,7 @@ Phần 3 — Chunk nào chatbot KHÔNG được thấy, và cập nhật ngay pa
 
 Luật: chunk ẩn khi URL bị tắt (crawler_urls.is_active = false) HOẶC khuyến mãi của URL bị ẩn
 (flight_promotions.hidden). Ghi ở 2 nơi:
-  - kb_chunks.meta["hidden"]  → lần index sau (kể cả --force) vẫn mang cờ này lên Qdrant;
+  - kb_chunks.meta["hidden"]  → lần index sau (kể cả force) vẫn mang cờ này lên Qdrant;
   - payload Qdrant "hidden"   → kb_search lọc must_not hidden = true.
 Chunk chưa từng có cờ (dữ liệu cũ) → không có key "hidden" → vẫn hiện như trước.
 Đọc / ghi: kb_chunks (meta), Qdrant (set_payload theo url_id).
@@ -66,10 +65,10 @@ class SyncPlan:
     protected: list[tuple[CrawlerUrl, str]] = field(default_factory=list)         # lẽ ra tắt nhưng giữ (sửa tay)
 
 
-def plan_sync(session: Session, discovery: AirlineDiscovery, today: date, deactivate: bool = True) -> SyncPlan:
-    """CHỈ ĐỌC DB. deactivate=False (opts.pages: chỉ đọc vài trang danh sách): không coi bài ở trang khác là đã gỡ."""
+def plan_sync(session: Session, discovery: AirlineDiscovery, today: date) -> SyncPlan:
+    """CHỈ ĐỌC DB. Trang danh sách lỗi / không đọc được bài nào (discovery.ok = False) → không tắt bài nào."""
     airline = session.exec(select(Airline).where(Airline.code == discovery.code)).first()
-    plan = SyncPlan(discovery.code, airline.id if airline else None, deactivate and discovery.ok)
+    plan = SyncPlan(discovery.code, airline.id if airline else None, discovery.ok)
     if airline is None:
         plan.new = list(discovery.live)
         return plan

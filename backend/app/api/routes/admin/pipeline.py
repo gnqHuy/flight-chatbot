@@ -166,7 +166,7 @@ def list_events(run_id: str, db: DB, after_id: Annotated[int, Query(ge=0)] = 0,
 
 @router.get("/report")
 def get_report(db: DB):
-    """Cùng số liệu với lệnh `report` của CLI, dạng JSON."""
+    """Số liệu trạng thái kho tri thức (report.build_report)."""
     report = build_report(db)
     return {
         "rows": [{"category": category, "status": run_status, "skip_reason": reason, "count": count}

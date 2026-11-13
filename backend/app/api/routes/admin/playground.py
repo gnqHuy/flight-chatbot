@@ -22,7 +22,7 @@ from app.services.data_pipeline.options import DEFAULT_AIRLINES
 router = APIRouter(prefix="/playground")
 DB = Annotated[Session, Depends(get_session)]
 
-TOP_K_MAX = 30                 # = số ứng viên hybrid của luồng chính sách — chọn nhiều hơn cũng không có thêm
+TOP_K_MAX = 50                 # = RAG_CANDIDATES mặc định (số ứng viên hybrid) — chọn nhiều hơn cũng không có thêm
 QUERY_MAX_CHARS = 1000
 
 
@@ -32,7 +32,7 @@ class SearchRequest(BaseModel):
     categories: list[str] = Field(default_factory=list,
                                   description='rỗng = như node chính sách; ["promotion"] = luồng khuyến mãi')
     scope: Literal["auto", "none", "domestic", "international"] = "auto"
-    top_k: Optional[int] = Field(default=None, ge=1, le=TOP_K_MAX, description="rỗng = như node (6 / 5)")
+    top_k: Optional[int] = Field(default=None, ge=1, le=TOP_K_MAX, description="rỗng = như node (RAG_TOP_K / 5)")
     with_answer: bool = False
 
     @field_validator("airlines")

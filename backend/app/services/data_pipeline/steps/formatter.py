@@ -11,7 +11,7 @@ So với PolicyLLMFormatter cũ (markdown tự do, cả trang 1 lần gọi, kh�
   - Chạy song song có giới hạn (semaphore), ChatOpenAI tự retry khi gặp 429.
 
 Schema đầu ra: app/schemas/kb_format.py · Prompt: steps/prompts.py
-Đọc: crawler_staging EXTRACTED (+ đã format khi --force, + lỗi format). Ghi: crawler_staging.formatted, validation,
+Đọc: crawler_staging EXTRACTED (+ đã format khi force, + lỗi format). Ghi: crawler_staging.formatted, validation,
 status (FORMATTED / NEEDS_REVIEW / SKIPPED LLM_EMPTY / ERROR), tokens_used.
 """
 import asyncio
@@ -45,7 +45,7 @@ ERROR_MESSAGE_MAX_CHARS = 2000
 LOG_ERROR_CHARS = 200
 PROGRESS_EVERY = 20            # log tiến độ sau mỗi N trang
 HEADING_MAX_CHARS = 80         # tiêu đề mục nhắc lại cho phần sau (đủ để LLM nhận ra mục)
-FORMATTED_STATES = ["FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED"]   # đã qua format (làm lại khi --force)
+FORMATTED_STATES = ["FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED"]   # đã qua format (làm lại khi force)
 
 # dòng mở đầu một mục: tiêu đề markdown, hoặc mục đánh số/chữ La Mã ("I. QUY ĐỊNH CHUNG", "2. Cung cấp…", "5.1. …")
 SECTION_START = re.compile(r"^(#{1,3} |[IVX]{1,5}\. \S|\d{1,2}(\.\d{1,2})*\. \S)")
@@ -59,7 +59,7 @@ class Formatter:
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None,
                  llm_call: LlmCall | None = None):
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
-        self.force, self.limit, self.categories = opts.force, opts.limit, opts.categories   # None = mọi category
+        self.force, self.categories = opts.force, opts.categories   # None = mọi category
         self.url_ids = opts.url_ids                                                          # None = mọi URL
         self.call = llm_call or openai_call()     # gọi qua tên module: test thay openai_call bằng LLM giả
         self.stats = {"formatted": 0, "needs_review": 0, "llm_empty": 0, "error": 0, "tokens": 0}
@@ -95,7 +95,7 @@ class Formatter:
     # ── chọn trang ────────────────────────────────────────────────────────────────────────────────────────────
 
     def _pages_to_format(self) -> list[tuple[CrawlerStaging, CrawlerUrl]]:
-        """Trang EXTRACTED (+ đã format nếu --force) theo id, rồi tới trang lỗi ở bước format (thử lại)."""
+        """Trang EXTRACTED (+ đã format nếu force) theo id, rồi tới trang lỗi ở bước format (thử lại)."""
         states = ["EXTRACTED"] + (FORMATTED_STATES if self.force else [])
         ready = (select(CrawlerStaging, CrawlerUrl)
                  .join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)
@@ -107,7 +107,7 @@ class Formatter:
                   .where(CrawlerStaging.error_stage == "format"))
         rows = [row for row in self.session.exec(ready).all() if self._wanted(row[1])]
         rows += [row for row in self.session.exec(failed).all() if self._wanted(row[1])]
-        return rows[: self.limit] if self.limit else rows
+        return rows
 
     def _wanted(self, url_row: CrawlerUrl) -> bool:
         if url_row.airline.code not in self.codes:

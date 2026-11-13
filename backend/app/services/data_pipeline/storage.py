@@ -101,7 +101,7 @@ def write_manual_text(session: Session, url_row: CrawlerUrl, text: str, now: dat
 
 
 def unlock(staging: CrawlerStaging) -> None:
-    """Bỏ khoá: lần extract --force / fetch --force sau sẽ ghi đè text tay bằng nội dung trang. Không commit."""
+    """Bỏ khoá: lần extract / fetch (force) sau sẽ ghi đè text tay bằng nội dung trang. Không commit."""
     staging.locked, staging.locked_by, staging.locked_at = False, None, None
     staging.updated_at = datetime.now(timezone.utc)
 
@@ -121,7 +121,7 @@ def rerun_params(url_row: CrawlerUrl, from_stage: str) -> "RunParams":
 
 
 def approve_review_params(url_row: CrawlerUrl) -> "RunParams":
-    """Chấp nhận trang NEEDS_REVIEW = `chunk --include-review` + index, chỉ cho URL này."""
+    """Chấp nhận trang NEEDS_REVIEW = chunk (include_review) + index, chỉ cho URL này."""
     from app.services.data_pipeline.runs import RunParams   # import trong hàm: xem rerun_params
     return RunParams(kind="stages", stages=["chunk", "index"], airlines=[url_row.airline.code],
                      categories=[url_row.category], url_ids=[url_row.id], include_review=True)
