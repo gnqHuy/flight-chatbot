@@ -112,6 +112,9 @@ def _execute(session: Session, stages: list[str], opts: PipelineOptions, promo: 
                 promo_run = _prepare_promotions(session, opts)
                 stats["promo"] = promo_run.stats()
                 run.pipeline_type = "promo"
+                # commit NGAY: để dở, lần đọc run.id kế tiếp tự flush UPDATE pipeline_runs → session giữ khoá dòng
+                # run, rồi enter_stage (kết nối riêng) ghi progress vào đúng dòng đó → chờ nhau mãi (treo 11/2026)
+                _save_progress(session, run, stats)
             for stage in stages:
                 runs.raise_if_cancelled(run.id)
                 logger.info("━━━ %s ━━━", stage.upper())
