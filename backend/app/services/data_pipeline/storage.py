@@ -1,7 +1,7 @@
 """
 File HTML gốc đã tải: {KB_DIR}/raw/{HÃNG}/{sha1(url)[:20]}.{ext}.gz
 
-Dùng chung cho fetch (ghi), extract (đọc), luồng khuyến mãi (ghi HTML popup), inspect extract --save.
+Dùng chung cho fetch (ghi), extract (đọc), luồng khuyến mãi (ghi HTML popup).
 Tách khỏi fetcher để extractor đọc file mà không phải import fetcher (trước đây fetcher ↔ extractor import vòng).
 
 Phần 2 — Thao tác TAY trên URL của kho tri thức (admin / script), dùng chung để mọi nơi ghi cùng một kiểu:

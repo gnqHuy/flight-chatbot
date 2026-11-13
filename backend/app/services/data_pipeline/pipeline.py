@@ -7,7 +7,7 @@
         result = run_promo(session, PipelineOptions(airlines=["VN"], pages=[...]))
         result = run_stage_list(session, ["chunk", "index"], opts, run_id=run.id)   # worker: run đã xếp hàng
 
-Không in gì (chỉ log) — trả RunResult; CLI (cli.py) lo in báo cáo.
+Không in gì (chỉ log) — trả RunResult; CLI (__main__.py) lo in báo cáo (report.py).
 Không truyền run_id (CLI) → tự tạo run RUNNING, từ chối (runs.RunBusyError) nếu đang có run khác.
 Trong lúc chạy: log → pipeline_events, heartbeat, progress, huỷ giữa chừng — xem runs.py.
 Mỗi bước chỉ xử lý URL đang ở trạng thái phù hợp → bị ngắt giữa chừng chạy lại đúng lệnh là đi tiếp.

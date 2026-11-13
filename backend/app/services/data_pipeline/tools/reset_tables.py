@@ -1,15 +1,17 @@
 """
-Quản trị bảng pipeline kho tri thức. GHI / XOÁ DỮ LIỆU — CLI bắt buộc --yes:
+Quản trị bảng pipeline kho tri thức. GHI / XOÁ DỮ LIỆU — bắt buộc --yes:
 
-    python -m app.services.data_pipeline admin reset --yes            # xoá & tạo lại bảng Postgres
-    python -m app.services.data_pipeline admin reset --qdrant --yes   # + xoá collection Qdrant
+    python -m app.services.data_pipeline.tools.reset_tables --yes            # xoá & tạo lại bảng Postgres
+    python -m app.services.data_pipeline.tools.reset_tables --qdrant --yes   # + xoá collection Qdrant
 
-AN TOÀN: DB thật (tên không chứa "test") → reset_tables từ chối (RuntimeError) trừ khi allow_non_test_db=True; CLI chỉ
+AN TOÀN: DB thật (tên không chứa "test") → reset_tables từ chối (RuntimeError) trừ khi allow_non_test_db=True; main() chỉ
 đặt cờ đó sau khi in cảnh báo đỏ + người dùng gõ lại đúng tên DB ở terminal tương tác (stdin là TTY).
 create_all() KHÔNG sửa bảng đã có → phải drop rồi tạo lại khi đổi cột.
 Ghi: DROP + CREATE các bảng TABLES, seed bảng airlines; (--qdrant) xoá collection Qdrant.
 """
+import argparse
 import logging
+import sys
 
 from sqlalchemy import text
 from sqlmodel import Session, SQLModel, select
@@ -24,6 +26,28 @@ logger = logging.getLogger(__name__)
 # pipeline_events (khoá ngoại tới pipeline_runs) trước pipeline_runs; tạo lại theo thứ tự ngược
 TABLES = ["kb_chunks", "flight_promotions", "crawler_staging", "crawler_urls", "pipeline_events", "pipeline_runs"]
 TEST_DB_MARKER = "test"          # DB test phải có chữ này trong tên (vd flight_chatbot_test)
+RED, RESET_COLOR = "\033[91m", "\033[0m"      # màu đỏ cho cảnh báo DB thật
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.services.data_pipeline.tools.reset_tables",
+                                     description="XOÁ & tạo lại các bảng pipeline (mất toàn bộ dữ liệu kho tri thức). "
+                                                 "DB thật (tên không chứa 'test') phải gõ lại tên DB để xác nhận.")
+    parser.add_argument("--qdrant", action="store_true", help="xoá luôn collection Qdrant")
+    parser.add_argument("--yes", action="store_true", help="xác nhận xoá; thiếu cờ này chỉ in những gì sẽ bị xoá")
+    args = parser.parse_args(argv)
+    # import trong hàm: qdrant_store nạp qdrant_client (~1,6 s) — `--help` không cần
+    from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME
+    name = database_name()
+    is_test_db = is_test_database(name)
+    _print_reset_plan(name, table_row_counts(), COLLECTION_NAME if args.qdrant else None)
+    if not args.yes:
+        print("Chạy lại kèm --yes để thực hiện.")
+        return 1
+    if not is_test_db and not _confirm_real_database(name):
+        return 1
+    reset_tables(qdrant=args.qdrant, allow_non_test_db=not is_test_db)
+    return 0
 
 
 def database_name() -> str:
@@ -78,3 +102,37 @@ def _drop_qdrant_collection() -> None:
     if get_client().collection_exists(COLLECTION_NAME):
         get_client().delete_collection(COLLECTION_NAME)
     logger.info("Đã xoá collection Qdrant %s", COLLECTION_NAME)
+
+
+def _print_reset_plan(name: str, row_counts: dict[str, int | None], qdrant_collection: str | None) -> None:
+    lines = [f"Sẽ XOÁ (rồi tạo lại rỗng) trên DB '{name}':"]
+    for table, count in row_counts.items():
+        lines.append(f"  - bảng {table}: {'chưa có bảng' if count is None else f'{count:,} dòng'}")
+    if qdrant_collection:
+        lines.append(f"  - collection Qdrant {qdrant_collection}")
+    print("\n".join(lines))
+
+
+def _confirm_real_database(name: str) -> bool:
+    """DB thật: cảnh báo đỏ + bắt gõ lại đúng tên DB. Không tương tác (stdin không phải TTY) hoặc gõ sai → huỷ."""
+    print(f"{RED}⚠ CẢNH BÁO: '{name}' KHÔNG phải DB test — đây là DỮ LIỆU THẬT (crawl / format tốn nhiều giờ và token)."
+          f"{RESET_COLOR}")
+    if not sys.stdin.isatty():
+        print("Không chạy ở terminal tương tác → huỷ, không xoá gì.")
+        return False
+    try:
+        typed = input("Gõ lại đúng tên DB để xác nhận XOÁ: ")
+    except EOFError:
+        typed = ""
+    if typed.strip() != name:
+        print("Tên DB không khớp → huỷ, không xoá gì.")
+        return False
+    return True
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):          # console Windows (cp1252) không in được tiếng Việt
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    sys.exit(main())

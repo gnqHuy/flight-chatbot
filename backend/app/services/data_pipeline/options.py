@@ -1,6 +1,6 @@
 """
 Tham số chung cho mọi bước pipeline (thay cho argparse.Namespace trước đây). Không đọc / ghi gì.
-CLI tạo từ cờ dòng lệnh (cli._pipeline_options); pipeline.py tự điền only_ids (sample / promo).
+CLI / worker tạo từ tham số run (runs.options_from_params); pipeline.py tự điền only_ids (sample / promo).
 
 Tách khỏi pipeline.py để steps/* import được mà không tạo vòng (pipeline.py import steps/*).
 """
@@ -27,7 +27,7 @@ class PipelineOptions:
     pages: list[str] | None = None      # (promo) chỉ đọc các trang danh sách này; không tắt khuyến mãi ở trang khác
     only_ids: set[int] | None = None    # (fetch) chỉ tải các URL này — pipeline tự điền (sample / promo)
     # (mọi bước) chỉ xử lý các URL này — người dùng chọn (admin / --url-id). Tách khỏi only_ids: only_ids chỉ lọc
-    # fetch (extract … index của --sample / promo vẫn xử lý mọi trang sẵn sàng), url_ids lọc mọi bước.
+    # fetch (extract … index của sample / promo vẫn xử lý mọi trang sẵn sàng), url_ids lọc mọi bước.
     url_ids: set[int] | None = None
     # (fetch) tải lại cả trang đã có, nhưng trang đã đi tiếp (FORMATTED…INDEXED) GIỮ trạng thái → extract (--force)
     # so content_hash: không đổi → giữ nguyên, khỏi format lại; đổi → EXTRACTED. Dùng ở run promo (promo/run.py).

@@ -11,7 +11,7 @@ So với content_extractor cũ (get_text cả trang, chỉ xoá <nav>/<header>/<
      IMAGE_ONLY (ít chữ, nhiều ảnh TRONG vùng chính) → chỉ SKIPPED, không đọc ảnh bằng LLM.
   5. Link tới tài liệu (PDF/Word/Excel, /content/dam/ của VN) GIỮ NGUYÊN trong nội dung dạng "tên link (URL)"
      — tài liệu không được tải/trích riêng; chatbot đưa link cho người dùng mở.
-Mỗi trang xử lý độc lập (cùng kết quả khi chạy 1 trang bằng inspect extract hay cả kho).
+Mỗi trang xử lý độc lập (cùng kết quả khi chạy 1 trang bằng inspect --extract-only hay cả kho).
 Đọc: crawler_staging có html_path + file HTML. Ghi: crawler_staging (EXTRACTED / SKIPPED / ERROR, văn bản, chỉ số),
 crawler_urls.title (nếu chưa có).
 
@@ -24,7 +24,7 @@ dùng chung, icon) nằm ở adapter (airlines/vn.py, vj.py) — hàm ở đây 
   4. Bỏ khối toàn link trong vùng chính (menu cạnh bên, "bài liên quan").
   5. Duyệt cây → Line: "# tiêu đề", "- mục", bảng "| ô | ô |", nút accordion → "### câu hỏi".
 Ảnh nội dung chỉ đếm TRONG vùng chính (ảnh banner / quảng cáo ngoài nội dung không làm trang thành IMAGE_ONLY).
-Hàm thuần (không DB, không mạng); dùng ở fetch (đo độ dài nội dung), extract, inspect extract.
+Hàm thuần (không DB, không mạng); dùng ở fetch (đo độ dài nội dung), extract, inspect --extract-only.
 """
 from __future__ import annotations   # dataclass phía trên dùng kiểu khai báo phía dưới file
 
@@ -304,7 +304,7 @@ LINK_BLOCK_TAGS = ["nav", "aside", "ul", "ol", "div", "section"]
 LINK_BLOCK_MIN_LINKS = 5           # khối có ≥ N link …
 LINK_BLOCK_RATIO = 0.7             # … và chữ của link chiếm ≥ 70% chữ của khối → menu / "bài liên quan" / "xem thêm"
 LINK_BLOCK_MAX_SHARE = 0.8         # khối bao > 80% chữ của vùng chính = chính nội dung → không bỏ
-DEBUG_SNIPPET_CHARS = 60           # đoạn đầu khối bị bỏ, trả về để inspect extract --debug in
+DEBUG_SNIPPET_CHARS = 60           # đoạn đầu khối bị bỏ, trả về để debug (adapter.drop_shared_blocks, drop_link_blocks)
 
 # ── duyệt cây ─────────────────────────────────────────────────────────────────────────────────────────────────
 HEADINGS = {f"h{i}": i for i in range(1, 7)}
@@ -454,7 +454,7 @@ def text_size(el) -> int:
 def drop_link_blocks(main: Tag, apply: bool = True) -> list[tuple[str, int, str]]:
     """Bỏ các khối toàn link nằm TRONG vùng nội dung chính (menu cạnh bên, "thông tin hữu ích", "bài liên quan").
     Chỉ bỏ khi phần còn lại vẫn đủ nội dung (≥ 2 × MIN_TEXT_CHARS) — trang mục lục giữ nguyên để bị đánh HUB.
-    Trả [(mô tả khối, số ký tự, 60 ký tự đầu)] — dùng cho inspect extract --debug."""
+    Trả [(mô tả khối, số ký tự, 60 ký tự đầu)] — để debug."""
     total = text_size(main)
     blocks = _link_heavy_blocks(main, total)
     removed = sum(text_size(el) for el in blocks)

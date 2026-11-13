@@ -1,39 +1,23 @@
 """
-Soát lỗi pipeline — CHỈ ĐỌC (trừ khi ghi rõ, vd save_trials), trả dataclass, không print.
-CLI (cli.py) gọi rồi in bằng các hàm *_text của cli; API admin / test dùng lại trực tiếp.
+Soát 1 URL — CHỈ ĐỌC, trả dataclass, không print (CLI `inspect` in bằng report.trace_text / extract_text).
 
-    phần 1  trace_url      1 URL đi qua các bước thế nào (staging, chunk, sự kiện)  → API admin /admin/kb
-    phần 2  review_pages   vì sao trang bị NEEDS_REVIEW (so extract với format)      → cli inspect page (+ trace_url)
-    phần 3  fetch_and_extract  thử fetch + extract URL bất kỳ, không lưu (--save mới ghi) → cli inspect extract
+    trace_url          1 URL qua mọi bước: HTML gốc → text extract → JSON format → chunk → dòng flight_promotions →
+                       log pipeline_events nhắc tới URL (API admin /admin/kb dùng chung) + vì sao NEEDS_REVIEW
+    find_url_row       tìm URL theo crawler_urls.id / URL (khớp nguyên văn, hoặc cùng đường dẫn khác host)
+    fetch_and_extract  tải + trích URL bất kỳ bằng đúng hàm của pipeline (Fetcher.download, html_to_lines + adapter,
+                       clean_and_measure), KHÔNG ghi DB
 
-Phần 1 — "Trace" 1 URL qua mọi bước pipeline cho trang admin (CHỈ ĐỌC): HTML gốc → text extract → JSON format →
-các chunk → dòng flight_promotions → log pipeline_events nhắc tới URL.
-
-Phân tích "vì sao NEEDS_REVIEW" dùng lại review() ở phần 2 (cùng logic với `inspect page`).
+"Vì sao NEEDS_REVIEW" (review): so văn bản extract với kết quả format — độ dài, tỉ lệ, kết quả kiểm tra (lưu trong
+DB và tính lại bằng hàm hiện tại), các section và các dòng gốc có vẻ không có trong kết quả (LLM bỏ phần nào).
 Đọc: crawler_urls, crawler_staging, kb_chunks, flight_promotions, pipeline_events + file HTML gốc (.gz).
-
-Phần 2 — Vì sao 1 trang bị NEEDS_REVIEW: so văn bản extract với kết quả format (CHỈ ĐỌC DB: crawler_staging, crawler_urls).
-
-Trả: độ dài extract / format, tỉ lệ, kết quả kiểm tra (lưu trong DB và tính lại bằng hàm hiện tại), các section
-(path + độ dài) và các dòng gốc có vẻ không xuất hiện trong kết quả (để biết LLM bỏ phần nào).
-
-Phần 3 — Thử bước fetch + extract trên URL tuỳ ý. Không đọc/ghi DB — trừ save_trials (cli: --save): ghi kết quả vào
-crawler_staging (giống bước fetch + extract của pipeline) cho các URL ĐÃ CÓ trong crawler_urls, không thêm URL mới.
-
-Dùng đúng các hàm của pipeline: Fetcher.download (HTML tĩnh / Playwright + mở accordion, tab),
-html_to_lines + adapter của hãng (chọn vùng nội dung, tách dòng có cấu trúc), clean_and_measure (lọc, chỉ số, lý do
-bỏ). Mỗi trang xử lý độc lập → kết quả giống hệt khi pipeline chạy cả kho. Hãng nhận theo host (registry).
 """
 from __future__ import annotations   # dataclass phía trên dùng kiểu khai báo phía dưới file
 
 import asyncio
-import hashlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 
-from bs4 import BeautifulSoup
 from sqlmodel import Session, select
 
 import app.database.models  # noqa: F401
@@ -45,13 +29,11 @@ from app.database.models.kb_chunk import KbChunk
 from app.database.models.pipeline_run import PipelineEvent
 from app.services.data_pipeline.airlines.registry import SUPPORTED, adapter_for_url, get_adapter
 from app.services.data_pipeline.options import PipelineOptions
-from app.services.data_pipeline.steps.extractor import (
-    GENERIC_MAIN, clean_and_measure, drop_link_blocks, drop_page_chrome, html_to_lines, keep_doc_links, line_key,
-    pick_main, replace_images)
+from app.services.data_pipeline.steps.extractor import clean_and_measure, html_to_lines
 from app.services.data_pipeline.steps.fetcher import Fetcher
 from app.services.data_pipeline.steps.formatter import validate
 from app.services.data_pipeline.steps.importer import rel_path
-from app.services.data_pipeline.storage import raw_path, read_raw, write_raw
+from app.services.data_pipeline.storage import read_raw
 
 RAW_HTML_MAX_BYTES = 200_000       # HTML trang hãng có thể vài MB → trả tối đa ~200 KB cho trình duyệt
 EVENTS_LIMIT = 50                  # số log gần nhất nhắc tới URL
@@ -130,16 +112,6 @@ class PageReview:
     lost_lines: list[str]            # dòng gốc có < 50% số từ xuất hiện trong kết quả
 
 
-def review_pages(session: Session, url_part: str | None = None, needs_review: bool = False) -> list[PageReview]:
-    """needs_review=True: mọi trang NEEDS_REVIEW; ngược lại: trang có URL chứa url_part."""
-    query = select(CrawlerStaging, CrawlerUrl).join(CrawlerUrl, CrawlerStaging.url_id == CrawlerUrl.id)
-    if needs_review:
-        query = query.where(CrawlerStaging.status == "NEEDS_REVIEW")
-    else:
-        query = query.where(CrawlerUrl.url.contains(url_part))
-    return [review(staging, url_row) for staging, url_row in session.exec(query).all()]
-
-
 def review(staging: CrawlerStaging, url_row: CrawlerUrl) -> PageReview:
     source, doc = staging.extracted_text or "", staging.formatted or {}
     sections = doc.get("sections", [])
@@ -167,17 +139,8 @@ def _lost_lines(source: str, output: str) -> list[str]:
 def _words(text: str) -> set[str]:
     return set(WORD.findall(text.lower()))
 
-# ════ Thử fetch + extract URL (không lưu, trừ save_trials) ════════════════════════════════════════════════════════════
+# ════ Thử fetch + extract URL (không ghi DB) ════════════════════════════════════════════════════════════
 
-EXTRA_CANDIDATES = ["#root", "#__next", "#app", "body > div"]   # vùng hay gặp ở SPA, in thêm khi debug
-TREE_TAGS = ["div", "section", "article", "aside", "main", "form", "header", "footer"]
-TREE_MIN_CHARS = 80                  # cây khối debug: chỉ in phần tử có ≥ 80 ký tự …
-TREE_MAX_DEPTH = 6                   # … sâu tối đa 6 tầng …
-TREE_MAX_LINES = 120                 # … tối đa 120 dòng
-SNIPPET_CHARS = 60
-BODY_HEAD_CHARS = 400
-TOP_BODY_CHILDREN = 5
-ERROR_MESSAGE_MAX_CHARS = 2000
 Log = Callable[[str], None]
 
 
@@ -244,139 +207,15 @@ async def _fetch_one(fetcher: Fetcher, trial: ExtractTrial) -> None:
         trial.status = getattr(e, "status", trial.status)
 
 
-# ── debug: cấu trúc HTML ──────────────────────────────────────────────────────────────────────────────────────
-
-@dataclass
-class DebugInfo:
-    html_bytes: int
-    body_chars: int
-    title: str
-    n_tab_boxes: int                 # vùng tab đã gom (data-kb-tabs)
-    candidates: list[tuple[str, int, int, str]]   # (selector, số phần tử, chữ của phần tử lớn nhất, <ident>)
-    body_children: list[tuple[str, int]]          # 5 thẻ con lớn nhất của body: (ident, số ký tự)
-    body_head: str                   # 400 ký tự đầu của body
-    main_ident: str
-    main_chars: int
-    shared_dropped: list[tuple[str, int, str]]    # khối dùng chung bị bỏ: (mô tả, số ký tự, đoạn đầu)
-    link_blocks: list[tuple[str, int, str]]       # khối toàn link bị bỏ
-    tree: list[tuple[int, str, int, str]]         # cây khối trong vùng chính: (độ sâu, ident, số ký tự, đoạn đầu)
-
-
-def debug_blocks(trial: ExtractTrial) -> DebugInfo:
-    """Cấu trúc HTML trang nhận được — để tìm vì sao trang bị trích rỗng / sai vùng."""
-    html = trial.html.decode("utf-8", "ignore")
-    soup = BeautifulSoup(html, "lxml")
-    for tag in soup(["script", "style", "noscript", "template"]):
-        tag.decompose()
-    body = soup.body or soup
-    # vùng chính extractor chọn + các khối bị bỏ trong đó (bỏ thật trên bản sao này, giống extractor.prepare_main)
-    adapter = get_adapter(trial.code)
-    main_soup = BeautifulSoup(html, "lxml")
-    adapter.clean(main_soup)
-    drop_page_chrome(main_soup)
-    replace_images(main_soup)
-    keep_doc_links(main_soup, trial.final_url)
-    main = pick_main(main_soup, adapter.main_selectors)
-    main_ident, main_chars = main.name + ("#" + main["id"] if main.get("id") else ""), _size(main)
-    shared = adapter.drop_shared_blocks(main)
-    dropped = drop_link_blocks(main, apply=False)
-    tree: list = []
-    _tree(main, tree)
-    return DebugInfo(
-        html_bytes=len(trial.html), body_chars=_size(body), title=soup.title.string if soup.title else "",
-        n_tab_boxes=len(soup.select("[data-kb-tabs]")), candidates=_candidates(soup, trial.code),
-        body_children=_largest_children(body), body_head=body.get_text(" ", strip=True)[:BODY_HEAD_CHARS],
-        main_ident=main_ident, main_chars=main_chars, shared_dropped=shared, link_blocks=dropped, tree=tree)
-
-
-def _candidates(soup: BeautifulSoup, code: str | None) -> list[tuple[str, int, int, str]]:
-    """Mỗi selector vùng chính (của hãng, chung, SPA): số phần tử khớp + phần tử nhiều chữ nhất."""
-    found = []
-    for selector in dict.fromkeys(get_adapter(code).main_selectors + GENERIC_MAIN + EXTRA_CANDIDATES):
-        elements = soup.select(selector)
-        if elements:
-            largest = max(elements, key=_size)
-            found.append((selector, len(elements), _size(largest), _ident(largest, 2)))
-    return found
-
-
-def _largest_children(body) -> list[tuple[str, int]]:
-    children = [child for child in body.find_all(recursive=False) if getattr(child, "name", None)]
-    largest = sorted(children, key=_size, reverse=True)[:TOP_BODY_CHILDREN]
-    described = []
-    for child in largest:
-        ident = child.name
-        if child.get("id"):
-            ident += "#" + child["id"]
-        if child.get("class"):
-            ident += "." + child.get("class")[0]
-        described.append((ident, _size(child)))
-    return described
-
-
-def _tree(el, out: list, depth: int = 0, max_depth: int = TREE_MAX_DEPTH, budget: list | None = None) -> None:
-    """Cây khối (div/section/...): chỉ phần tử ≥ TREE_MIN_CHARS ký tự; tối đa TREE_MAX_LINES dòng."""
-    budget = budget if budget is not None else [TREE_MAX_LINES]
-    for child in el.find_all(TREE_TAGS, recursive=False):
-        size = _size(child)
-        if size < TREE_MIN_CHARS or budget[0] <= 0:
-            continue
-        budget[0] -= 1
-        snippet = child.get_text(" ", strip=True)[:SNIPPET_CHARS].replace("\n", " ")
-        out.append((depth, _ident(child, 4), size, snippet))
-        if depth + 1 < max_depth:
-            _tree(child, out, depth + 1, max_depth, budget)
-
-
-def _size(el) -> int:
-    return len(el.get_text(" ", strip=True))
-
-
-def _ident(el, n_classes: int) -> str:
-    classes = ".".join((el.get("class") or [])[:n_classes])
-    return el.name + (f"#{el['id']}" if el.get("id") else "") + (f".{classes}" if classes else "")
-
-
-# ── ghi DB (chỉ khi --save) ───────────────────────────────────────────────────────────────────────────────────
-
-def save_trials(session: Session, trials: list[ExtractTrial]) -> dict[int, int | None]:
-    """GHI DB: kết quả fetch + extract vào crawler_staging cho URL đã có trong crawler_urls (khớp URL, hoặc cùng
-    đường dẫn khác host www / newweb). URL có text tay (staging.locked) → không ghi đè. Trả {index: url_id | None}."""
-    saved: dict[int, int | None] = {}
-    fetcher = Fetcher(session, PipelineOptions())             # dùng lại Fetcher.save_staging (upsert crawler_staging)
-    for trial in trials:
-        saved[trial.index] = None
-        url_row = _find_url_row(session, trial) if trial.code else None
-        if url_row is None or (url_row.staging is not None and url_row.staging.locked):
-            continue
-        now = datetime.now(timezone.utc)
-        if trial.error:
-            fetcher.save_staging(url_row, status="ERROR", error_stage="fetch",
-                                 error_message=trial.error[:ERROR_MESSAGE_MAX_CHARS],
-                                 http_status=trial.status if isinstance(trial.status, int) else None)
-        else:
-            text, info = trial.text or "", trial.info
-            path = raw_path(trial.code, url_row.url, "html")
-            write_raw(path, trial.html)                       # HTML gốc: bước extract/format của pipeline đọc file này
-            fetcher.save_staging(
-                url_row, http_status=trial.status, final_url=trial.final_url, fetch_method=trial.method,
-                html_path=path, fetched_at=now, extracted_text=trial.text,
-                content_hash=hashlib.sha256(line_key(text).encode()).hexdigest(),
-                text_len=info["text_len"], link_density=info["link_density"], n_sentences=info["n_sentences"],
-                n_images=info["n_images"], extracted_at=now, duplicate_of_url_id=None,
-                status="SKIPPED" if info["reason"] else "EXTRACTED", skip_reason=info["reason"],
-                error_stage=None, error_message=None)
-        saved[trial.index] = url_row.id
-    session.commit()
-    return saved
-
-
-def _find_url_row(session: Session, trial: ExtractTrial) -> CrawlerUrl | None:
-    """URL trong crawler_urls: khớp nguyên văn, hoặc cùng rel_path (khác host www / newweb) của cùng hãng."""
-    url_row = session.exec(select(CrawlerUrl).where(CrawlerUrl.url == trial.url)).first()
-    if url_row is not None:
+def find_url_row(session: Session, ref: str) -> CrawlerUrl | None:
+    """ref = crawler_urls.id, hoặc URL: khớp nguyên văn, hoặc cùng rel_path (khác host www / newweb) của cùng hãng."""
+    if ref.isdigit():
+        return session.get(CrawlerUrl, int(ref))
+    url_row = session.exec(select(CrawlerUrl).where(CrawlerUrl.url == ref)).first()
+    code = airline_of(ref)
+    if url_row is not None or code is None:
         return url_row
-    airline = session.exec(select(Airline).where(Airline.code == trial.code)).one()
-    key = rel_path(trial.url)
+    airline = session.exec(select(Airline).where(Airline.code == code)).one()
+    key = rel_path(ref)
     return next((row for row in session.exec(select(CrawlerUrl).where(CrawlerUrl.airline_id == airline.id)).all()
                  if rel_path(row.url) == key), None)

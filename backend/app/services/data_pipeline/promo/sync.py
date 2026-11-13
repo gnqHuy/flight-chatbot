@@ -2,7 +2,7 @@
 Luồng khuyến mãi, bước 2 — đối chiếu khuyến mãi tìm được (promo/discover.py) với DB.
 
   plan_sync   CHỈ ĐỌC: khuyến mãi nào mới / bật lại / đang chạy / đã gỡ khỏi trang / hết hạn (dùng cả cho
-              `promo list` chạy thử).
+              `promo --dry-run` chạy thử).
   apply_sync  ghi: thêm / bật lại crawler_urls (category=promotion), ghi HTML popup (inline) vào KB_DIR + staging,
               tắt khuyến mãi đã gỡ.
   deactivate  tắt URL + xoá kb_chunks, flight_promotions, điểm Qdrant (dùng cho đã gỡ và hết hạn — promo/run.py).
@@ -67,7 +67,7 @@ class SyncPlan:
 
 
 def plan_sync(session: Session, discovery: AirlineDiscovery, today: date, deactivate: bool = True) -> SyncPlan:
-    """CHỈ ĐỌC DB. deactivate=False (chạy --page 1 trang danh sách): không coi bài ở trang khác là đã gỡ."""
+    """CHỈ ĐỌC DB. deactivate=False (opts.pages: chỉ đọc vài trang danh sách): không coi bài ở trang khác là đã gỡ."""
     airline = session.exec(select(Airline).where(Airline.code == discovery.code)).first()
     plan = SyncPlan(discovery.code, airline.id if airline else None, deactivate and discovery.ok)
     if airline is None:

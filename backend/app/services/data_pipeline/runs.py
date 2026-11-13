@@ -12,7 +12,7 @@ Dùng ở pipeline._execute (bọc cả lần chạy) và ở các bước (step
         raise_if_cancelled(run_id)                  # steps (sync): sau khi đã commit lô trước
         if cancel_requested(run_id): return         # steps (async): task chưa bắt đầu thì bỏ qua
 
-run_id None (vd inspect extract gọi Fetcher không qua pipeline) → mọi hàm không làm gì.
+run_id None (vd inspect --extract-only gọi Fetcher không qua pipeline) → mọi hàm không làm gì.
 Ghi DB bằng kết nối RIÊNG (engine.begin), không dùng session của pipeline → không lẫn vào giao dịch đang dở.
 Đọc / ghi: pipeline_runs (progress, heartbeat_at, đọc cancel_requested), pipeline_events.
 
@@ -31,7 +31,6 @@ Kiểm tra "đang có run" + tạo dòng mới nằm trong 1 giao dịch giữ a
 Phần 3 — Worker chạy nền pipeline do admin xếp hàng — tiến trình RIÊNG, không chạy trong FastAPI:
 
     python -m app.services.data_pipeline worker            # chạy mãi, Ctrl+C để dừng
-    python -m app.services.data_pipeline worker --once     # lấy tối đa 1 run rồi thoát
 
 Vòng lặp: run QUEUED cũ nhất → RUNNING → pipeline.run_stage_list / run_promo (CÙNG hàm CLI `run` dùng, chỉ
 dựng PipelineOptions từ pipeline_runs.params) → completed | failed | cancelled. Không có việc → ngủ vài giây.

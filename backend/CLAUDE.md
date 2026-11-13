@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Tôi có thể đang chạy pipeline ở terminal khác: không bật server/worker, không nạp model embedding, không chạy job nặng nếu tôi chưa đồng ý.
 - Kiểm thử: theo "Quy ước kiểm thử" ở dưới.
 
-(`tools/reset_tables.py` — lệnh `python -m app.services.data_pipeline admin reset`: DB tên không chứa "test" → cảnh
+(`tools/reset_tables.py` — lệnh `python -m app.services.data_pipeline.tools.reset_tables [--qdrant] --yes`: DB tên không chứa "test" → cảnh
 báo đỏ, in số dòng từng bảng, bắt gõ lại tên DB ở terminal tương tác; `reset_tables()` gọi thẳng cũng raise. Đừng gỡ.)
 
 ## Quy ước kiểm thử
@@ -42,7 +42,7 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 ## Quy ước khác
 - Trước khi XOÁ dữ liệu / URL / file: liệt kê ra cho người dùng duyệt trước.
 - Không ghi log ra file trong pipeline. Không in / commit mật khẩu, `OPENAI_API_KEY` (ví dụ lệnh: dùng `***`).
-- Thử extract không thêm URL vào DB: `dp inspect extract` KHÔNG kèm `--save`.
+- Thử extract không ghi DB: `dp inspect <URL> --extract-only`.
 - Windows: psycopg async (checkpointer LangGraph) cần SelectorEventLoop, Playwright cần ProactorEventLoop
   (đã xử lý trong `run_dev.py` — đừng đặt SelectorEventLoop toàn cục).
 - Dùng Git Bash; không có `psql` → query bằng pgAdmin hoặc script Python.
@@ -61,7 +61,7 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 - Dữ liệu có cấu trúc truyền qua nhiều hàm → `@dataclass` thay cho dict.
 - Đọc từ trên xuống: hàm công khai / hàm chính ở đầu file, hàm phụ bên dưới theo thứ tự được gọi.
 - Tên hàm/biến tiếng Anh; comment, docstring, log tiếng Việt.
-- Import ở đầu file. Ngoại lệ (phải có comment lý do): `cli.py` — module nặng / cần .env import ở NHỮNG DÒNG ĐẦU
+- Import ở đầu file. Ngoại lệ (phải có comment lý do): `__main__.py` — module nặng / cần .env import ở NHỮNG DÒNG ĐẦU
   của hàm lệnh (import hết lên đầu: `--help` 4,7 s thay vì 0,2 s, lỗi khi thiếu .env); `pipeline._run_stage` —
   chạy 1 bước không nạp thư viện bước khác; thư viện nặng chỉ dùng ở nhánh hiếm; tránh vòng phụ thuộc.
   Hàm test cần thay (monkeypatch, vd `promo_discover.discover`) → gọi qua tên module, không `from … import hàm`.
@@ -96,13 +96,13 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 jsonl (crawler NGOÀI repo) → `import` → `fetch` → `extract` → `format` (LLM) → `chunk` → `index` (Qdrant).
 Chỉ hỗ trợ VN, VJ — không có lớp "chung" cho hãng khác. Cây file:
 ```
-data_pipeline/  __main__ cli (lệnh + dựng chữ in) options config pipeline (điều phối)
-                runs (theo dõi run + hàng đợi pipeline_runs + worker) report storage (HTML gốc + thao tác tay URL)
-                inspect (trace 1 URL, review NEEDS_REVIEW, thử extract URL không lưu)
+data_pipeline/  __main__ (CLI 5 lệnh) options config pipeline (điều phối) report (số liệu + bảng in)
+                runs (theo dõi run + hàng đợi pipeline_runs + worker) storage (HTML gốc + thao tác tay URL)
+                inspect (trace 1 URL + vì sao NEEDS_REVIEW, thử extract URL không lưu)
   airlines/     base (adapter + PromoItem + trình duyệt) registry vn vj
   steps/        importer (+ phân loại category) fetcher extractor (+ HTML → dòng) formatter prompts chunker indexer
   promo/        discover sync (+ manual_overrides + ẩn chunk) run
-  tools/        reset_tables (+ migrate_vj_host: dùng 1 lần, xoá sau khi chạy)
+  tools/        reset_tables
 ```
 Import vòng được tránh bằng import kiểu module (`from … import registry` rồi `registry.get_adapter()`) hoặc import trong
 hàm (có comment): extractor ↔ airlines, chunker ↔ promo/sync, storage → pipeline/runs, runs (worker) → pipeline.
@@ -135,25 +135,30 @@ hàm (có comment): extractor ↔ airlines, chunker ↔ promo/sync, storage → 
   mức giảm / mã → KHÔNG tạo dòng mới (chunk vẫn giữ).
 - `steps/indexer.py`: Qdrant hybrid (dense `AITeamVN/Vietnamese_Embedding` + sparse BM25), RRF, rerank
   `AITeamVN/Vietnamese_Reranker` (cần `sentencepiece`); xoá điểm cũ theo url_id trước khi nạp.
-- Mọi bước nhận `--category`; `--force` để làm lại trang đã xử lý. `fetch --refresh`: tải lại trang đã có nhưng giữ
-  trạng thái đã xử lý → `extract --force` so content_hash: không đổi → giữ nguyên (khỏi format lại).
+- Mọi bước nhận `--category`; `--force` để làm lại trang đã xử lý. `PipelineOptions.refresh` (chỉ luồng promo dùng,
+  không có trên CLI): fetch tải lại trang đã có nhưng giữ trạng thái đã xử lý → extract --force so content_hash:
+  không đổi → giữ nguyên (khỏi format lại).
 - Điều phối: `pipeline.py` (`run_stages`, `run_promo`, `pick_sample`, ghi `pipeline_runs`) — không in, trả `RunResult`.
   Mọi bước có chữ ký `Bước(session, opts: PipelineOptions, run_id)` + `.run()` (`options.py`). `categories=None`:
   fetch → `PIPELINE_CATEGORIES`, các bước sau → KHÔNG lọc (gồm cả promotion). Báo cáo: `report.py` + `cli.report_text`.
 
 Lệnh hay dùng — MỘT cửa vào `python -m app.services.data_pipeline <nhóm> <lệnh>` (viết tắt `dp`; `dp --help`):
 ```
-dp run all --sample 30 --category policy
-dp report
-dp inspect page <phần URL> --show          # vì sao NEEDS_REVIEW (--needs-review: mọi trang)
-dp inspect extract URL… [--debug]          # thử fetch + extract, không ghi DB (trừ --save)
-dp discover categorize VN VJ [--csv --no-db] # phân loại jsonl
+dp worker                                   # chạy nền các run admin xếp hàng
+dp run import fetch extract format chunk index [--airline VN] [--category policy] [--url-id 12] [--force]
+dp run chunk index --include-review --url-id 12   # duyệt trang NEEDS_REVIEW
+dp promo [--airline VN VJ] [--dry-run]      # đồng bộ khuyến mãi; --dry-run: tìm + đối chiếu DB, không ghi
+dp report                                   # bảng trạng thái URL / chunk / NEEDS_REVIEW / lỗi
+dp inspect <URL | id> [--extract-only]      # trace 1 URL (như /admin/kb); --extract-only: tải + trích, không ghi
 ```
+Mỗi lệnh = argparse → tham số → ĐÚNG hàm admin dùng (`run`/`promo`: `runs.RunParams` → `options_from_params` →
+`pipeline.run_stage_list` / `run_promo`, như worker). Không có trên CLI (dùng admin): chạy thử `--sample`/`--until`,
+`--retry-errors` (chạy lại URL ở /admin/kb), xuất CSV phân loại, debug cây HTML.
 Thử truy vấn RAG: trang admin Thử truy vấn (`/admin/playground`).
 3 lớp: logic (`steps/`, `airlines/`, `promo/`, `inspect.py` — chỉ đọc, trả dataclass; `tools/` — reset bảng) →
-`pipeline.py` (điều phối) → `cli.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; chữ in ở các hàm
-`*_text` cuối `cli.py`). Thêm lệnh mới: hàm trả dữ liệu ở module logic + hàm `*_text` + handler trong `cli.COMMANDS`
-(`tests/test_cli.py` tự kiểm `--help` mọi lệnh). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk cùng điểm
+`pipeline.py` (điều phối) → `__main__.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; bảng in ở các hàm
+`*_text` của `report.py`). Thêm lệnh CLI: chỉ khi admin cũng có chức năng đó — gọi đúng hàm admin dùng
+(`tests/test_cli.py` kiểm `--help` + đúng 5 lệnh). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk cùng điểm
 KHÔNG cố định giữa các lần gọi.
 
 Chạy nền từ admin (không RQ): `pipeline_runs` là hàng đợi. API `/api/v1/admin/pipeline/*` (`api/routes/admin/pipeline.py`)
@@ -184,28 +189,26 @@ cùng URL sau chuẩn hoá (không so tiêu đề / nội dung, không ghép pop
   lotusmiles-offers, LotuSociety, special-offers-for-senior, nhom-lon-gia-nho.
 - VJ — bắt response API `/api/v1/post?slug=<mục khuyến mãi>` trên trang danh sách, gọi tiếp các trang (tối đa 60
   bài); slug đã gồm mục → URL `https://newweb.vietjetair.com/vi/news/{slug}`; bỏ bài > 365 ngày.
-- Bài đang chạy: fetch `--refresh` → extract `--force` so hash → chỉ bài mới / đổi nội dung mới format → chunk → index.
-- Tắt + xoá chunk, điểm Qdrant, dòng `flight_promotions`: bài không còn trên trang danh sách (trừ khi chạy `--page`,
-  hoặc trang danh sách lỗi / không trả gì) và bài hết hạn (sau bước chunk). KHÔNG đụng bài admin đã sửa
+- Bài đang chạy: fetch refresh → extract force so hash → chỉ bài mới / đổi nội dung mới format → chunk → index.
+- Tắt + xoá chunk, điểm Qdrant, dòng `flight_promotions`: bài không còn trên trang danh sách (trừ khi
+  trang danh sách lỗi / không trả gì) và bài hết hạn (sau bước chunk). KHÔNG đụng bài admin đã sửa
   (`manual_overrides`), đã ẩn (`hidden`) hoặc có text tay (`locked`). Bài đã tắt vì hết hạn → không bật lại.
 - Báo cáo theo hãng (`promo/run.AirlinePromoReport`, `pipeline_runs.stage_stats["promo"]`): tìm thấy / loại (lý do) /
   trùng URL / mới / đổi / không đổi / tắt (đã gỡ, hết hạn) / token.
 ```
-dp promo list VN VJ [--html]                # chạy thử: tìm + đối chiếu DB, KHÔNG ghi
-dp run promo                                # đủ luồng VN + VJ
-dp run promo --airline VN --page https://www.vietnamairlines.com/vn/vi/monthly-offers
+dp promo --dry-run                          # chạy thử: tìm + đối chiếu DB, KHÔNG ghi
+dp promo [--airline VN]                     # đủ luồng (mặc định VN + VJ)
 ```
 Test offline: `tests/test_promo_flow.py` dùng `tests/fixtures/vn_monthly_offers.html` (cắt từ trang thật 11/2026).
 
 ## Trạng thái (12/11/2026)
-- Refactor adapter (nhánh `refactor/airline-adapters`): bỏ đọc ảnh bằng LLM, khuyến mãi làm lại ở `promo/`. DB hiện KHÔNG có
-  dòng khuyến mãi nào. 250 URL VJ còn ở host www → chạy `tools/migrate_vj_host.py` (chạy thử, rồi `--apply`) trước
-  `run import` / `run promo`; xoá file đó sau khi chạy.
+- Refactor adapter (nhánh `refactor/airline-adapters`): bỏ đọc ảnh bằng LLM, khuyến mãi làm lại ở `promo/`.
+  CLI thu về 5 lệnh (`__main__.py`).
 - Test: chỉ test mock trong `tests/` (gitignore, không commit). Đã xoá test phá DB (e2e_kb_pipeline,
   e2e_admin_phase1) 12/11/2026 — người dùng tự test thực tế.
 
 ## Việc còn mở
-1. Chạy thật: backup → migrate_vj_host → `run promo --airline VN VJ` → chạy lại fetch … index cho URL VJ đổi host.
+1. Chạy thật: backup → `promo` → chạy lại fetch … index cho URL VJ đổi host (nếu migration www → newweb đã chạy).
 2. Node policy (đề xuất, chưa duyệt): rerank chậm 25–63 s/câu trên CPU → rerank 12 ứng viên, max_length 512;
    chọn chunk: luôn giữ hybrid #1 + ngưỡng tương đối ≥ 30% điểm cao nhất (3–6 chunk) thay MIN_RERANK_SCORE 0.05;
    xem trang VJ "Mua trước hành lý" (chunk điểm ~0).

@@ -37,7 +37,7 @@ def _init_db() -> None:
         )).first()
     if old_schema:
         logger.warning("Bảng crawler_urls/crawler_staging/flight_promotions đang là schema CŨ. Chạy: "
-                       "python -m app.services.data_pipeline admin reset --yes  (xoá & tạo lại các bảng pipeline)")
+                       "python -m app.services.data_pipeline.tools.reset_tables --yes  (xoá & tạo lại các bảng pipeline)")
     SQLModel.metadata.create_all(engine)  # tạo các bảng MỚI; TODO giai đoạn 2: chuyển sang Alembic
     ensure_pipeline_schema(engine)        # cột mới của bảng pipeline (admin: hàng đợi, khoá text, sửa khuyến mãi)
     with engine.begin() as conn:

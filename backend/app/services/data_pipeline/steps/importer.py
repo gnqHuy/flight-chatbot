@@ -4,15 +4,13 @@ Bước 1 — Lưu danh sách URL đã crawl + phân loại (category) vào bả
 Đọc thẳng crawler_logs/{HÃNG}_all.jsonl (danh sách URL tìm được), phân loại bằng phần 2 của file này
 trong bộ nhớ rồi upsert theo URL (UNIQUE) — KHÔNG cần CSV. Chạy lại an toàn: đổi luật phân loại rồi import lại là DB
 cập nhật. jsonl do crawler ngoài repo tạo; CSV chỉ dùng khi muốn nạp danh sách đã sửa tay
-(--from-csv). Ghi: crawler_urls (thêm / cập nhật / tắt URL không còn trong danh sách — trừ khuyến mãi).
+(PipelineOptions.from_csv). Ghi: crawler_urls (thêm / cập nhật / tắt URL không còn trong danh sách — trừ khuyến mãi).
 
 Phần 2 — Phân loại (category) các trang đã crawl → biết trang nào là chính sách, dịch vụ, khuyến mãi, cẩm nang...
 
 Không cần crawl lại: đọc crawler_logs/{HÃNG}_all.jsonl (url, title, h1, …). Chỉ dựa vào URL + tiêu đề.
 
-    python -m app.services.data_pipeline discover categorize VN VJ             # → lưu thẳng vào DB (crawler_urls)
-    python -m app.services.data_pipeline discover categorize VN --csv          # + xuất CSV để soát bằng Excel
-    python -m app.services.data_pipeline discover categorize VN --no-db --csv  # chỉ xuất CSV, không đụng DB
+    python -m app.services.data_pipeline run import --airline VN VJ           # phân loại + lưu DB (crawler_urls)
 
 Luật ở đây là luật CHUNG (theo thứ tự, khớp đầu tiên thắng); website có luật riêng → adapter.categorize (trả None
 = dùng luật chung) — xem classify(). URL được đưa về host chuẩn của adapter trước khi bỏ trùng (VJ: newweb).
@@ -73,7 +71,7 @@ def _import_airline(session: Session, code: str, csv_path: str | None, verified_
     airline = session.exec(select(Airline).where(Airline.code == code)).first()
     if not airline:
         raise RuntimeError(f"Chưa có hãng {code} trong bảng airlines — chạy: "
-                           f"python -m app.services.data_pipeline admin reset --yes (tự seed)")
+                           f"python -m app.services.data_pipeline.tools.reset_tables --yes (tự seed)")
     rows = _rows(code, csv_path)
     if not csv_path:     # khuyến mãi đi luồng riêng (run promo, lấy từ trang danh sách) → bỏ khỏi luồng chính
         rows = _without_promotions(code, rows)
@@ -147,7 +145,7 @@ def _url_fields(url: str, row: dict) -> dict:
 
 def _deactivate_missing(session: Session, rows: list[dict], existing: dict[str, CrawlerUrl], now: datetime) -> int:
     """URL có trong DB nhưng không còn trong danh sách (bản trùng bị thay bằng bản tốt hơn, link chưa mở khi
-    --verified-only, hoặc đã bị bỏ khỏi file) → TẮT, không xoá (giữ lịch sử, staging, để admin xem lại)."""
+    verified_only, hoặc đã bị bỏ khỏi file) → TẮT, không xoá (giữ lịch sử, staging, để admin xem lại)."""
     keep = {(row.get("url") or "").strip() for row in rows}
     deactivated = 0
     for url, url_row in existing.items():

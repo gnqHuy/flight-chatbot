@@ -4,7 +4,7 @@ Luồng khuyến mãi, bước 1 — tìm khuyến mãi đang chạy trên trang
 Mỗi hãng 1 phiên trình duyệt (context Playwright) → adapter.list_promos từng trang danh sách → chuẩn hoá URL →
 loại (adapter.promo_exclude, khác website, không phải tiếng Việt) → bỏ trùng: CHỈ khi 2 mục cùng URL đã chuẩn hoá
 (giữ bản đầu). Không so tiêu đề / nội dung giữa popup và trang.
-Dùng ở promo/run.py (chạy thật) và `promo list` (chạy thử).
+Dùng ở promo/run.py (chạy thật) và `promo --dry-run` (chạy thử).
 """
 import logging
 from dataclasses import dataclass, field

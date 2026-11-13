@@ -6,7 +6,7 @@ Bước 2 — Tải HTML gốc của các URL active → file .gz trong KB_DIR (
   gom nội dung MỌI tab vào cuối trang — nội dung tab ẩn thường không có trong DOM tới khi bấm.
   (Bản cũ XOÁ phần tử display:none → mất câu trả lời FAQ và tab Nội địa/Quốc tế.)
 - Lưu HTML gốc → sửa extractor chạy lại thoải mái, không phải tải lại.
-- Chạy tiếp được: URL đã có file thì bỏ qua (trừ --force), lỗi thì thử lại bằng --retry-errors.
+- Chạy tiếp được: URL đã có file thì bỏ qua (trừ force), lỗi thì thử lại khi retry_errors.
 Đọc: crawler_urls (đang bật, đúng loại).
 Ghi: file HTML, crawler_staging (FETCHED / ERROR), crawler_urls.last_crawled_at.
 """
@@ -105,7 +105,7 @@ class Fetcher:
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.retry_errors, self.limit = opts.force, opts.retry_errors, opts.limit
         self.refresh = opts.refresh                  # run promo: tải lại trang đã có, giữ trạng thái đã xử lý
-        self.only_ids = opts.only_ids                # --sample / run promo: chỉ tải các URL này
+        self.only_ids = opts.only_ids                # sample / promo: chỉ tải các URL này
         self.url_ids = opts.url_ids                  # admin / --url-id: chỉ các URL này
         # fetch: None = PIPELINE_CATEGORIES (các bước sau: None = không lọc) — xem options.py
         self.categories = set(opts.categories or PIPELINE_CATEGORIES)
@@ -193,7 +193,7 @@ class Fetcher:
         return todo[: self.limit] if self.limit else todo
 
     def _already_done(self, staging: CrawlerStaging | None) -> bool:
-        """Đã tải (file còn) hoặc đã lỗi fetch (trừ --retry-errors) → bỏ qua; --force → tải lại hết.
+        """Đã tải (file còn) hoặc đã lỗi fetch (trừ retry_errors) → bỏ qua; force → tải lại hết.
         Trang admin đã sửa text tay (locked) → luôn bỏ qua, kể cả --force: tải lại sẽ đổi trạng thái / lỗi đè lên."""
         if staging is not None and staging.locked:
             return True
