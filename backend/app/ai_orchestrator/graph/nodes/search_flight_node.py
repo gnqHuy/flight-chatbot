@@ -1,7 +1,8 @@
 """
 app/ai_orchestrator/graph/nodes/search_flight_node.py — tìm vé (Duffel) + luật sinh giao diện.
 
-  - Thiếu điểm đi / đến → REQUIRE_LOCATION; cần hỏi tuổi trẻ em → REQUIRE_AGE_CONFIRMATION (không gọi Duffel).
+  - Thiếu điểm đi / đến → REQUIRE_LOCATION; thiếu ngày đi / ngày về (khứ hồi) → REQUIRE_DATE; cần hỏi tuổi trẻ em
+    → REQUIRE_AGE_CONFIRMATION (không gọi Duffel).
   - Tìm được vé → flight_list (kèm bộ lọc đang có); có khuyến mãi khớp chặng / ngày → SHOW_PROMO_CARD
     placement="flight_panel" + 1 dòng ngắn cho LLM nhắc khéo (promo_injector).
 Luật nằm ở graph/ui_rules.py; node chỉ quyết định khi nào gọi.
@@ -17,7 +18,7 @@ from app.schemas.ui_actions import new_promo_card
 from app.services.flight_service import flight_service
 from app.services.redis_service import redis_service
 from app.utils import promo_injector   # gọi qua tên module: test thay find_promotions bằng hàm giả
-from app.utils.helpers import consume_task
+from app.utils.helpers import consume_task, merge_dicts
 from app.utils.validators import validate_flight_params
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,9 @@ async def search_flights_node(state: ChatState) -> dict:
     is_valid, error_msgs, state_updates = validate_flight_params(search_filters)
     if not is_valid:
         output = {"node_results": error_msgs, "tasks": remaining_tasks, "search_filters": state_updates or {}}
-        form = ui_rules.form_for_invalid_search(search_filters, state.get("user_message", ""))
+        # áp state_updates trước khi chọn form: ngày đã qua bị validator xoá → hỏi lại ngày bằng REQUIRE_DATE
+        filters_after_check = merge_dicts(search_filters, state_updates or {})
+        form = ui_rules.form_for_invalid_search(filters_after_check, state.get("user_message", ""))
         if form:
             output["ui_actions"] = [form]
         return output

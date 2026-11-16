@@ -1,11 +1,14 @@
 """
 Giá trị khách gửi từ giao diện → cập nhật search_filters, KHÔNG qua LLM (hàm thuần, dùng ở chat_service):
 
-  form_update(action, values, current)   form REQUIRE_LOCATION / REQUIRE_AGE_CONFIRMATION (POST …/ui-submit)
+  form_update(action, values, current)   form REQUIRE_LOCATION / REQUIRE_AGE_CONFIRMATION / REQUIRE_DATE (POST …/ui-submit)
   active_filters_update(active)          bộ lọc panel vé gửi kèm mỗi tin nhắn (ui_context.active_filters)
 """
+import re
 from dataclasses import dataclass
+from datetime import date
 
+from app.core.constants import now
 from app.core.enums import ComponentType
 from app.services import airports
 from app.utils.helpers import CLEAR, replace_value
@@ -19,6 +22,8 @@ MAX_CHILDREN_IN_FORM = 8
 PANEL_FILTER_KEYS = ("max_price", "start_hour", "end_hour", "non_stop",
                      "preferred_airlines", "excluded_airlines", "sort_preference")
 LIST_KEYS = ("preferred_airlines", "excluded_airlines")
+DATE_FIELDS = ("departure_date", "return_date")
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")      # form lịch gửi đúng YYYY-MM-DD, không nhận dạng khác
 
 
 class InvalidSubmission(ValueError):
@@ -31,12 +36,14 @@ class FormResult:
     message: str             # câu ghi làm user_message của lượt (log, lịch sử ngữ cảnh cho LLM)
 
 
-def form_update(action: dict, values: dict, current_filters: dict) -> FormResult:
+def form_update(action: dict, values: dict, current_filters: dict, today: date | None = None) -> FormResult:
     action_type = action.get("type")
     if action_type == ComponentType.REQUIRE_LOCATION.value:
         return _location(action.get("payload") or {}, values)
     if action_type == ComponentType.REQUIRE_AGE_CONFIRMATION.value:
         return _ages(values, current_filters)
+    if action_type == ComponentType.REQUIRE_DATE.value:
+        return _date(action.get("payload") or {}, values, current_filters, today or now().date())
     raise InvalidSubmission(f"action loại {action_type} không gửi được")
 
 
@@ -89,3 +96,35 @@ def _ages(values: dict, current_filters: dict) -> FormResult:
     ages_text = ", ".join(str(age) for age in ages)
     return FormResult(filters_update={**passengers, "need_age_confirmation": CLEAR},
                       message=f"Tuổi các bé: {ages_text}")
+
+
+def _date(payload: dict, values: dict, current_filters: dict, today: date) -> FormResult:
+    field = payload.get("field")
+    if field not in DATE_FIELDS:
+        raise InvalidSubmission("form chọn ngày thiếu field")
+    if values.get("field") != field:
+        raise InvalidSubmission(f"field '{values.get('field')}' không khớp form ({field})")
+    chosen = _iso_date(values.get("date"))
+    if chosen < today:
+        raise InvalidSubmission("Ngày đã qua — chọn từ hôm nay trở đi")
+    update = {field: chosen.isoformat()}
+    if field == "return_date":
+        departure = current_filters.get("departure_date")
+        if departure and chosen.isoformat() < departure:
+            raise InvalidSubmission("Ngày về phải từ ngày đi trở đi")
+    else:
+        # đổi ngày đi muộn hơn ngày về đang có → bỏ ngày về để lượt sau hỏi lại (như extract_intent)
+        current_return = current_filters.get("return_date")
+        if current_return and current_return < update[field]:
+            update["return_date"] = CLEAR
+    field_label = "Ngày đi" if field == "departure_date" else "Ngày về"
+    return FormResult(filters_update=update, message=f"{field_label}: {chosen.strftime('%d/%m/%Y')}")
+
+
+def _iso_date(raw) -> date:
+    if not isinstance(raw, str) or not ISO_DATE.match(raw):
+        raise InvalidSubmission("Ngày phải dạng YYYY-MM-DD")
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        raise InvalidSubmission(f"Ngày '{raw}' không tồn tại") from None

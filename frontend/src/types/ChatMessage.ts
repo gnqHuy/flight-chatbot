@@ -51,6 +51,12 @@ export interface RequireAgePayload {
   count_hint?: number | null;
 }
 
+export interface RequireDatePayload {
+  field: 'departure_date' | 'return_date';
+  /** YYYY-MM-DD — ngày sớm nhất chọn được (ngày đi: hôm nay; ngày về: ngày đi) */
+  min_date: string;
+}
+
 export interface PromoCardItem {
   id?: number | null;
   airline: string;
@@ -96,6 +102,7 @@ export type ChatAction = ActionFrame &
     | { type: ComponentType.ERROR | 'error'; payload: ErrorPayload }
     | { type: ComponentType.REQUIRE_LOCATION | 'require_location'; payload: RequireLocationPayload }
     | { type: ComponentType.REQUIRE_AGE_CONFIRMATION | 'require_age_confirmation'; payload: RequireAgePayload }
+    | { type: ComponentType.REQUIRE_DATE | 'require_date'; payload: RequireDatePayload }
     | { type: ComponentType.SHOW_PROMO_CARD | 'show_promo_card'; payload: ShowPromoCardPayload }
     | { type: ComponentType.SHOW_SOURCES | 'show_sources'; payload: ShowSourcesPayload }
   );

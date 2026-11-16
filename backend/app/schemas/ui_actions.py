@@ -38,6 +38,11 @@ class RequireAgePayload(BaseModel):
     count_hint: Optional[int] = Field(default=None, ge=1, le=8, description="số trẻ khách đã nói (nếu đoán được)")
 
 
+class RequireDatePayload(BaseModel):
+    field: Literal["departure_date", "return_date"]
+    min_date: str = Field(description="YYYY-MM-DD — ngày sớm nhất chọn được (ngày đi: hôm nay; ngày về: ngày đi)")
+
+
 class PromoCardItem(BaseModel):
     id: Optional[int] = None                 # flight_promotions.id (luôn có với dữ liệu thật)
     airline: str
@@ -85,6 +90,11 @@ class RequireAgeAction(_ActionBase):
     payload: RequireAgePayload
 
 
+class RequireDateAction(_ActionBase):
+    type: Literal[ComponentType.REQUIRE_DATE]
+    payload: RequireDatePayload
+
+
 class ShowPromoCardAction(_ActionBase):
     type: Literal[ComponentType.SHOW_PROMO_CARD]
     payload: ShowPromoCardPayload
@@ -102,10 +112,11 @@ class LegacyAction(_ActionBase):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
-UIAction = Annotated[Union[RequireLocationAction, RequireAgeAction, ShowPromoCardAction, ShowSourcesAction,
-                           LegacyAction], Field(discriminator="type")]
+UIAction = Annotated[Union[RequireLocationAction, RequireAgeAction, RequireDateAction, ShowPromoCardAction,
+                           ShowSourcesAction, LegacyAction], Field(discriminator="type")]
 UI_ACTION = TypeAdapter(UIAction)
-FORM_TYPES = (ComponentType.REQUIRE_LOCATION, ComponentType.REQUIRE_AGE_CONFIRMATION)   # gửi được qua ui-submit
+# gửi được qua ui-submit
+FORM_TYPES = (ComponentType.REQUIRE_LOCATION, ComponentType.REQUIRE_AGE_CONFIRMATION, ComponentType.REQUIRE_DATE)
 
 
 def to_client(action: dict) -> UIAction:
@@ -129,6 +140,10 @@ def new_require_location(target_field: str, suggestions: list[LocationSuggestion
 
 def new_require_age(count_hint: int | None = None) -> dict:
     return _new(ComponentType.REQUIRE_AGE_CONFIRMATION, RequireAgePayload(count_hint=count_hint))
+
+
+def new_require_date(field: str, min_date: str) -> dict:
+    return _new(ComponentType.REQUIRE_DATE, RequireDatePayload(field=field, min_date=min_date))
 
 
 def new_promo_card(placement: str, promos: list[PromoCardItem]) -> dict:

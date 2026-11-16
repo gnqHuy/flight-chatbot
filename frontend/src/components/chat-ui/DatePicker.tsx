@@ -1,0 +1,141 @@
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import type { ActionOf } from '@/types/ChatMessage';
+import { errorMessage } from './LocationPicker';
+import type { SubmitForm } from './types';
+
+const TITLE = { departure_date: 'Bạn muốn bay ngày nào?', return_date: 'Bạn muốn về ngày nào?' } as const;
+const SENT_LABEL = { departure_date: 'Ngày đi', return_date: 'Ngày về' } as const;
+const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];      // tuần bắt đầu thứ Hai như lịch Việt Nam
+const DAYS_PER_WEEK = 7;
+
+type Props = { action: ActionOf<'require_date'>; onSubmit: SubmitForm };
+type Month = { year: number; month: number };       // month: 0–11 như Date
+
+/** Lịch 1 tháng, chọn 1 ngày (chặn ngày trước min_date) → gửi ui-submit {field, date: YYYY-MM-DD}. */
+export default function DatePicker({ action, onSubmit }: Props) {
+  const { field, min_date: minDate } = action.payload;
+  const [shown, setShown] = useState<Month>(() => monthOf(minDate));
+  const [sending, setSending] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  if (action.submitted) {
+    const sent = String(action.values?.date || '');
+    return (
+      <p className="text-[13px] text-slate-500">
+        Đã chọn {SENT_LABEL[field].toLowerCase()}: <b className="text-slate-700">{displayDate(sent)}</b>
+      </p>
+    );
+  }
+
+  const choose = async (date: string) => {
+    setSending(date);
+    setError('');
+    try {
+      await onSubmit(action, { field, date });
+    } catch (e) {
+      setError(errorMessage(e));
+      setSending(null);
+    }
+  };
+
+  const minMonth = monthOf(minDate);
+  const canGoBack = shown.year * 12 + shown.month > minMonth.year * 12 + minMonth.month;
+
+  return (
+    <div className="w-full max-w-xs rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+      <p className="flex items-center gap-2 text-[13px] font-medium text-slate-700">
+        <CalendarDays size={15} /> {TITLE[field]}
+      </p>
+      <div className="mt-2 flex items-center justify-between">
+        <MonthButton label="Tháng trước" disabled={!canGoBack} onClick={() => setShown(addMonths(shown, -1))}>
+          <ChevronLeft size={16} />
+        </MonthButton>
+        <span className="text-[14px] font-semibold text-slate-700">
+          Tháng {shown.month + 1}/{shown.year}
+        </span>
+        <MonthButton label="Tháng sau" onClick={() => setShown(addMonths(shown, 1))}>
+          <ChevronRight size={16} />
+        </MonthButton>
+      </div>
+      <div className="mt-2 grid grid-cols-7 gap-1 text-center">
+        {WEEKDAYS.map((weekday) => (
+          <span key={weekday} className="py-1 text-[11px] font-medium text-slate-400">
+            {weekday}
+          </span>
+        ))}
+        {monthCells(shown).map((date, index) =>
+          date ? (
+            <button
+              key={date}
+              disabled={date < minDate || sending !== null}
+              onClick={() => choose(date)}
+              className={`rounded-lg py-1.5 text-[13px] transition-colors hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:bg-transparent disabled:text-slate-300 ${
+                sending === date ? 'bg-primary text-white' : 'text-slate-700'
+              }`}
+            >
+              {Number(date.slice(8))}
+            </button>
+          ) : (
+            <span key={`blank-${index}`} />
+          ),
+        )}
+      </div>
+      {error && <p className="mt-1 text-[12px] text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+function MonthButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-30"
+    >
+      {children}
+    </button>
+  );
+}
+
+// Ngày giữ dạng chuỗi YYYY-MM-DD (so sánh chuỗi = so sánh ngày). Không dùng new Date("YYYY-MM-DD"): chuỗi đó được
+// hiểu là giờ UTC → lệch 1 ngày ở múi giờ âm.
+
+function monthOf(isoDate: string): Month {
+  return { year: Number(isoDate.slice(0, 4)), month: Number(isoDate.slice(5, 7)) - 1 };
+}
+
+function addMonths({ year, month }: Month, delta: number): Month {
+  const total = year * 12 + month + delta;
+  return { year: Math.floor(total / 12), month: total % 12 };
+}
+
+/** Ô của lưới tháng: null = ô trống trước ngày 1 (để ngày 1 rơi đúng cột thứ). */
+function monthCells({ year, month }: Month): (string | null)[] {
+  const leadingBlanks = (new Date(year, month, 1).getDay() + DAYS_PER_WEEK - 1) % DAYS_PER_WEEK;   // getDay: CN = 0
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const days = Array.from({ length: daysInMonth }, (_, i) => toIso(year, month, i + 1));
+  return [...Array<null>(leadingBlanks).fill(null), ...days];
+}
+
+function toIso(year: number, month: number, day: number): string {
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function displayDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-');
+  return day && month && year ? `${day}/${month}/${year}` : isoDate;
+}

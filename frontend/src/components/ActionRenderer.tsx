@@ -4,6 +4,7 @@ import React from 'react';
 import { ListFilter, Ticket } from 'lucide-react';
 import type { ActionOf, ChatAction } from '@/types/ChatMessage';
 import AgePicker from './chat-ui/AgePicker';
+import DatePicker from './chat-ui/DatePicker';
 import LocationPicker from './chat-ui/LocationPicker';
 import PromoCards from './chat-ui/PromoCards';
 import SourcesList from './chat-ui/SourcesList';
@@ -12,7 +13,7 @@ import type { SubmitForm } from './chat-ui/types';
 type Props = {
   action: ChatAction | null | undefined;
   onViewFlightList?: (searchId: string) => void;
-  /** gửi form (REQUIRE_LOCATION / REQUIRE_AGE_CONFIRMATION) — ChatWindow gọi ui-submit */
+  /** gửi form (REQUIRE_LOCATION / REQUIRE_DATE / REQUIRE_AGE_CONFIRMATION) — ChatWindow gọi ui-submit */
   onSubmit?: SubmitForm;
 };
 
@@ -53,6 +54,11 @@ const RENDERERS: Record<string, (props: RendererProps) => React.ReactNode> = {
   require_location: ({ action, onSubmit }) => (
     <Indented>
       <LocationPicker action={action as ActionOf<'require_location'>} onSubmit={onSubmit} />
+    </Indented>
+  ),
+  require_date: ({ action, onSubmit }) => (
+    <Indented>
+      <DatePicker action={action as ActionOf<'require_date'>} onSubmit={onSubmit} />
     </Indented>
   ),
   require_age_confirmation: ({ action, onSubmit }) => (

@@ -13,7 +13,7 @@ Lỗi bản cũ:
 Generative UI (đợt A-1):
   - ui_context.active_filters (bộ lọc panel vé) ghi đè các key bộ lọc hiển thị trong search_filters TRƯỚC khi chạy
     graph → extract thấy đúng current_filters (chip khách bấm trên panel không qua chat).
-  - submit_ui_action: form khách điền (chọn sân bay, tuổi trẻ em) → ghi thẳng vào search_filters + Task SEARCH_FLIGHT,
+  - submit_ui_action: form khách điền (chọn sân bay, ngày bay, tuổi trẻ em) → ghi thẳng vào search_filters + Task SEARCH_FLIGHT,
     chạy graph KHÔNG qua extract LLM (cùng đường với resume_message: _run_structured).
   - Mọi action lưu kèm id + submitted (form đã gửi được khoá, tải lại lịch sử dựng lại đúng trạng thái).
 """
@@ -94,7 +94,7 @@ class ChatService:
         if not self.message_repo.mark_ui_action_submitted(message.id, action_id, values):
             raise UIActionAlreadySubmitted("Form này đã được gửi")
         tasks = [Task(intent=ChatIntent.SEARCH_FLIGHT, query_context=result.message)]
-        # đổi điểm đi / đến / số khách = đổi thông số cốt lõi → bỏ danh sách vé cũ, tìm lại
+        # đổi điểm đi / đến / ngày / số khách = đổi thông số cốt lõi → bỏ danh sách vé cũ, tìm lại
         return await self._run_structured(conversation_id, user_id, result.message, tasks, {
             "search_filters": result.filters_update, "current_search_id": CLEAR,
             "error_msg": None, "action_targets": {}})

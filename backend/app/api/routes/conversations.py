@@ -119,7 +119,7 @@ async def resume(conversation_id: UUID, body: ResumeRequest, user: CurrentUser,
 @router.post("/{conversation_id}/ui-submit", response_model=ChatResponse)
 async def ui_submit(conversation_id: UUID, body: UISubmitRequest, user: CurrentUser,
                     service: Annotated[ChatService, Depends(chat_service)]):
-    """Khách gửi form giao diện (chọn sân bay, tuổi trẻ em) → ghi thẳng vào state, tìm vé lại — không qua LLM tách ý.
+    """Khách gửi form giao diện (chọn sân bay, ngày bay, tuổi trẻ em) → ghi thẳng vào state, tìm vé lại — không qua LLM tách ý.
     Trả ChatResponse như 1 tin nhắn bot mới."""
     try:
         result = await service.submit_ui_action(conversation_id, user.id, body.action_id, body.type, body.values)

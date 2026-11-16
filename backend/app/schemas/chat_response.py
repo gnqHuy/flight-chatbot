@@ -23,7 +23,8 @@ class ResumeRequest(BaseModel):
 
 class UISubmitRequest(BaseModel):
     """Khách gửi form giao diện (Generative UI) — xem schemas/ui_actions.py.
-    REQUIRE_LOCATION: values = {"iata": "HAN"}; REQUIRE_AGE_CONFIRMATION: values = {"ages": [1, 7]}."""
+    REQUIRE_LOCATION: values = {"iata": "HAN"}; REQUIRE_AGE_CONFIRMATION: values = {"ages": [1, 7]};
+    REQUIRE_DATE: values = {"field": "departure_date", "date": "2026-12-20"}."""
     action_id: str
     type: str
     values: Dict[str, Any] = Field(default_factory=dict)

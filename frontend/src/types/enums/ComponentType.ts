@@ -9,6 +9,7 @@ export enum ComponentType {
   // Generative UI (đợt A-1) — khớp backend app/core/enums.py::ComponentType
   REQUIRE_LOCATION = 'require_location',
   REQUIRE_AGE_CONFIRMATION = 'require_age_confirmation',
+  REQUIRE_DATE = 'require_date',
   SHOW_PROMO_CARD = 'show_promo_card',
   SHOW_SOURCES = 'show_sources',
 }

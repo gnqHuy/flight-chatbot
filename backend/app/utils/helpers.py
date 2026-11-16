@@ -11,7 +11,7 @@ Lỗi bản cũ:
   - merge_chat_history cộng dồn vô hạn → checkpoint phình theo số lượt chat (mỗi lượt ghi lại toàn bộ).
 """
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Iterable, Optional, Union
 
 from app.core.constants import MAX_STORED_HISTORY
@@ -52,26 +52,42 @@ def consume_task(tasks: list, expected: Union[IntentLike, Iterable[IntentLike]],
 
 
 DAY_MONTH_DATE = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{4}))?\s*$")
+ISO_DATE = re.compile(r"^\s*(\d{4})-(\d{2})-(\d{2})\s*$")
+# "+N" = N ngày tính từ hôm nay — model chỉ cần đếm ngày ("mai" = +1, "3 hôm nữa" = +3), code tự quy ra lịch
+RELATIVE_DAYS = re.compile(r"^\s*\+(\d{1,4})\s*$")
 
 
-def normalize_date(value, today: date):
-    """'15/5' / '15/5/2027' / '15-05-2027' → 'YYYY-MM-DD' (thiếu năm: năm nay, đã qua thì năm sau).
-    Giá trị khác (đã là ISO, None, chuỗi lạ, ngày không tồn tại) → trả nguyên để validator báo lỗi."""
+def normalize_date(value, today: date) -> Optional[str]:
+    """'+N' / '15/5' / '15/5/2027' / '15-05-2027' / '2027-05-15' → 'YYYY-MM-DD' (dd/mm thiếu năm: năm nay, đã qua
+    thì năm sau). Ngày không tồn tại, đã qua, chuỗi lạ, không phải chuỗi → None (node xoá trường → hỏi lại ngày)."""
     if not isinstance(value, str):
-        return value
-    match = DAY_MONTH_DATE.match(value)
-    if not match:
-        return value
-    day, month, year = int(match.group(1)), int(match.group(2)), match.group(3)
+        return None
     try:
-        if year:
-            return date(int(year), month, day).isoformat()
-        candidate = date(today.year, month, day)
-        if candidate < today:
-            candidate = date(today.year + 1, month, day)
-        return candidate.isoformat()
-    except ValueError:
-        return value
+        parsed = _parse_date(value, today)
+    except (ValueError, OverflowError):        # 31/02, +9999 vượt lịch
+        return None
+    if parsed is None or parsed < today:
+        return None
+    return parsed.isoformat()
+
+
+def _parse_date(value: str, today: date) -> Optional[date]:
+    relative = RELATIVE_DAYS.match(value)
+    if relative:
+        return today + timedelta(days=int(relative.group(1)))
+    iso = ISO_DATE.match(value)
+    if iso:
+        return date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+    day_month = DAY_MONTH_DATE.match(value)
+    if not day_month:
+        return None
+    day, month, year = int(day_month.group(1)), int(day_month.group(2)), day_month.group(3)
+    if year:
+        return date(int(year), month, day)
+    candidate = date(today.year, month, day)
+    if candidate < today:
+        candidate = date(today.year + 1, month, day)
+    return candidate
 
 
 def replace_value(value) -> dict:

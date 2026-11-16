@@ -151,7 +151,7 @@ const ChatWindow = ({ isWorkspaceOpen, conversationId, onActionDetected, externa
     }
   };
 
-  /** Form giao diện (chọn sân bay, tuổi) → ui-submit: không qua ô chat, backend tìm vé lại. Lỗi → form tự hiện. */
+  /** Form giao diện (chọn sân bay, ngày, tuổi) → ui-submit: không qua ô chat, backend tìm vé lại. Lỗi → form tự hiện. */
   const handleFormSubmit = async (action: ChatAction, values: Record<string, unknown>) => {
     if (!conversationId || !action.id) throw new Error('Form không hợp lệ');
     setIsSending(true);
