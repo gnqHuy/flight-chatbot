@@ -1,32 +1,48 @@
 """
-app/ai_orchestrator/rag/embeddings.py
+app/ai_orchestrator/rag/embeddings.py — model embed (dense) + rerank cho RAG, mỗi model nạp 1 lần / tiến trình.
+
+Dùng ở: kb_search (embed câu hỏi), retrieval (rerank), steps/indexer (embed chunk khi nạp Qdrant), main.py (warm-up).
+Không đọc / ghi DB.
+
+Thiết bị: EMBED_DEVICE / RERANK_DEVICE trong .env = auto | cuda | cpu (mặc định auto = cuda nếu torch thấy GPU).
+Tách 2 biến để sau này embed câu hỏi ở CPU, nhường VRAM cho rerank + model intent (Ollama).
+GPU nạp fp16 (nửa VRAM, nhanh hơn; điểm lệch fp32 rất nhỏ), CPU giữ fp32.
+Nạp lên GPU bị hết VRAM (vd server + worker cùng chạy = 2 bản model ≈ 4,6 GB > 4 GB của RTX 3050 Ti) → cảnh báo
+và lùi về CPU fp32, không làm sập server / worker.
+
+torch, sentence_transformers nặng (vài giây) → import trong hàm: module này bị import theo kb_search / indexer kể cả
+khi không cần model (CLI, test mock).
 """
 import asyncio
+import gc
 import logging
 import os
-from functools import lru_cache
+import threading
+import time
 
 logger = logging.getLogger(__name__)
 
 EMBED_MODEL_NAME = os.getenv("EMBED_MODEL", "AITeamVN/Vietnamese_Embedding")
 RERANK_MODEL_NAME = os.getenv("RERANK_MODEL", "AITeamVN/Vietnamese_Reranker")
 EMBED_DIM = 1024
+MAX_TOKENS = 1024                    # độ dài tối đa (token) của cả embed và rerank
+DEVICE_CHOICES = ("auto", "cuda", "cpu")
+BYTES_PER_MB = 1024 * 1024
+
+# câu chạy thử lúc khởi động: lần gọi đầu trên GPU còn khởi tạo kernel CUDA → làm trước, request đầu khỏi chậm
+WARMUP_QUERY = "Hành lý xách tay được mang bao nhiêu kg?"
+WARMUP_DOC = "Hành khách được mang 1 kiện hành lý xách tay tối đa 7 kg."
+
+_models: dict[str, object] = {}
+_load_lock = threading.Lock()        # 2 request đầu cùng lúc (2 thread) → vẫn chỉ nạp 1 lần
 
 
-@lru_cache(maxsize=1)
 def get_embedder():
-    from sentence_transformers import SentenceTransformer
-    logger.info("Loading embedding model %s ...", EMBED_MODEL_NAME)
-    model = SentenceTransformer(EMBED_MODEL_NAME, device=os.getenv("EMBED_DEVICE"))
-    model.max_seq_length = 1024
-    return model
+    return _get_model("embed", _build_embedder, "EMBED_DEVICE")
 
 
-@lru_cache(maxsize=1)
 def get_reranker():
-    from sentence_transformers import CrossEncoder
-    logger.info("Loading reranker %s ...", RERANK_MODEL_NAME)
-    return CrossEncoder(RERANK_MODEL_NAME, max_length=1024, device=os.getenv("EMBED_DEVICE"))
+    return _get_model("rerank", _build_reranker, "RERANK_DEVICE")
 
 
 def embed_documents(texts: list[str], batch_size: int = 16) -> list[list[float]]:
@@ -36,8 +52,8 @@ def embed_documents(texts: list[str], batch_size: int = 16) -> list[list[float]]
 
 
 async def aembed_query(text: str) -> list[float]:
-    """Encode trong thread pool để không chặn event loop."""
-    vec = await asyncio.to_thread(get_embedder().encode, text, normalize_embeddings=True)
+    """Encode trong thread pool để không chặn event loop (kể cả lần đầu phải nạp model)."""
+    vec = await asyncio.to_thread(_encode_query, text)
     return vec.tolist()
 
 
@@ -45,6 +61,97 @@ async def arerank(query: str, docs: list[str], top_k: int) -> list[tuple[int, fl
     """Trả về [(index_trong_docs, score)] đã sắp xếp giảm dần."""
     if not docs:
         return []
-    scores = await asyncio.to_thread(get_reranker().predict, [(query, d) for d in docs])
+    scores = await asyncio.to_thread(_predict_scores, query, docs)
     ranked = sorted(enumerate(scores), key=lambda x: float(x[1]), reverse=True)
     return [(i, float(s)) for i, s in ranked[:top_k]]
+
+
+def warm_up() -> None:
+    """Nạp 2 model + chạy thử 1 câu embed và 1 cặp rerank, log thiết bị / thời gian / VRAM."""
+    started = time.perf_counter()
+    _encode_query(WARMUP_QUERY)
+    _predict_scores(WARMUP_QUERY, [WARMUP_DOC])
+    seconds = time.perf_counter() - started
+    logger.info("RAG models ready: embed on %s, rerank on %s in %.1f s, VRAM %d MB",
+                get_embedder().device.type, get_reranker().device.type, seconds, vram_mb())
+
+
+def resolve_device(env_name: str) -> str:
+    """Giá trị biến .env (auto | cuda | cpu) → "cuda" / "cpu"."""
+    import torch  # nặng — xem docstring đầu file
+
+    choice = (os.getenv(env_name) or "auto").strip().lower()
+    if choice not in DEVICE_CHOICES:
+        logger.warning("%s=%s không hợp lệ (auto | cuda | cpu) → dùng auto", env_name, choice)
+        choice = "auto"
+    if choice == "cpu":
+        return "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    if choice == "cuda":
+        logger.warning("%s=cuda nhưng torch không thấy GPU (cài nhầm bản torch CPU?) → dùng CPU", env_name)
+    return "cpu"
+
+
+def vram_mb() -> int:
+    """VRAM tiến trình đang giữ (bộ nhớ đệm của torch, gần với số nvidia-smi); chưa dùng GPU → 0."""
+    import torch  # nặng — xem docstring đầu file
+
+    if not torch.cuda.is_available() or not torch.cuda.is_initialized():
+        return 0
+    return round(torch.cuda.memory_reserved() / BYTES_PER_MB)
+
+
+def _encode_query(text: str):
+    return get_embedder().encode(text, normalize_embeddings=True)
+
+
+def _predict_scores(query: str, docs: list[str]):
+    return get_reranker().predict([(query, doc) for doc in docs])
+
+
+def _get_model(kind: str, build, device_env: str):
+    model = _models.get(kind)
+    if model is not None:
+        return model
+    with _load_lock:
+        if kind not in _models:
+            _models[kind] = _load(kind, build, resolve_device(device_env))
+        return _models[kind]
+
+
+def _load(kind: str, build, device: str):
+    """GPU fp16; hết VRAM khi nạp → dọn phần đã cấp phát, nạp lại CPU fp32."""
+    import torch  # nặng — xem docstring đầu file
+
+    if device == "cuda":
+        try:
+            return build("cuda", torch.float16)
+        except RuntimeError as error:          # torch.cuda.OutOfMemoryError là RuntimeError
+            if not _is_out_of_memory(error):
+                raise
+            logger.warning("Hết VRAM khi nạp model %s lên GPU (tiến trình khác — server / worker / Ollama — đang "
+                           "giữ GPU?) → dùng CPU fp32, chậm hơn", kind)
+            gc.collect()
+            torch.cuda.empty_cache()
+    return build("cpu", torch.float32)
+
+
+def _is_out_of_memory(error: RuntimeError) -> bool:
+    import torch  # nặng — xem docstring đầu file
+
+    return isinstance(error, torch.cuda.OutOfMemoryError) or "out of memory" in str(error).lower()
+
+
+def _build_embedder(device: str, dtype):
+    from sentence_transformers import SentenceTransformer
+    logger.info("Loading embedding model %s on %s ...", EMBED_MODEL_NAME, device)
+    model = SentenceTransformer(EMBED_MODEL_NAME, device=device, model_kwargs={"dtype": dtype})
+    model.max_seq_length = MAX_TOKENS
+    return model
+
+
+def _build_reranker(device: str, dtype):
+    from sentence_transformers import CrossEncoder
+    logger.info("Loading reranker %s on %s ...", RERANK_MODEL_NAME, device)
+    return CrossEncoder(RERANK_MODEL_NAME, max_length=MAX_TOKENS, device=device, model_kwargs={"dtype": dtype})

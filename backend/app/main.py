@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import SQLModel, text
 
 from app.ai_orchestrator.graph.flight_graph import build_flight_graph
+from app.ai_orchestrator.rag import embeddings
 from app.api.api import api_router
 from app.database import models  # noqa: F401 — đăng ký toàn bộ model với SQLModel.metadata
 from app.database.checkpointer import checkpointer_lifespan
@@ -54,9 +55,19 @@ def _init_db() -> None:
                 logger.info("Đã nâng %d tài khoản lên admin (ADMIN_EMAILS)", n)
 
 
+def _warm_up_rag_models() -> None:
+    # nạp sẵn model embed + rerank để câu hỏi đầu tiên không phải chờ nạp; lỗi (vd chưa tải được model) không chặn
+    # server khởi động — model sẽ được nạp lại ở truy vấn đầu tiên
+    try:
+        embeddings.warm_up()
+    except Exception:  # noqa: BLE001
+        logger.exception("Không nạp sẵn được model RAG — sẽ nạp ở truy vấn đầu tiên")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await run_in_threadpool(_init_db)
+    await run_in_threadpool(_warm_up_rag_models)
     async with checkpointer_lifespan() as saver:
         app.state.flight_graph = build_flight_graph(saver)
         logger.info("Server sẵn sàng")

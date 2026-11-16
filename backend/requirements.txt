@@ -28,6 +28,11 @@ psycopg-pool>=3.2.0
 
 # === Vector DB & Embedding (knowledge base: policies + promotions, hybrid dense+sparse) ===
 qdrant-client>=1.10.0          # needs Query API (prefetch + RRF)
+# torch: needs the CUDA build to run embed + rerank on GPU. Install it FIRST:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu134
+# then `pip install -r requirements.txt` keeps it (torch>=2.5 is already satisfied, pip does not
+# swap in the CPU build from PyPI). Do not use --upgrade / --force-reinstall on this file.
+torch>=2.5
 sentence-transformers>=3.0.0
 sentencepiece>=0.2      # tokenizer cua AITeamVN/Vietnamese_Reranker (XLM-RoBERTa, khong co tokenizer.json)
 protobuf>=4
