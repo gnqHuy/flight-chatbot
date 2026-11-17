@@ -1,6 +1,7 @@
 from app.ai_orchestrator.graph.state import ChatState
 from app.utils.helpers import consume_task
 from app.core.constants import ContextTag
+from app.core.enums import ChatIntent
 from app.services.redis_service import redis_service
 from app.utils.flight_analysis import build_analysis_context
 
@@ -10,7 +11,7 @@ def analyze_flights_node(state: ChatState) -> dict:
     action_targets = state.get("action_targets", {})
     current_search_id = state.get("current_search_id")
     tasks = state.get("tasks", [])
-    remaining_tasks = consume_task(tasks, "ANALYZE_FLIGHTS")
+    remaining_tasks = consume_task(tasks, ChatIntent.ANALYZE_FLIGHTS)
     
     comp_airlines = action_targets.get("compare_airlines", [])
     comp_flights = action_targets.get("compare_flights", [])

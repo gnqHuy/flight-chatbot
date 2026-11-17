@@ -60,7 +60,7 @@ export default function ToEvalModal({ feedback, onClose, onSaved }: Props) {
         <p className="rounded-lg bg-slate-50 p-2 text-slate-700">{feedback.question}</p>
         <label className="block">
           <span className="text-[12px] text-slate-500">
-            Kết quả tách ĐÚNG (định dạng golden: intent viết hoa SEARCH_FLIGHT / POLICY_QUESTION / PROMO_SEARCH… , entities như
+            Kết quả tách ĐÚNG (định dạng golden: intent viết thường search_flight / policy_question / promo_search… , entities như
             golden_dataset_100.json). Gợi ý sẵn = intent bot đã nhận ra — sửa lại cho đúng.
           </span>
           <textarea

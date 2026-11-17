@@ -2,12 +2,12 @@
 Case intent tạo từ feedback 👎 → app/scripts/datasets/golden_feedback.json, CÙNG định dạng golden_dataset_100.json:
 
     {"id": "FEEDBACK_001", "difficulty": "feedback", "user_query": "...",
-     "expected_output": {"tasks": [{"intent": "POLICY_QUESTION", "query_context": "...", "entities": {...}}]},
+     "expected_output": {"tasks": [{"intent": "policy_question", "query_context": "...", "entities": {...}}]},
      "source_feedback_id": "<message_feedback.id>", "created_at": "..."}
 
 File riêng (không nối vào golden_dataset_100.json): bộ 100 câu chuẩn giữ nguyên để so sánh qua các lần chạy;
 muốn đưa vào train thì chạy app/scripts/test_script/prepare_data.py với file này.
-Intent ghi theo TÊN enum viết hoa (POLICY_QUESTION) như golden — ChatIntent trong code dùng giá trị viết thường.
+Intent viết thường = đúng giá trị ChatIntent (policy_question), như golden và schema extract — không chuẩn hoá.
 Ghi: file JSON trên (ghi nguyên tử: file tạm + os.replace, khoá trong tiến trình).
 """
 import json
@@ -22,7 +22,7 @@ from app.core.enums import ChatIntent
 DATASET_PATH = Path(__file__).resolve().parents[2] / "scripts" / "datasets" / "golden_feedback.json"
 ID_PREFIX = "FEEDBACK_"
 DIFFICULTY = "feedback"
-INTENT_NAMES = {intent.name for intent in ChatIntent}
+INTENT_VALUES = {intent.value for intent in ChatIntent}
 _write_lock = threading.Lock()          # 2 request cùng ghi trong 1 server → lần lượt (đọc – thêm – ghi)
 
 
@@ -34,23 +34,20 @@ class AlreadyConverted(ValueError):
     pass
 
 
-def normalize_extraction(expected: dict) -> dict:
-    """Kiểm tra {"tasks": [{"intent": ...}, ...]}; intent nhận cả "policy_question" lẫn "POLICY_QUESTION"
-    → ghi tên viết hoa như golden. Sai → InvalidExtraction (API trả 422)."""
+def validate_extraction(expected: dict) -> dict:
+    """Kiểm tra {"tasks": [{"intent": ...}, ...]}; intent phải đúng giá trị ChatIntent viết thường ("policy_question").
+    Sai → InvalidExtraction (API trả 422)."""
     tasks = expected.get("tasks") if isinstance(expected, dict) else None
     if not isinstance(tasks, list) or not tasks:
         raise InvalidExtraction('expected_extraction phải có dạng {"tasks": [ ... ]} với ít nhất 1 task')
-    normalized = []
     for number, task in enumerate(tasks, 1):
         if not isinstance(task, dict):
             raise InvalidExtraction(f"task {number} phải là object")
-        intent = str(task.get("intent") or "").upper()
-        if intent not in INTENT_NAMES:
-            raise InvalidExtraction(f"task {number}: intent '{task.get('intent')}' không hợp lệ (có: {sorted(INTENT_NAMES)})")
+        if task.get("intent") not in INTENT_VALUES:
+            raise InvalidExtraction(f"task {number}: intent '{task.get('intent')}' không hợp lệ (có: {sorted(INTENT_VALUES)})")
         if "entities" in task and not isinstance(task["entities"], dict):
             raise InvalidExtraction(f"task {number}: entities phải là object")
-        normalized.append({**task, "intent": intent})
-    return {**expected, "tasks": normalized}
+    return expected
 
 
 def converted_feedback_ids() -> set[str]:
@@ -60,7 +57,7 @@ def converted_feedback_ids() -> set[str]:
 def append_case(question: str, expected: dict, feedback_id: str) -> dict:
     """Thêm 1 case (id kế tiếp). Feedback đã có case → AlreadyConverted. Trả case vừa ghi.
     Đọc DATASET_PATH lúc gọi (không làm tham số mặc định — giá trị mặc định bị chốt lúc định nghĩa hàm)."""
-    expected = normalize_extraction(expected)
+    expected = validate_extraction(expected)
     path = DATASET_PATH
     with _write_lock:
         cases = _read(path)

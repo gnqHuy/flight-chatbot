@@ -3,25 +3,30 @@ app/ai_orchestrator/graph/nodes/extract_intent_node.py — node đầu mỗi lư
 (+ entities), code chuẩn hoá rồi ghi vào search_filters / action_targets.
 
 Đọc state: user_message, chat_history, search_filters. Ghi: tasks, search_filters, action_targets, node_results,
-current_search_id (CLEAR khi đổi thông số cốt lõi). Gọi LLM (extraction_chain), không đụng DB.
+current_search_id (CLEAR khi đổi thông số cốt lõi), _trace.prompt_version. Gọi LLM (extraction_chain), không
+đụng DB. Tin nhắn gửi model = [SystemMessage(EXTRACT_PROMPT_MINI), HumanMessage(USER_TEMPLATE)], dựng trực tiếp —
+không qua ChatPromptTemplate: prompt chứa dấu { } của JSON mẫu, template sẽ hiểu là biến.
 
 Code tự sửa đầu ra của model (không phụ thuộc hoàn toàn vào prompt):
   - ngày: '+N' / dd/mm[/yyyy] / ISO → YYYY-MM-DD; ngày sai / đã qua, hoặc ngày về trước ngày đi → xoá trường
     (search_flights hiện form REQUIRE_DATE hỏi lại);
   - reset_params chỉ nhận trường của search_filters; trường vừa reset vừa có giá trị mới → ghi đè bằng giá trị mới;
-  - need_age_confirmation chỉ nhận True (tắt cờ do code: khi có số trẻ em / em bé, hoặc khi gửi form tuổi);
+  - prompt: round_trip / non_stop / need_age_confirmation chỉ ghi true. Model vẫn ghi false → round_trip=false
+    = CLEAR round_trip + return_date, non_stop=false = CLEAR non_stop; need_age_confirmation=false bỏ qua (cờ tuổi
+    tắt do code: khi có số trẻ em / em bé, hoặc khi gửi form tuổi);
   - task PROMO_SEARCH: origin / destination không ghi vào search_filters (hỏi khuyến mãi không đổi chặng tìm vé).
 """
 import json
 import logging
+from datetime import date, datetime
 
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.ai_orchestrator.graph.prompts.extract_prompt import EXTRACT_SYSTEM_PROMPT
+from app.ai_orchestrator.graph.prompts.extract_prompt import EXTRACT_PROMPT_MINI, PROMPT_VERSION, USER_TEMPLATE
 from app.ai_orchestrator.graph.state import ActionTargetsState, ChatState, SearchFiltersState
 from app.core.constants import ContextTag, now
 from app.core.enums import ChatIntent
-from app.core.llm_setup import llm
+from app.core.llm_setup import extract_llm
 from app.schemas.chat_state import ExtractionOutput
 from app.utils.helpers import CLEAR, REPLACE, intent_of, normalize_date, replace_value
 
@@ -35,17 +40,18 @@ DATE_FIELDS = ("departure_date", "return_date")
 # model không được tắt cờ hỏi tuổi qua reset_params — xem need_age_confirmation ở docstring đầu file
 NOT_RESETTABLE = frozenset({"need_age_confirmation"})
 PROMO_IGNORED_FIELDS = ("origin", "destination")
+# model vẫn có lúc ghi false dù prompt cấm → hiểu đúng ý khách thay vì bỏ qua: một chiều = bỏ khứ hồi + ngày về,
+# không cần bay thẳng = bỏ lọc bay thẳng (như reset_params)
+FALSE_MEANS_RESET = {"round_trip": ("round_trip", "return_date"), "non_stop": ("non_stop",)}
+TRUE_ONLY_FIELDS = frozenset({"need_age_confirmation"})      # false bỏ qua — cờ tuổi chỉ code tắt
 EXTRACT_HISTORY_TURNS = 4      # đủ để hiểu đổi ý / "chuyến đó", ít token hơn MAX_HISTORY_TURNS của final_response
 BOT_REPLY_MAX_CHARS = 200      # câu trả lời bot hay dài (danh sách vé, chính sách) — tách ý chỉ cần phần đầu
 BOT_PREFIX = "\nBot: "         # final_response lưu mỗi lượt dạng "User: …\nBot: …"
 VI_WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
 
-_prompt = ChatPromptTemplate.from_messages([
-    ("system", EXTRACT_SYSTEM_PROMPT + "\n<chat_history>\n{chat_history}\n</chat_history>\n"
-               "<current_filters>\n{current_filters}\n</current_filters>"),
-    ("human", "{query}"),
-])
-extraction_chain = _prompt | llm.with_structured_output(ExtractionOutput)
+# function_calling KHÔNG strict: model được bỏ trường trống đúng quy tắc prompt (strict bắt điền mọi trường = null)
+EXTRACTION_METHOD = "function_calling"
+extraction_chain = extract_llm.with_structured_output(ExtractionOutput, method=EXTRACTION_METHOD)
 
 
 async def extract_intent_node(state: ChatState) -> dict:
@@ -54,51 +60,19 @@ async def extract_intent_node(state: ChatState) -> dict:
 
     old_filters = state.get("search_filters") or {}
     try:
-        result: ExtractionOutput = await extraction_chain.ainvoke({
-            "query": state.get("user_message", ""),
-            "current_time": _current_time(),
-            "chat_history": _history_str(state),
-            "current_filters": json.dumps(old_filters, ensure_ascii=False, default=str) if old_filters else "{}",
-        })
+        result: ExtractionOutput = await extraction_chain.ainvoke(build_messages(state, format_current_time(now())))
     except Exception:  # noqa: BLE001
         logger.exception("Extract intent lỗi")
         return {"tasks": [], "error_msg": "extract_failed"}
 
     tasks, node_results = [], []
-    new_filters: dict = {}
-    new_targets: dict = {}
-    resets: set[str] = set()
-
     for task in sorted(result.tasks or [], key=_task_order):
         if intent_of(task) == ChatIntent.OUT_OF_SCOPE:
             node_results.append(f"{ContextTag.OUT_OF_SCOPE}: '{task.query_context}' nằm ngoài phạm vi hỗ trợ. "
                                 "Từ chối lịch sự và hướng khách về dịch vụ vé máy bay.")
-            continue
-        tasks.append(task)
-        ent = task.entities.model_dump(exclude_none=True) if task.entities else {}
-        resets.update(ent.pop("reset_params", []) or [])
-        if intent_of(task) == ChatIntent.PROMO_SEARCH:
-            for field in PROMO_IGNORED_FIELDS:
-                ent.pop(field, None)
-        for k, v in ent.items():
-            if k in SEARCH_FILTER_KEYS:
-                new_filters[k] = v
-            elif k in ACTION_TARGET_KEYS:
-                new_targets[k] = [str(i).upper().replace(" ", "") for i in v if i] if isinstance(v, list) else v
-
-    if new_filters.get("need_age_confirmation") is not True:
-        new_filters.pop("need_age_confirmation", None)
-    resets = (resets & SEARCH_FILTER_KEYS) - NOT_RESETTABLE
-    for field in resets - new_filters.keys():
-        new_filters[field] = CLEAR
-    _normalize_dates(new_filters, old_filters)
-    # reset + giá trị mới ("bỏ lọc Vietjet, chỉ bay VN") → ghi đè: merge_dicts không cộng dồn danh sách hãng cũ
-    for field in resets:
-        if new_filters[field] != CLEAR:
-            new_filters[field] = replace_value(new_filters[field])
-    # Khách đã nói rõ số trẻ em / em bé → bỏ cờ hỏi lại tuổi (merge_dicts bỏ qua None nên cờ True sẽ dính mãi)
-    if ("children" in new_filters or "infants" in new_filters) and new_filters.get("need_age_confirmation") is not True:
-        new_filters["need_age_confirmation"] = CLEAR
+        else:
+            tasks.append(task)
+    new_filters, new_targets = apply_extraction(result.tasks or [], old_filters, now().date())
 
     core_changes = _changes(new_filters, old_filters, core=True)
     filter_changes = _changes(new_filters, old_filters, core=False)
@@ -108,20 +82,73 @@ async def extract_intent_node(state: ChatState) -> dict:
         node_results.append(f"{ContextTag.USER_UPDATE}: Đổi bộ lọc hiển thị ({', '.join(filter_changes)}).")
 
     out = {"tasks": tasks, "search_filters": new_filters, "action_targets": new_targets,
-           "node_results": node_results}
+           "node_results": node_results, "_trace": {"prompt_version": PROMPT_VERSION}}
     if core_changes:
         out["current_search_id"] = CLEAR
     logger.debug("intent=%s filters=%s targets=%s", [intent_of(t).value for t in tasks], new_filters, new_targets)
     return out
 
 
-def _current_time() -> str:
+def apply_extraction(tasks: list, old_filters: dict, today: date) -> tuple[dict, dict]:
+    """Hàm thuần: task model trả → (search_filters cần ghi, action_targets) — mọi luật hậu xử lý ở docstring đầu file.
+    Dùng chung với script chấm app/scripts/eval/eval_intent.py (state_em)."""
+    new_filters: dict = {}
+    new_targets: dict = {}
+    resets: set[str] = set()
+    for task in sorted(tasks or [], key=_task_order):
+        if intent_of(task) == ChatIntent.OUT_OF_SCOPE:
+            continue
+        ent = task.entities.model_dump(exclude_none=True) if task.entities else {}
+        resets.update(ent.pop("reset_params", []) or [])
+        if intent_of(task) == ChatIntent.PROMO_SEARCH:
+            for field in PROMO_IGNORED_FIELDS:
+                ent.pop(field, None)
+        for k, v in ent.items():
+            if v is False and k in FALSE_MEANS_RESET:
+                resets.update(FALSE_MEANS_RESET[k])
+                continue
+            if k in TRUE_ONLY_FIELDS and v is not True:
+                continue
+            if k in SEARCH_FILTER_KEYS:
+                new_filters[k] = v
+            elif k in ACTION_TARGET_KEYS:
+                new_targets[k] = [str(i).upper().replace(" ", "") for i in v if i] if isinstance(v, list) else v
+
+    resets = (resets & SEARCH_FILTER_KEYS) - NOT_RESETTABLE
+    for field in resets - new_filters.keys():
+        new_filters[field] = CLEAR
+    _normalize_dates(new_filters, old_filters, today)
+    # reset + giá trị mới ("bỏ lọc Vietjet, chỉ bay VN") → ghi đè: merge_dicts không cộng dồn danh sách hãng cũ
+    for field in resets:
+        if new_filters[field] != CLEAR:
+            new_filters[field] = replace_value(new_filters[field])
+    # Khách đã nói rõ số trẻ em / em bé → bỏ cờ hỏi lại tuổi (merge_dicts bỏ qua None nên cờ True sẽ dính mãi)
+    if ("children" in new_filters or "infants" in new_filters) and new_filters.get("need_age_confirmation") is not True:
+        new_filters["need_age_confirmation"] = CLEAR
+    return new_filters, new_targets
+
+
+def build_messages(state: ChatState, current_time: str) -> list:
+    """Tin nhắn gửi model tách ý — USER_TEMPLATE giống hệt lúc train / test (xem extract_prompt.py)."""
+    user_text = USER_TEMPLATE.format(
+        current_time=current_time,
+        current_filters=filters_text(state.get("search_filters") or {}),
+        chat_history=history_text(state),
+        user_message=state.get("user_message", ""),
+    )
+    return [SystemMessage(EXTRACT_PROMPT_MINI), HumanMessage(user_text)]
+
+
+def format_current_time(moment: datetime) -> str:
     """'2026-11-19 (Thứ Năm) 09:30' — thứ tiếng Việt để model tính "thứ 6 tuần sau" khớp lịch khách nói."""
-    current = now()
-    return f"{current:%Y-%m-%d} ({VI_WEEKDAYS[current.weekday()]}) {current:%H:%M}"
+    return f"{moment:%Y-%m-%d} ({VI_WEEKDAYS[moment.weekday()]}) {moment:%H:%M}"
 
 
-def _history_str(state: ChatState) -> str:
+def filters_text(filters: dict) -> str:
+    return json.dumps(filters, ensure_ascii=False, default=str) if filters else "{}"
+
+
+def history_text(state: ChatState) -> str:
     msgs = (state.get("chat_history") or {}).get("messages", [])
     return "\n".join(_shorten_bot_reply(turn) for turn in msgs[-EXTRACT_HISTORY_TURNS:]) or "Chưa có lịch sử."
 
@@ -140,9 +167,8 @@ def _task_order(task) -> tuple[bool, bool]:
     return intent == ChatIntent.OUT_OF_SCOPE, intent == ChatIntent.FILTER_SORT_FLIGHTS
 
 
-def _normalize_dates(new_filters: dict, old_filters: dict) -> None:
+def _normalize_dates(new_filters: dict, old_filters: dict, today: date) -> None:
     """Ngày model trả → YYYY-MM-DD; sai / đã qua → CLEAR. Ngày về (mới hoặc đang có) trước ngày đi → CLEAR ngày về."""
-    today = now().date()
     for field in DATE_FIELDS:
         if field in new_filters and new_filters[field] != CLEAR:
             new_filters[field] = normalize_date(new_filters[field], today) or CLEAR

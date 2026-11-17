@@ -6,6 +6,7 @@ kết thúc của từng node và mỗi lần gọi LLM. Không phải sửa nod
 
 Node muốn ghi thêm thông tin (vd chunk đã truy xuất) thì trả về khoá phụ "_trace" trong dict kết quả:
     return {"node_results": [...], "tasks": remaining, "_trace": {"retrieved": [...]}}
+"retrieved" → trace.retrieved; khoá khác (vd "prompt_version" của extract_intent) → ghi vào span của node đó.
 LangGraph bỏ qua khoá không có trong state (đã kiểm chứng), nhưng sự kiện on_chain_end vẫn chứa nó.
 """
 import logging
@@ -49,6 +50,11 @@ def _intent_value(task: Any) -> str:
     return getattr(raw, "value", str(raw))
 
 
+def _span_extra(node_output: dict) -> dict:
+    """Khoá phụ trong _trace của node (trừ "retrieved" — đã có danh sách riêng) → thêm vào span của node."""
+    return {key: value for key, value in (node_output.get("_trace") or {}).items() if key != "retrieved"}
+
+
 def _add_usage(trace: TurnTrace, ev: dict) -> None:
     out = ev["data"].get("output")
     usage = getattr(out, "usage_metadata", None) or {}
@@ -86,9 +92,10 @@ async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnT
                 starts[ev["run_id"]] = (node, trace.ms())
             elif node and name == node and kind == "on_chain_end":
                 out = ev["data"].get("output") or {}
-                trace.node_spans.append({"node": node, "start_ms": starts.pop(ev["run_id"], (node, 0))[1],
-                                         "end_ms": trace.ms()})
+                span = {"node": node, "start_ms": starts.pop(ev["run_id"], (node, 0))[1], "end_ms": trace.ms()}
+                trace.node_spans.append(span)
                 if isinstance(out, dict):
+                    span.update(_span_extra(out))
                     if node == "extract_intent":
                         trace.intents = [_intent_value(t) for t in out.get("tasks") or []]
                         # task ngoài phạm vi bị node bỏ khỏi hàng đợi, chỉ còn dấu vết trong node_results

@@ -14,6 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from app.ai_orchestrator.graph import ui_rules
 from app.ai_orchestrator.graph.state import ChatState
 from app.core.constants import MAX_FLIGHTS_RETURNED, ContextTag, SUPPORTED_AIRLINES_SET
+from app.core.enums import ChatIntent
 from app.schemas.ui_actions import new_promo_card
 from app.services.flight_service import flight_service
 from app.services.redis_service import redis_service
@@ -28,7 +29,7 @@ PROMO_PANEL = "flight_panel"
 async def search_flights_node(state: ChatState) -> dict:
     search_filters = state.get("search_filters", {})
     current_search_id = state.get("current_search_id")
-    remaining_tasks = consume_task(state.get("tasks", []), ["SEARCH_FLIGHT"])
+    remaining_tasks = consume_task(state.get("tasks", []), [ChatIntent.SEARCH_FLIGHT])
 
     is_valid, error_msgs, state_updates = validate_flight_params(search_filters)
     if not is_valid:

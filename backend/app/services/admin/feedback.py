@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import String, cast, func
 from sqlmodel import Session, select
 
+from app.core.enums import ChatIntent
 from app.database.models.admin_models import ChatTurnLog, MessageFeedback
 from app.database.models.user import User
 from app.services.admin import intent_dataset
@@ -52,7 +53,7 @@ def to_intent_case(session: Session, feedback_id: uuid.UUID, expected_extraction
 
 def intent_template(turn: ChatTurnLog) -> dict:
     """Gợi ý ban đầu cho ô "kết quả tách đúng": intent bot đã nhận ra (admin sửa lại cho đúng)."""
-    intents = [str(intent).upper() for intent in turn.intents or []] or ["POLICY_QUESTION"]
+    intents = [str(intent) for intent in turn.intents or []] or [ChatIntent.POLICY_QUESTION.value]
     return {"tasks": [{"intent": intent, "query_context": mask_pii(turn.user_message), "entities": {}}
                       for intent in intents]}
 
