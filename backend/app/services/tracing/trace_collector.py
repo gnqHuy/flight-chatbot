@@ -18,6 +18,7 @@ from typing import Any
 from langgraph.errors import GraphRecursionError
 
 from app.core.constants import ContextTag
+from app.services.tracing import step_timer
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnT
     """Trả về (final_state, trace). Không ném lỗi: graph lỗi → final_state có error_msg, trace có error
     (lượt lỗi vẫn được ghi log — cần cho biểu đồ tỷ lệ lỗi)."""
     trace = TurnTrace()
+    steps = step_timer.start_turn()
     try:
         snapshot = await graph.aget_state(config)
         trace.filters_before = dict((snapshot.values or {}).get("search_filters") or {})
@@ -111,9 +113,19 @@ async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnT
             trace.node_spans.append({"node": node, "start_ms": start, "end_ms": trace.ms(), "error": trace.error})
         trace.latency_ms = trace.ms()
         logger.exception("Graph lỗi")
+        _log_timings(config, steps, trace)
         return {"error_msg": "loop" if isinstance(e, GraphRecursionError) else "internal"}, trace
     trace.latency_ms = trace.ms()
+    _log_timings(config, steps, trace)
     return final_state, trace
+
+
+def _log_timings(config: dict, steps: dict, trace: TurnTrace) -> None:
+    """1 dòng / lượt: thời gian extract, search (Duffel), embed, rerank, generate — tìm chỗ chậm."""
+    thread_id = str((config.get("configurable") or {}).get("thread_id", ""))[:8]
+    extract_span = next((span for span in trace.node_spans if span.get("node") == "extract_intent"), {})
+    notes = {"extract": extract_span.get("extract_provider_used", "")}
+    logger.info("Thời gian lượt %s: %s", thread_id, step_timer.timing_line(steps, trace.latency_ms, notes))
 
 
 def outcome_of(final_state: dict, trace: TurnTrace) -> str:

@@ -32,6 +32,8 @@ type Props = {
   /** bộ lọc / sắp xếp từ action apply_filters của chatbot */
   initialFilters?: FlightFilters | null;
   initialSort?: FlightSort | null;
+  /** tổng số khách — max_price so với giá/người, thẻ vé hiện giá/người */
+  passengers?: number;
   onClearFilters?: () => void;
   /** chip lọc nhanh đổi bộ lọc / sắp xếp (lọc client-side, ChatLayout giữ trạng thái) */
   onChangeFilters?: (state: PanelFilterState) => void;
@@ -47,6 +49,7 @@ const FlightListContainer = ({
   activeTab,
   initialFilters,
   initialSort,
+  passengers = 1,
   onClearFilters,
   onChangeFilters,
   promos = [],
@@ -95,8 +98,8 @@ const FlightListContainer = ({
         firstItinerary?.segmentDetails?.[0]?.carrierCode;
       return carrierCode === activeTab;
     });
-    return applyFlightFilters(inTab, initialFilters, initialSort);
-  }, [allFlights, activeTab, initialFilters, initialSort]);
+    return applyFlightFilters(inTab, initialFilters, initialSort, passengers);
+  }, [allFlights, activeTab, initialFilters, initialSort, passengers]);
 
   const filtersActive = hasActiveFilters(initialFilters, initialSort);
   // chip tính trên MỌI vé của lượt tìm (không chỉ tab đang xem): "Chỉ VN / Chỉ VJ" cần biết có cả 2 hãng
@@ -298,7 +301,7 @@ const FlightListContainer = ({
             </div>
 
             <div className="w-full flex-1 overflow-hidden">
-              <FlightOfferCard flight={flight} onAskAI={onAskAI} />
+              <FlightOfferCard flight={flight} passengers={passengers} onAskAI={onAskAI} />
             </div>
           </div>
         );

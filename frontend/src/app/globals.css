@@ -71,6 +71,24 @@ body {
   display: none;
 }
 
+/* bảng markdown (components/ui/markdownTable.tsx): app ẩn mọi thanh cuộn (ở trên) → bảng rộng trên màn hình hẹp không
+   có dấu hiệu cuộn ngang được. Hiện lại thanh cuộn ngang mảnh cho riêng khung bảng. */
+.md-table-scroll {
+  -ms-overflow-style: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.md-table-scroll::-webkit-scrollbar {
+  display: block;
+  height: 6px;
+}
+
+.md-table-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;

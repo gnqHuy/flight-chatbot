@@ -35,10 +35,17 @@ export interface Itinerary {
 // Cấu trúc tổng thể của 1 vé
 export interface FlightOffer {
   id: string;
+  /** VND (backend flight_parser đã đổi từ USD), TỔNG cho mọi hành khách */
   price: number;
   basePrice: number;
   taxAndFees: number;
+  /** "VND" (vé cũ trong giỏ hàng có thể còn "USD") */
   currency: string;
+  /** total_amount / total_currency gốc của Duffel (tổng mọi khách, trước khi đổi sang VND) */
+  originalPrice?: number;
+  originalCurrency?: string;
+  /** số khách trong offer Duffel */
+  passengers?: number;
   cabin: string;
   fareOption: string;
   bookableSeats: number | string;

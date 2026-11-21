@@ -27,7 +27,7 @@ import logging
 from app.ai_orchestrator.graph.state import ChatState
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES
-from app.core.constants import SUPPORTED_AIRLINES_SET
+from app.core.constants import SUPPORTED_AIRLINES, SUPPORTED_AIRLINES_SET
 from app.core.enums import ChatIntent
 from app.schemas.ui_actions import new_promo_card
 from app.utils.promo_injector import promo_card_item
@@ -42,9 +42,16 @@ def _current_task(state: ChatState):
 
 
 def _target_airlines(task, state: ChatState) -> list[str]:
+    """Hãng của CHÍNH câu hỏi: entities của task → action_targets.compare_airlines. Không có → mọi hãng hỗ trợ
+    (VN, VJ — retrieval tìm riêng từng hãng, chia suất chương trình).
+
+    KHÔNG lấy search_filters.preferred_airlines: đó là bộ lọc panel vé của lượt trước — khách đang lọc "chỉ VN" rồi hỏi
+    "đang có khuyến mãi gì" thì vẫn phải thấy khuyến mãi của cả 2 hãng (giống policy_retrieval_node)."""
     ent = task.entities if task else None
-    raw = ((ent.compare_airlines or ent.preferred_airlines) if ent else None)         or (state.get("action_targets") or {}).get("compare_airlines")         or (state.get("search_filters") or {}).get("preferred_airlines") or []
-    return sorted({a.upper() for a in raw if a and a.upper() in SUPPORTED_AIRLINES_SET})
+    raw = ((ent.compare_airlines or ent.preferred_airlines) if ent else None) \
+        or (state.get("action_targets") or {}).get("compare_airlines") or []
+    airlines = sorted({airline.upper() for airline in raw if airline and airline.upper() in SUPPORTED_AIRLINES_SET})
+    return airlines or list(SUPPORTED_AIRLINES)
 
 
 async def promo_retrieval_node(state: ChatState) -> dict:

@@ -40,3 +40,8 @@ class ChatState(TypedDict):
     current_search_id: Annotated[Optional[str], merge_search_id]
     chat_history: Annotated[dict, merge_chat_history]
     saved_flights: Annotated[list[dict], merge_saved_flights]
+    # kết quả tìm vé gần nhất, rút gọn (graph/turn_facts.py) — ghi đè mỗi lần search_flights tìm
+    last_search: Optional[dict]
+    # mã đoạn chính sách của LƯỢT NÀY ({code, airline, title, url} — retrieval.PolicyRef): policy_retrieval ghi,
+    # final_response map dòng "NGUỒN:" của LLM → thẻ SHOW_SOURCES. chat_service gửi [CLEAR] đầu mỗi lượt
+    policy_sources: Annotated[list[dict], merge_node_results]

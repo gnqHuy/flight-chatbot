@@ -1,7 +1,11 @@
 """
-app/ai_orchestrator/graph/nodes/filter_sort_flights_node.py
+app/ai_orchestrator/graph/nodes/filter_sort_flights_node.py — áp bộ lọc / sắp xếp lên danh sách vé đang có.
+
+Không gọi Duffel: gửi action apply_filters (search_id, filters, sort, passengers) → frontend lọc client-side
+(src/utils/flightFilters.ts). passengers = tổng số khách — max_price so với giá/người.
 """
 from app.ai_orchestrator.graph.state import ChatState
+from app.ai_orchestrator.graph.turn_facts import passenger_count
 from app.core.constants import ContextTag
 from app.core.enums import ChatIntent
 from app.schemas.chat_state import Task
@@ -37,6 +41,7 @@ async def filter_sort_flights_node(state: ChatState) -> dict:
             "search_id": search_id,
             "filters": {k: filters[k] for k in FE_FILTER_KEYS if k in filters},
             "sort": getattr(sort, "value", sort),
+            "passengers": passenger_count(filters),
         }}],
         "tasks": consume_task(state.get("tasks"), ChatIntent.FILTER_SORT_FLIGHTS),
     }

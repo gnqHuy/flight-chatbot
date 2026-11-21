@@ -6,10 +6,12 @@ hàm này theo trạng thái (thiếu trường nào, có kết quả gì), LLM 
                            thiếu ngày đi, hoặc khứ hồi thiếu ngày về → REQUIRE_DATE;
                            cần hỏi tuổi trẻ em → REQUIRE_AGE_CONFIRMATION
   flight_list_action       danh sách vé + bộ lọc hiển thị đang có (panel vé mở ra đã lọc đúng như state)
+                           + passengers (tổng số khách: max_price so với giá/người, thẻ vé hiện giá/người)
 """
 import re
 from datetime import date
 
+from app.ai_orchestrator.graph.turn_facts import passenger_count
 from app.core.constants import now
 from app.schemas.ui_actions import new_require_age, new_require_date, new_require_location, with_id
 from app.services import airports
@@ -58,4 +60,5 @@ def flight_list_action(search_id: str, filters: dict) -> dict:
     """flight_list kèm bộ lọc / sắp xếp đang có trong state → panel vé (và chip lọc nhanh) khớp với state."""
     sort = filters.get("sort_preference")
     return with_id({"type": "flight_list", "payload": {
-        "search_id": search_id, "filters": display_filters(filters), "sort": getattr(sort, "value", sort)}})
+        "search_id": search_id, "filters": display_filters(filters), "sort": getattr(sort, "value", sort),
+        "passengers": passenger_count(filters)}})

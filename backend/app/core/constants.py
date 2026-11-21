@@ -36,6 +36,9 @@ class ContextTag:
     USER_UPDATE = "[CẬP NHẬT TỪ KHÁCH HÀNG]"
     VALIDATION = "[THÔNG TIN ĐẶT VÉ CẦN KHÁCH KIỂM TRA LẠI]"
     SYS_NOT_FOUND = "[KHÔNG TÌM THẤY CHUYẾN BAY]"
+    # analyze_flights không biết so chuyến nào → đã hiện form chọn chuyến. Tách khỏi SYS_NOT_FOUND: LLM thấy thẻ
+    # "không tìm thấy" thì xin lỗi "không có thông tin" thay vì mời khách tick chọn
+    NEED_FLIGHT_SELECTION = "[CẦN KHÁCH CHỌN CHUYẾN]"
     SYS_ERROR = "[TRỤC TRẶC HỆ THỐNG]"
     MISC_INFO = "[THÔNG TIN BỔ SUNG]"
     UI_SHOWN = "[GIAO DIỆN ĐÃ HIỂN THỊ]"      # final node báo LLM các thẻ / form đã có → không lặp lại bằng chữ

@@ -40,6 +40,8 @@ export default function ChatLayout({ conversationId }: Props) {
   // bộ lọc / sắp xếp chatbot gửi trong action apply_filters (áp phía client lên danh sách vé của search_id)
   const [activeFilters, setActiveFilters] = useState<FlightFilters | null>(null);
   const [activeSort, setActiveSort] = useState<FlightSort | null>(null);
+  // tổng số khách của lượt tìm (payload flight_list / apply_filters) — lọc max_price theo giá/người, thẻ hiện giá/người
+  const [passengers, setPassengers] = useState(1);
 
   const [isCartOpen, setIsCartOpen] = useState(false);
   // dải ưu đãi đầu panel vé (SHOW_PROMO_CARD placement="flight_panel" của lượt tìm vé)
@@ -67,6 +69,7 @@ export default function ChatLayout({ conversationId }: Props) {
         setCurrentSearchId(payload.search_id);
         // danh sách vé mới: bộ lọc = bộ lọc đang có trong state lúc tìm (không có → bỏ lọc cũ); ưu đãi cũ bỏ
         applyPanelFilters(payload.filters, payload.sort);
+        setPassengers(payload.passengers || 1);
         setPanelPromos([]);
         setIsWorkspaceOpen(true);
       }
@@ -77,6 +80,7 @@ export default function ChatLayout({ conversationId }: Props) {
       if (payload?.search_id) {
         setCurrentSearchId(payload.search_id);
         applyPanelFilters(payload.filters, payload.sort);
+        if (payload.passengers) setPassengers(payload.passengers);   // tin nhắn cũ không có → giữ số của flight_list
         setIsWorkspaceOpen(true);
       }
     }
@@ -193,6 +197,7 @@ export default function ChatLayout({ conversationId }: Props) {
                 activeTab={activeTab}
                 initialFilters={activeFilters}
                 initialSort={activeSort}
+                passengers={passengers}
                 onClearFilters={() => applyPanelFilters(null, null)}
                 onChangeFilters={handlePanelFilters}
                 promos={panelPromos}

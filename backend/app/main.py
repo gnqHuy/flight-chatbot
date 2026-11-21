@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import SQLModel, text
 
 from app.ai_orchestrator.graph.flight_graph import build_flight_graph
+from app.ai_orchestrator.llm import local_extract
 from app.ai_orchestrator.rag import embeddings
 from app.api.api import api_router
 from app.database import models  # noqa: F401 — đăng ký toàn bộ model với SQLModel.metadata
@@ -68,10 +69,15 @@ def _warm_up_rag_models() -> None:
 async def lifespan(app: FastAPI):
     await run_in_threadpool(_init_db)
     await run_in_threadpool(_warm_up_rag_models)
-    async with checkpointer_lifespan() as saver:
-        app.state.flight_graph = build_flight_graph(saver)
-        logger.info("Server sẵn sàng")
-        yield
+    # EXTRACT_PROVIDER=llamacpp: client dùng chung + /health + warm-up; server chưa chạy chỉ cảnh báo (fallback từng lượt)
+    await local_extract.startup()
+    try:
+        async with checkpointer_lifespan() as saver:
+            app.state.flight_graph = build_flight_graph(saver)
+            logger.info("Server sẵn sàng")
+            yield
+    finally:
+        await local_extract.shutdown()
     engine.dispose()
 
 

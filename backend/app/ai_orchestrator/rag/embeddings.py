@@ -20,6 +20,8 @@ import os
 import threading
 import time
 
+from app.services.tracing import step_timer
+
 logger = logging.getLogger(__name__)
 
 EMBED_MODEL_NAME = os.getenv("EMBED_MODEL", "AITeamVN/Vietnamese_Embedding")
@@ -53,7 +55,8 @@ def embed_documents(texts: list[str], batch_size: int = 16) -> list[list[float]]
 
 async def aembed_query(text: str) -> list[float]:
     """Encode trong thread pool để không chặn event loop (kể cả lần đầu phải nạp model)."""
-    vec = await asyncio.to_thread(_encode_query, text)
+    with step_timer.timed("embed"):
+        vec = await asyncio.to_thread(_encode_query, text)
     return vec.tolist()
 
 
@@ -61,7 +64,8 @@ async def arerank(query: str, docs: list[str], top_k: int) -> list[tuple[int, fl
     """Trả về [(index_trong_docs, score)] đã sắp xếp giảm dần."""
     if not docs:
         return []
-    scores = await asyncio.to_thread(_predict_scores, query, docs)
+    with step_timer.timed("rerank", items=len(docs)):
+        scores = await asyncio.to_thread(_predict_scores, query, docs)
     ranked = sorted(enumerate(scores), key=lambda x: float(x[1]), reverse=True)
     return [(i, float(s)) for i, s in ranked[:top_k]]
 
@@ -72,8 +76,9 @@ def warm_up() -> None:
     _encode_query(WARMUP_QUERY)
     _predict_scores(WARMUP_QUERY, [WARMUP_DOC])
     seconds = time.perf_counter() - started
-    logger.info("RAG models ready: embed on %s, rerank on %s in %.1f s, VRAM %d MB",
-                get_embedder().device.type, get_reranker().device.type, seconds, vram_mb())
+    logger.info("RAG models ready: embed on %s (%s), rerank on %s (%s) in %.1f s, VRAM %d MB",
+                get_embedder().device.type, _model_dtype(get_embedder()), get_reranker().device.type,
+                _model_dtype(get_reranker()), seconds, vram_mb())
 
 
 def resolve_device(env_name: str) -> str:
@@ -135,6 +140,15 @@ def _load(kind: str, build, device: str):
             gc.collect()
             torch.cuda.empty_cache()
     return build("cpu", torch.float32)
+
+
+def _model_dtype(model) -> str:
+    """dtype tham số của model đã nạp ('float16' trên GPU, 'float32' trên CPU) — log để xác nhận fp16 thật sự áp
+    dụng (model_kwargs dtype bị thư viện bỏ qua thì không báo lỗi)."""
+    try:
+        return str(next(model.parameters()).dtype).removeprefix("torch.")
+    except (AttributeError, StopIteration, TypeError):
+        return "?"
 
 
 def _is_out_of_memory(error: RuntimeError) -> bool:

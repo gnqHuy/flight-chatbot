@@ -1,37 +1,33 @@
 'use client';
 
 import { FlightOffer } from '@/types/FlightOffer';
+import { pricePerPerson } from '@/utils/flightFilters';
 import React from 'react';
 import { Plane, Briefcase, BaggageClaim, AlertCircle, Clock, Sparkles } from 'lucide-react';
 
 type Props = {
   flight: FlightOffer;
+  /** tổng số khách (payload flight_list); không truyền (giỏ hàng) → số khách trong offer, không có → 1 */
+  passengers?: number;
   onAskAI: (prompt: string) => void;
 };
 
-const FlightOfferCard: React.FC<Props> = ({ flight, onAskAI }) => {
+const FlightOfferCard: React.FC<Props> = ({ flight, passengers, onAskAI }) => {
+  const passengerCount = passengers || flight.passengers || 1;
   const formatTime = (time: string) => {
     if (!time) return '--:--';
     return new Date(time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
   };
 
-  // 🌟 CẬP NHẬT: Tự động quy đổi giá tiền sang VND
+  // Backend (flight_parser) đã đổi giá sang VND — thẻ KHÔNG tự quy đổi nữa (tỷ giá ở 1 chỗ: USD_TO_VND_RATE).
+  // Vé cũ trong giỏ hàng còn USD → hiện đúng tiền tệ của nó thay vì đổi theo tỷ giá đoán.
   const formatPrice = (price: number, currency: string) => {
-    let finalPrice = price;
-    
-    // Tỷ giá giả định (Bạn có thể điều chỉnh hoặc truyền từ API/Config vào)
-    const USD_TO_VND_RATE = 25450; 
-
-    // Nếu tiền tệ không phải VND, tự động quy đổi (Ví dụ mặc định ngoại tệ là USD)
-    if (currency && currency.toUpperCase() !== 'VND') {
-      finalPrice = price * USD_TO_VND_RATE;
-    }
-
-    return new Intl.NumberFormat('vi-VN', { 
-      style: 'currency', 
-      currency: 'VND',
-      maximumFractionDigits: 0 // Bỏ số thập phân cho chuẩn tiền Việt
-    }).format(finalPrice);
+    const code = (currency || 'VND').toUpperCase();
+    return new Intl.NumberFormat('vi-VN', {
+      style: 'currency',
+      currency: code,
+      maximumFractionDigits: code === 'VND' ? 0 : 2,
+    }).format(price);
   };
 
   const formatDuration = (ptString: string) => {
@@ -165,9 +161,16 @@ const FlightOfferCard: React.FC<Props> = ({ flight, onAskAI }) => {
           )}
         </div>
 
+        {/* giá/người là số chính (bộ lọc max_price cũng so với giá/người); tổng ở dòng phụ khi > 1 khách */}
         <p className="text-2xl font-extrabold text-rose-500 tracking-tight">
-          {formatPrice(flight.price, flight.currency)}
+          {formatPrice(pricePerPerson(flight.price, passengerCount), flight.currency)}
+          <span className="ml-1 text-sm font-semibold text-slate-500">/người</span>
         </p>
+        {passengerCount > 1 && (
+          <p className="mt-0.5 text-[12px] font-medium text-slate-500">
+            Tổng {formatPrice(flight.price, flight.currency)} cho {passengerCount} khách
+          </p>
+        )}
 
         {/* TÁCH THUẾ PHÍ CHI TIẾT */}
         {/* {(flight.basePrice > 0 || flight.taxAndFees > 0) && (

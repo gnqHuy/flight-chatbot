@@ -42,7 +42,9 @@ class ChatTurnLog(SQLModel, table=True):
     airlines: list = _json()                # ["VJ"]
     filters_before: dict = _json(dict)
     filters_after: dict = _json(dict)
-    node_spans: list = _json()              # [{"node","start_ms","end_ms","error"; extract_intent: "prompt_version"}]
+    # [{"node","start_ms","end_ms","error"; extract_intent: "prompt_version", "extract_provider_used", "latency_ms",
+    #   "extract_output" (task JSON model trả), "dropped_compare_flights" (nếu có)}]
+    node_spans: list = _json()
     retrieved: list = _json()               # [{"node","chunk_id","airline","section","dense","rerank","used","url"}]
     final_context: str = Field(default="", sa_column=Column(Text, nullable=False))
 

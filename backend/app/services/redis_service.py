@@ -4,6 +4,8 @@ app/services/redis_service.py — dọn phần sót từ MCP
 Đã bỏ: parent_id ("filter_<id>_..." — id cho kết quả lọc server-side của MCP; giờ FE tự lọc qua action
 apply_filters), override_key + save_raw/load_raw (chỉ phục vụ cache_manager.recover_cache — đã xoá).
 Thêm: connection pool, timeout, và lỗi Redis không làm sập node (trả None như cache miss).
+Vé lưu trước khi flight_parser đổi giá sang VND (còn USD) → coi như hết hạn: get trả None, exists trả False → node
+tìm lại Duffel, API /flights/cache trả 404 "Phiên tìm vé đã hết hạn".
 """
 import json
 import logging
@@ -12,6 +14,8 @@ import uuid
 from typing import Any, Optional
 
 import redis
+
+from app.utils.flight_parser import is_current_format
 
 logger = logging.getLogger(__name__)
 FlightData = list[dict[str, Any]]
@@ -45,14 +49,15 @@ class RedisService:
         except redis.RedisError:
             logger.exception("[Redis] get lỗi: %s", search_id)
             return None
-        return json.loads(data) if data else None
+        flights = json.loads(data) if data else None
+        if flights and not all(is_current_format(flight) for flight in flights):
+            logger.info("[Redis] %s là vé định dạng cũ (giá USD) → coi như hết hạn", search_id)
+            return None
+        return flights
 
     def exists(self, search_id: str) -> bool:
-        try:
-            return bool(search_id) and bool(self.client.exists(search_id))
-        except redis.RedisError:
-            logger.exception("[Redis] exists lỗi: %s", search_id)
-            return False
+        """Còn vé dùng được (cùng điều kiện với get_flight_offers — vé định dạng cũ coi như không còn)."""
+        return self.get_flight_offers(search_id) is not None
 
 
 redis_service = RedisService()

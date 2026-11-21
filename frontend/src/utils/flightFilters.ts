@@ -1,13 +1,18 @@
 import { FlightFilters, FlightSort } from '@/types/ChatMessage';
 import { FlightOffer } from '@/types/FlightOffer';
 
-/** Lọc + sắp xếp danh sách vé phía client theo bộ lọc chatbot gửi trong action apply_filters. */
+/**
+ * Lọc + sắp xếp danh sách vé phía client theo bộ lọc chatbot gửi trong action flight_list / apply_filters.
+ * Backend app/utils/flight_view.py (displayed) làm Y HỆT để chatbot biết chuyến nào đang khớp — sửa luật ở đây thì sửa
+ * cả bên đó. passengers = tổng số khách: max_price so với GIÁ/NGƯỜI (khách nói "dưới 1 triệu" là mỗi người).
+ */
 export function applyFlightFilters(
   flights: FlightOffer[],
   filters?: FlightFilters | null,
   sort?: FlightSort | null,
+  passengers = 1,
 ): FlightOffer[] {
-  const kept = filters ? flights.filter((flight) => matchesFilters(flight, filters)) : [...flights];
+  const kept = filters ? flights.filter((flight) => matchesFilters(flight, filters, passengers)) : [...flights];
   return sort ? sortFlights(kept, sort) : kept;
 }
 
@@ -15,9 +20,14 @@ export function hasActiveFilters(filters?: FlightFilters | null, sort?: FlightSo
   return Boolean(sort) || Boolean(filters && Object.keys(filters).length > 0);
 }
 
-function matchesFilters(flight: FlightOffer, filters: FlightFilters): boolean {
+/** Giá/người = tổng ÷ số khách (trung bình — vé trẻ em / em bé thực tế rẻ hơn người lớn). */
+export function pricePerPerson(total: number, passengers: number): number {
+  return total / Math.max(1, passengers);
+}
+
+function matchesFilters(flight: FlightOffer, filters: FlightFilters, passengers: number): boolean {
   const airlines = (flight.airlines || []).map((code) => code.toUpperCase());
-  if (filters.max_price != null && flight.price > filters.max_price) return false;
+  if (filters.max_price != null && pricePerPerson(flight.price, passengers) > filters.max_price) return false;
   if (filters.non_stop && (flight.itineraries || []).some((it) => it.stops > 0)) return false;
   if (filters.travel_class && (flight.cabin || '').toUpperCase() !== filters.travel_class.toUpperCase()) return false;
   if (filters.preferred_airlines?.length && !airlines.some((code) => filters.preferred_airlines!.includes(code))) {

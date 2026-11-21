@@ -6,10 +6,13 @@ export interface FlightListPayload {
   /** đợt A-1: bộ lọc / sắp xếp đang có trong state lúc tìm → panel vé mở ra đã lọc đúng */
   filters?: FlightFilters;
   sort?: FlightSort | null;
+  /** tổng số khách (người lớn + trẻ em + em bé) — max_price so với giá/người; thẻ vé hiện giá/người */
+  passengers?: number;
 }
 
 /** Bộ lọc backend gửi trong action apply_filters (khớp FE_FILTER_KEYS của filter_sort_flights_node). */
 export interface FlightFilters {
+  /** VND, GIÁ/NGƯỜI (giá vé ÷ passengers) */
   max_price?: number;
   start_hour?: number;
   end_hour?: number;
@@ -26,6 +29,8 @@ export interface ApplyFiltersPayload {
   search_id: string;
   filters: FlightFilters;
   sort?: FlightSort | null;
+  /** như FlightListPayload.passengers */
+  passengers?: number;
 }
 
 export interface ErrorPayload {

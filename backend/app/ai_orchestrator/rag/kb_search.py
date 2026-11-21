@@ -45,10 +45,14 @@ def build_filter(categories: list[str], airlines: list[str] | None = None, scope
 
 
 async def hybrid_search(query: str, categories: list[str], airlines: list[str] | None = None,
-                        scope: str | None = None, limit: int = 30, candidates: int = 40) -> list:
+                        scope: str | None = None, limit: int = 30, candidates: int = 40,
+                        query_vector: list[float] | None = None) -> list:
+    """query_vector: vector dense đã embed sẵn (retrieval tìm nhiều nhóm hãng / thử lại không lọc phạm vi với CÙNG
+    câu hỏi → embed 1 lần); None → embed tại đây."""
     flt = build_filter(categories, airlines, scope)
     idx, val = query_sparse(query)
-    prefetch = [models.Prefetch(query=await aembed_query(query), using=DENSE, filter=flt, limit=candidates)]
+    dense = query_vector if query_vector is not None else await aembed_query(query)
+    prefetch = [models.Prefetch(query=dense, using=DENSE, filter=flt, limit=candidates)]
     if idx:
         prefetch.append(models.Prefetch(query=models.SparseVector(indices=idx, values=val), using=SPARSE,
                                         filter=flt, limit=candidates))

@@ -40,7 +40,7 @@ Quy tắc:
 - Chỉ ghi thông tin mới hoặc thay đổi so với <current_filters>.
 - Ngày không viết được dạng "+N" hoặc "dd/mm" (thứ trong tuần, "sau đó N ngày", thiếu tháng...) → không ghi, thêm tên trường vào reset_params.
 - Trẻ em không rõ tuổi → need_age_confirmation, không ghi số trẻ đó. Đã rõ tuổi mọi trẻ → không ghi need_age_confirmation.
-- Một chiều → reset_params ["round_trip","return_date"]; không cần bay thẳng → reset_params ["non_stop"]. Không ghi false.
+- Đang khứ hồi (current_filters có round_trip) mà chuyển sang một chiều → reset_params ["round_trip","return_date"]; tìm vé mới nói "một chiều" → không ghi gì. Không cần bay thẳng → reset_params ["non_stop"]. Không ghi false.
 - Thay hãng đang chọn → ghi hãng mới và thêm preferred_airlines/excluded_airlines vào reset_params."""
 
 EXTRACT_PROMPT_MINI = """Bạn bóc tách yêu cầu của khách đặt vé máy bay thành JSON theo schema. Chỉ trả JSON, không trả lời khách.
@@ -71,7 +71,8 @@ Bộ lọc nói kèm trong cùng vế tìm vé ("vé VN bay sáng đi HN") vẫn
   hoặc "dd/mm" / "dd/mm/yyyy" khi khách nói rõ ngày và tháng. KHÔNG tự tính ngày.
   Cách nói khác (thứ trong tuần, cuối tuần, tuần sau, tháng sau, "ngày 20" thiếu tháng, "về sau đó N ngày", Tết, lễ) → không ghi,
   thêm tên trường vào reset_params. KHÔNG đổi các cách nói này sang "+N" hay "dd/mm".
-- round_trip: true khi khứ hồi hoặc có ngày về. Chuyển sang một chiều → reset_params ["round_trip","return_date"].
+- round_trip: true khi khứ hồi hoặc có ngày về. Đang khứ hồi (current_filters có round_trip) mà chuyển sang một chiều → reset_params ["round_trip","return_date"];
+  tìm vé mới nói "một chiều" → không ghi gì.
 - adults (≥12 tuổi), children (2-11 tuổi), infants (<2 tuổi, "sơ sinh", "bế tay"). "2 người/2 vé" → adults 2.
 - need_age_confirmation: true khi có trẻ CHƯA rõ tuổi ("trẻ em", "con nít", "bé"); không ghi số trẻ đó.
   Mọi trẻ đã rõ tuổi ("con 6 tuổi", "bé 11 tháng", "sơ sinh") → KHÔNG ghi need_age_confirmation.

@@ -5,20 +5,24 @@ app/ai_orchestrator/graph/nodes/search_flight_node.py — tìm vé (Duffel) + lu
     → REQUIRE_AGE_CONFIRMATION (không gọi Duffel).
   - Tìm được vé → flight_list (kèm bộ lọc đang có); có khuyến mãi khớp chặng / ngày → SHOW_PROMO_CARD
     placement="flight_panel" + 1 dòng ngắn cho LLM nhắc khéo (promo_injector).
+  - Ghi state.last_search (bản rút gọn danh sách vé / "không có chuyến") — nguồn sự thật cho final_response và
+    analyze_flights (graph/turn_facts.py). Lỗi gọi Duffel → không ghi (giữ kết quả cũ).
 Luật nằm ở graph/ui_rules.py; node chỉ quyết định khi nào gọi.
 """
 import logging
 
 from fastapi.concurrency import run_in_threadpool
 
-from app.ai_orchestrator.graph import ui_rules
+from app.ai_orchestrator.graph import turn_facts, ui_rules
 from app.ai_orchestrator.graph.state import ChatState
 from app.core.constants import MAX_FLIGHTS_RETURNED, ContextTag, SUPPORTED_AIRLINES_SET
 from app.core.enums import ChatIntent
 from app.schemas.ui_actions import new_promo_card
 from app.services.flight_service import flight_service
 from app.services.redis_service import redis_service
+from app.services.tracing import step_timer
 from app.utils import promo_injector   # gọi qua tên module: test thay find_promotions bằng hàm giả
+from app.utils.flight_view import brief_flights
 from app.utils.helpers import consume_task, merge_dicts
 from app.utils.validators import validate_flight_params
 
@@ -42,37 +46,48 @@ async def search_flights_node(state: ChatState) -> dict:
         return output
 
     if current_search_id and current_search_id != "CLEAR":
-        if redis_service.get_flight_offers(current_search_id):
-            return await _found(current_search_id, search_filters, remaining_tasks,
-                                f"{ContextTag.FLIGHT_FOUND}: Đã tải lại danh sách vé từ bộ nhớ tạm.")
+        cached = redis_service.get_flight_offers(current_search_id)
+        if cached:
+            output = await _found(current_search_id, search_filters, remaining_tasks,
+                                  f"{ContextTag.FLIGHT_FOUND}: Đã tải lại danh sách vé từ bộ nhớ tạm.")
+            # hội thoại cũ (trước khi có last_search) cũng có nguồn sự thật
+            output["last_search"] = _found_summary(current_search_id, search_filters, cached)
+            return output
         logger.info("Phiên %s đã hết hạn trong Redis → gọi Duffel lại", current_search_id)
 
     try:
-        flights = await flight_service.search_flights(
-            origin=search_filters.get("origin"),
-            destination=search_filters.get("destination"),
-            departure_date=search_filters.get("departure_date"),
-            round_trip=search_filters.get("round_trip", False),
-            return_date=search_filters.get("return_date"),
-            adults=search_filters.get("adults", 1),
-            children=search_filters.get("children", 0),
-            infants=search_filters.get("infants", 0),
-            travel_class=search_filters.get("travel_class"),
-            included_airlines=SUPPORTED_AIRLINES_SET,
-            max_offers=MAX_FLIGHTS_RETURNED,
-        )
+        with step_timer.timed("search"):
+            flights = await flight_service.search_flights(
+                origin=search_filters.get("origin"),
+                destination=search_filters.get("destination"),
+                departure_date=search_filters.get("departure_date"),
+                round_trip=search_filters.get("round_trip", False),
+                return_date=search_filters.get("return_date"),
+                adults=search_filters.get("adults", 1),
+                children=search_filters.get("children", 0),
+                infants=search_filters.get("infants", 0),
+                travel_class=search_filters.get("travel_class"),
+                included_airlines=SUPPORTED_AIRLINES_SET,
+                max_offers=MAX_FLIGHTS_RETURNED,
+            )
     except Exception:  # noqa: BLE001
         logger.exception("Lỗi gọi Duffel")
         return {"node_results": [f"{ContextTag.SYS_ERROR}: Lỗi kết nối hệ thống."], "tasks": remaining_tasks}
 
     if not flights:
         return {"node_results": [f"{ContextTag.SYS_NOT_FOUND}: Không tìm thấy chuyến bay hợp lệ nào."],
-                "tasks": remaining_tasks, "current_search_id": "CLEAR"}
+                "tasks": remaining_tasks, "current_search_id": "CLEAR",
+                "last_search": turn_facts.new_last_search(turn_facts.SEARCH_NOT_FOUND, search_filters)}
     search_id = redis_service.save_flight_offers(flights)
     output = await _found(search_id, search_filters, remaining_tasks,
                           f"{ContextTag.FLIGHT_FOUND}: Đã tải xong danh sách chuyến bay.")
-    output.update(current_search_id=search_id, chat_history={"search_ids": [search_id]})
+    output.update(current_search_id=search_id, chat_history={"search_ids": [search_id]},
+                  last_search=_found_summary(search_id, search_filters, flights))
     return output
+
+
+def _found_summary(search_id: str, filters: dict, flights: list[dict]) -> dict:
+    return turn_facts.new_last_search(turn_facts.SEARCH_FOUND, filters, search_id, brief_flights(flights))
 
 
 async def _found(search_id: str, filters: dict, remaining_tasks: list, note: str) -> dict:

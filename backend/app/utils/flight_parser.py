@@ -2,12 +2,32 @@
 utils/flight_parser.py
 Parse dữ liệu thô từ Duffel API thành Dictionary chuẩn hóa dùng cho toàn hệ thống.
 Áp dụng nguyên tắc 'None-safe' để tránh sập ứng dụng khi API thiếu trường dữ liệu.
+
+Giá: Duffel trả USD → đổi sang VND NGAY lúc parse (config.USD_TO_VND_RATE). Mọi nơi sau (Redis, bộ lọc max_price,
+thẻ vé, khối trạng thái, câu trả lời của bot) chỉ thấy VND: "price" / "basePrice" / "taxAndFees" (VND, làm tròn đồng),
+"currency" = "VND". Giữ kèm "originalPrice" + "originalCurrency" = total_amount / total_currency của Duffel (tổng mọi
+khách, tiền tệ gốc — KHÔNG phải "giá gốc" chưa thuế, cái đó là basePrice). "passengers" = số khách trong offer.
+Vé đã lưu Redis trước khi đổi (USD, thiếu originalPrice) → is_current_format() = False → coi như hết hạn, tìm lại.
 """
 from datetime import datetime, timezone
 import logging
+from app.core.config import USD_TO_VND_RATE
 from app.core.constants import SUPPORTED_AIRLINES
 
 logger = logging.getLogger(__name__)
+
+DISPLAY_CURRENCY = "VND"
+# tiền tệ Duffel → hệ số nhân ra VND. Tiền tệ khác (chưa gặp) → bỏ vé + cảnh báo: hiển thị sai đơn vị còn tệ hơn thiếu vé
+TO_VND = {"VND": 1.0, "USD": USD_TO_VND_RATE}
+
+
+def is_current_format(flight: dict) -> bool:
+    """Vé parse theo định dạng hiện tại (giá VND + có giá gốc Duffel)? Vé cũ trong Redis (USD) → False."""
+    return flight.get("currency") == DISPLAY_CURRENCY and "originalPrice" in flight
+
+
+def to_vnd(amount: float, rate: float) -> int:
+    return int(round(amount * rate))
 
 def _safe_get(obj: dict, *keys, default=None):
     """
@@ -47,10 +67,16 @@ def format_duffel_flight_display(raw_offer: dict, lang: str = "vi") -> dict | No
     """
     try:
         # 1. Các thông số giá cả cơ bản
-        grand_total = float(raw_offer["total_amount"])
-        base_price = float(raw_offer.get("base_amount", 0))
-        tax_and_fees = float(raw_offer.get("tax_amount", 0))
-        currency = raw_offer.get("total_currency", "VND")
+        original_total = float(raw_offer["total_amount"])
+        original_currency = (raw_offer.get("total_currency") or DISPLAY_CURRENCY).upper()
+        rate = TO_VND.get(original_currency)
+        if rate is None:
+            logger.warning("[FlightParser] Bỏ vé %s: tiền tệ %s chưa có tỷ giá sang VND", raw_offer.get("id"),
+                           original_currency)
+            return None
+        grand_total = to_vnd(original_total, rate)
+        base_price = to_vnd(float(raw_offer.get("base_amount") or 0), rate)
+        tax_and_fees = to_vnd(float(raw_offer.get("tax_amount") or 0), rate)
 
         last_ticketing = _safe_get(raw_offer, "payment_requirements", "payment_required_by", default="N/A")
         validating_airline = _safe_get(raw_offer, "owner", "iata_code", default="UNKNOWN")
@@ -145,10 +171,13 @@ def format_duffel_flight_display(raw_offer: dict, lang: str = "vi") -> dict | No
 
         return {
             "id": raw_offer["id"],
-            "price": grand_total,
+            "price": grand_total,                       # VND, tổng cho MỌI hành khách
             "basePrice": base_price,
             "taxAndFees": tax_and_fees,
-            "currency": currency,
+            "currency": DISPLAY_CURRENCY,
+            "originalPrice": original_total,            # total_amount Duffel, tiền tệ gốc
+            "originalCurrency": original_currency,
+            "passengers": len(raw_offer.get("passengers") or []) or 1,
             "cabin": cabin,
             "fareOption": fare_option,
             "bookableSeats": bookable_seats,

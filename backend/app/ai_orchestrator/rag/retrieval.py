@@ -6,19 +6,26 @@ Lõi truy xuất kho tri thức, dùng chung cho node chatbot và trang thử tr
     result.context      → đúng đoạn văn node đưa cho LLM (node_results)
     result.trace        → khoá "_trace" của node (trace_collector ghi vào chat_turn_logs.retrieved)
 
-2 luồng:
-  - chính sách (mọi category trừ promotion): hybrid `candidates` ứng viên → bỏ trùng (khớp tuyệt đối + gần giống)
+2 luồng (câu hỏi embed 1 lần cho mọi nhóm hãng / lần thử lại — chỉ rerank tách riêng):
+  - chính sách (mọi category trừ promotion): nhiều hãng → làm riêng từng hãng rồi gộp (mỗi hãng top_k, ngân sách
+    token và số ứng viên `candidates` chia đều); hybrid `candidates` ứng viên → bỏ trùng (khớp tuyệt đối + gần giống)
     → rerank → chọn theo điểm rerank: ≥ min_rerank, tối đa `max_per_url` chunk / trang, tối đa `top_k` chunk
-    (không chunk nào qua ngưỡng → 2 chunk đầu) → cắt theo ngân sách token context → gom theo hãng, đưa parent_text.
+    → cắt theo ngân sách token context → gom theo hãng, đưa parent_text. Không chunk nào qua ngưỡng: 1 hãng → 2 chunk
+    đầu; nhiều hãng → hãng đó không có chunk nào (context ghi "Không tìm thấy dữ liệu cho hãng"), chỉ khi KHÔNG hãng
+    nào qua ngưỡng mới lấy 2 chunk rerank cao nhất xét chung mọi hãng.
   - khuyến mãi (categories == ["promotion"]): hybrid `candidates` ứng viên → gom theo chương trình (url_id) → bỏ
-    chương trình admin ẩn → 5 chương trình đầu, thông tin có cấu trúc lấy từ flight_promotions.
+    chương trình admin ẩn → 5 chương trình đầu, thông tin có cấu trúc lấy từ flight_promotions. Không hãng / nhiều
+    hãng → tìm riêng từng hãng, mỗi hãng tối đa ceil(5 / số hãng) chương trình, hãng thiếu nhường suất cho hãng kia,
+    gộp xen kẽ theo điểm (tìm chung thì hãng nhiều bài khớp chiếm hết 5 suất).
 
 Tham số (RetrievalSettings) mặc định đọc từ .env (core/config.py: RAG_*). Ghi đè: retrieve(..., settings=…) cho 1 lần
 gọi, hoặc `with use_settings(…)` cho cả node chạy bên trong (script đánh giá so sánh nhiều cấu hình).
 Cấu hình cũ (candidates 30, top_k 6, max_per_url 99, near_dup_ratio 1.0, ngân sách lớn) chọn ĐÚNG như trước.
 Đọc: Qdrant (hybrid_search), model rerank, flight_promotions.
 """
+import asyncio
 import logging
+import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterator
@@ -30,10 +37,10 @@ from difflib import SequenceMatcher
 from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session, select
 
-from app.ai_orchestrator.rag.embeddings import arerank
+from app.ai_orchestrator.rag.embeddings import aembed_query, arerank
 from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES, hybrid_search
 from app.core import config
-from app.core.constants import ContextTag, now, now_str
+from app.core.constants import SUPPORTED_AIRLINES, ContextTag, now, now_str
 from app.database.database import engine
 from app.database.models.flight_promotion import FlightPromotion
 from app.services.data_pipeline.config import CHARS_PER_TOKEN
@@ -41,7 +48,7 @@ from app.services.data_pipeline.config import CHARS_PER_TOKEN
 logger = logging.getLogger(__name__)
 
 # ── chính sách ──
-POLICY_FALLBACK_CHUNKS = 2   # không chunk nào qua ngưỡng → vẫn đưa 2 chunk rerank cao nhất
+POLICY_FALLBACK_CHUNKS = 2   # không chunk nào qua ngưỡng (nhiều hãng: không hãng nào) → vẫn đưa 2 chunk rerank cao nhất
 # mỗi nhánh dense / sparse của hybrid_search lấy ít nhất chừng này điểm trước khi gộp RRF (= mặc định cũ của kb_search)
 MIN_PREFETCH = 40
 NON_WORD = re.compile(r"[\W_]+")             # chuẩn hoá trước khi so trùng: bỏ khoảng trắng, dấu câu
@@ -127,6 +134,18 @@ class RetrievalResult:
     # luồng khuyến mãi: (mã hãng, dòng flight_promotions) của các chương trình đưa vào context, theo thứ tự
     # → node dựng thẻ SHOW_PROMO_CARD (chương trình chưa có dòng flight_promotions không có thẻ)
     programs: list[tuple[str, FlightPromotion]] = field(default_factory=list)
+    # luồng chính sách: mã đoạn trong context ([VN-1], [VJ-2]…) → trang — final_response map dòng "NGUỒN:" của LLM
+    # sang thẻ SHOW_SOURCES. Theo thứ tự trong context (mỗi hãng: rerank cao trước)
+    refs: list["PolicyRef"] = field(default_factory=list)
+
+
+@dataclass
+class PolicyRef:
+    """1 đoạn trong context chính sách: mã LLM dẫn trong dòng NGUỒN → trang hiện ở thẻ nguồn."""
+    code: str                   # "VN-1" (không ngoặc)
+    airline: str
+    title: str
+    url: str
 
 
 async def retrieve(query: str, categories: list[str], airlines: list[str], scope: str | None = None,
@@ -145,41 +164,114 @@ async def retrieve(query: str, categories: list[str], airlines: list[str], scope
 
 async def _retrieve_policy(query: str, categories: list[str], airlines: list[str], scope: str | None,
                            settings: RetrievalSettings) -> RetrievalResult:
+    """Nhiều hãng (vd ["VN", "VJ"]) → tìm + rerank RIÊNG từng hãng (mỗi hãng top_k, ngân sách token chia đều) rồi
+    gộp: tìm chung thì hãng có nhiều trang khớp hơn chiếm hết top_k, hãng kia không còn chunk nào.
+    Hãng không có chunk qua min_rerank → không đưa chunk nào của hãng đó (đưa chunk điểm thấp thì LLM trả lời bằng
+    nội dung không liên quan); không hãng nào qua ngưỡng → _fallback_across_airlines.
+    0 / 1 hãng → 1 lần tìm như trước."""
     result = RetrievalResult(query=query, categories=categories, airlines=airlines, scope=scope, status="ok",
                              context="")
-    search = {"limit": settings.candidates, "candidates": max(MIN_PREFETCH, settings.candidates)}
+    groups = [[airline] for airline in airlines] if len(airlines) > 1 else [airlines]
+    multi_airline = len(groups) > 1
+    group_settings = _per_group_settings(settings, len(groups))
     try:
-        hits = await hybrid_search(query, categories, airlines, scope, **search)
-        if not hits and scope:                       # lọc phạm vi quá chặt → thử lại không lọc
-            result.scope = None
-            hits = await hybrid_search(query, categories, airlines, None, **search)
-        if not hits:
-            result.status, result.context, result.trace = "not_found", POLICY_NOT_FOUND, {"retrieved": []}
-            return result
-        unique = deduplicate(hits, settings.near_dup_ratio)
-        # rerank chấm điểm MỌI ứng viên (cùng 1 lần gọi model) → chọn đi dần theo thứ tự rerank
-        ranked_all = await arerank(query, [hit.payload["text"] for hit in unique], len(unique))
-        ranked = ranked_all[:settings.top_k]
-        chosen = fit_token_budget(choose_chunks(unique, ranked_all, settings), settings.context_max_tokens)
+        query_vector = await aembed_query(query)
+        picks = await asyncio.gather(*(
+            _pick_policy_chunks(query, query_vector, categories, group, scope, group_settings,
+                                fallback=not multi_airline)
+            for group in groups))
     except Exception:  # noqa: BLE001
         logger.exception("Policy retrieval lỗi")
         result.status, result.context = "error", POLICY_ERROR
         return result
 
-    all_scores = dict(ranked_all)
-    trace_scores = dict(ranked)                      # trace chỉ ghi điểm của top_k (như trước khi tách)
-    chosen_ids = {id(hit) for hit in chosen}
-    top = max((float(hit.score) for hit in unique), default=1.0) or 1.0
-    result.candidates = [_candidate(hit, top, all_scores.get(i), id(hit) in chosen_ids) for i, hit in enumerate(unique)]
-    result.trace = {"retrieved": [  # đọc bởi trace_collector — tab Trace ("dense" = điểm hybrid RRF, chuẩn hoá 0–1)
+    found = [pick for pick in picks if pick is not None]
+    if not found:
+        result.status, result.context, result.trace = "not_found", POLICY_NOT_FOUND, {"retrieved": []}
+        if scope and len(groups) == 1:
+            result.scope = None                     # đã thử lại không lọc phạm vi (như trước)
+        return result
+    if any(pick.scope != scope for pick in found):
+        result.scope = None                         # ít nhất 1 hãng phải bỏ lọc phạm vi mới ra kết quả
+    if multi_airline and not any(pick.chosen for pick in found):
+        _fallback_across_airlines(found, settings)
+    result.candidates, retrieved = [], []
+    for pick in found:
+        candidates, trace_rows = _pick_report(pick, group_settings)
+        result.candidates += candidates
+        retrieved += trace_rows
+    result.trace = {"retrieved": retrieved}
+    chosen = [hit for pick in found for hit in pick.chosen]
+    result.context, result.refs = _policy_context(query, scope, airlines, chosen)
+    return result
+
+
+@dataclass
+class _PolicyPick:
+    """Kết quả tìm + rerank + chọn chunk của 1 nhóm hãng."""
+    scope: str | None           # phạm vi thực sự dùng (None nếu đã bỏ lọc phạm vi)
+    unique: list                # ứng viên sau bỏ trùng, theo điểm hybrid
+    ranked_all: list[tuple[int, float]]
+    chosen: list
+
+
+async def _pick_policy_chunks(query: str, query_vector: list[float], categories: list[str], airlines: list[str],
+                              scope: str | None, settings: RetrievalSettings, fallback: bool) -> _PolicyPick | None:
+    """hybrid → bỏ trùng → rerank → chọn chunk. Không có ứng viên → None. Lỗi → ném (caller trả status=error).
+    fallback=False (nhiều hãng): không chunk nào qua ngưỡng → chosen rỗng (caller quyết định)."""
+    search = {"limit": settings.candidates, "candidates": max(MIN_PREFETCH, settings.candidates),
+              "query_vector": query_vector}
+    used_scope = scope
+    hits = await hybrid_search(query, categories, airlines, scope, **search)
+    if not hits and scope:                       # lọc phạm vi quá chặt → thử lại không lọc
+        used_scope = None
+        hits = await hybrid_search(query, categories, airlines, None, **search)
+    if not hits:
+        return None
+    unique = deduplicate(hits, settings.near_dup_ratio)
+    # rerank chấm điểm MỌI ứng viên (cùng 1 lần gọi model) → chọn đi dần theo thứ tự rerank
+    ranked_all = await arerank(query, [hit.payload["text"] for hit in unique], len(unique))
+    chosen = fit_token_budget(choose_chunks(unique, ranked_all, settings, fallback), settings.context_max_tokens)
+    return _PolicyPick(used_scope, unique, ranked_all, chosen)
+
+
+def _fallback_across_airlines(picks: list[_PolicyPick], settings: RetrievalSettings) -> None:
+    """Không hãng nào có chunk qua ngưỡng → POLICY_FALLBACK_CHUNKS chunk rerank cao nhất XÉT CHUNG mọi hãng (cùng 1
+    model rerank → điểm so được giữa các hãng), như luật 1 hãng. Ghi thẳng vào pick.chosen của hãng có chunk đó."""
+    ranked = [(score, pick, pick.unique[index])
+              for pick in picks for index, score in pick.ranked_all[:POLICY_FALLBACK_CHUNKS]]
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    best = ranked[:POLICY_FALLBACK_CHUNKS]
+    kept_ids = {id(hit) for hit in fit_token_budget([hit for _, _, hit in best], settings.context_max_tokens)}
+    for _score, pick, hit in best:
+        if id(hit) in kept_ids:
+            pick.chosen.append(hit)
+
+
+def _per_group_settings(settings: RetrievalSettings, group_count: int) -> RetrievalSettings:
+    """Mỗi hãng giữ top_k; ngân sách token context chia đều → tổng context không vượt RAG_CONTEXT_MAX_TOKENS;
+    ứng viên mỗi hãng = ceil(candidates / số hãng) → tổng số cặp đưa vào rerank như khi tìm 1 lần (rerank là bước
+    chậm nhất; 2 hãng × 50 cặp gấp đôi thời gian rerank)."""
+    if group_count <= 1:
+        return settings
+    return replace(settings, context_max_tokens=max(1, settings.context_max_tokens // group_count),
+                   candidates=math.ceil(settings.candidates / group_count))
+
+
+def _pick_report(pick: _PolicyPick, settings: RetrievalSettings) -> tuple[list[Candidate], list[dict]]:
+    """(ứng viên cho playground, dòng trace cho chat_turn_logs.retrieved) của 1 nhóm hãng."""
+    all_scores = dict(pick.ranked_all)
+    trace_scores = dict(pick.ranked_all[:settings.top_k])    # trace chỉ ghi điểm của top_k (như trước khi tách)
+    chosen_ids = {id(hit) for hit in pick.chosen}
+    top = max((float(hit.score) for hit in pick.unique), default=1.0) or 1.0
+    candidates = [_candidate(hit, top, all_scores.get(i), id(hit) in chosen_ids) for i, hit in enumerate(pick.unique)]
+    trace_rows = [  # đọc bởi trace_collector — tab Trace ("dense" = điểm hybrid RRF, chuẩn hoá 0–1)
         {"chunk_id": str(hit.id), "airline": (hit.payload or {}).get("airline"),
          "section": (hit.payload or {}).get("section"), "url": (hit.payload or {}).get("source_url"),
          "category": (hit.payload or {}).get("category"), "dense": round(float(hit.score) / top, 4),
          "rerank": round(trace_scores[i], 4) if i in trace_scores else None, "used": id(hit) in chosen_ids}
-        for i, hit in enumerate(unique)]}
-    result.context = _policy_context(query, scope, airlines, chosen)
-    return result
-
+        for i, hit in enumerate(pick.unique)]
+    return candidates, trace_rows
 
 def deduplicate(hits: list, near_dup_ratio: float = 1.0) -> list:
     """Bỏ trùng trước khi rerank, giữ hit đứng trước (điểm hybrid cao hơn). Cùng đoạn văn hay xuất hiện ở nhiều
@@ -219,9 +311,11 @@ def _near_same(a: str, b: str, ratio: float) -> bool:
     return matcher.real_quick_ratio() >= ratio and matcher.quick_ratio() >= ratio and matcher.ratio() >= ratio
 
 
-def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: RetrievalSettings) -> list:
+def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: RetrievalSettings,
+                  fallback: bool = True) -> list:
     """Theo thứ tự rerank: điểm ≥ min_rerank, mỗi trang tối đa max_per_url chunk, tối đa top_k chunk.
-    (max_per_url lớn → đúng như cũ: các chunk ≥ ngưỡng trong top_k vị trí đầu.)"""
+    (max_per_url lớn → đúng như cũ: các chunk ≥ ngưỡng trong top_k vị trí đầu.)
+    Không chunk nào qua ngưỡng: fallback → POLICY_FALLBACK_CHUNKS chunk đầu; không fallback → []."""
     chosen: list = []
     per_url: Counter = Counter()
     for index, score in ranked:
@@ -232,7 +326,9 @@ def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: Retri
             continue
         per_url[url] += 1
         chosen.append(unique[index])
-    return chosen or [unique[i] for i, _ in ranked[:POLICY_FALLBACK_CHUNKS]]
+    if chosen or not fallback:
+        return chosen
+    return [unique[i] for i, _ in ranked[:POLICY_FALLBACK_CHUNKS]]
 
 
 def fit_token_budget(chosen: list, max_tokens: int) -> list:
@@ -262,8 +358,8 @@ def _context_text(payload: dict) -> str:
     return payload.get("parent_text") or payload.get("text") or ""
 
 
-def _policy_context(query: str, scope: str | None, airlines: list[str], chosen: list) -> str:
-    """Đoạn văn đưa LLM: gom chunk theo hãng, mỗi đoạn cha chỉ 1 lần, kèm nguồn.
+def _policy_context(query: str, scope: str | None, airlines: list[str], chosen: list) -> tuple[str, list[PolicyRef]]:
+    """(đoạn văn đưa LLM, mã đoạn → trang). Gom chunk theo hãng, mỗi đoạn cha chỉ 1 lần, kèm nguồn.
     `scope` là phạm vi node phát hiện từ câu hỏi (ghi chú cho LLM), không phải phạm vi lọc cuối cùng."""
     grouped, used_contexts = defaultdict(list), set()
     for hit in chosen:
@@ -281,6 +377,7 @@ def _policy_context(query: str, scope: str | None, airlines: list[str], chosen: 
         missing = set(airlines) - set(grouped)
         if missing:
             lines.append(f"(Không tìm thấy dữ liệu cho hãng: {', '.join(sorted(missing))} — nói rõ với khách.)")
+    refs: list[PolicyRef] = []
     for airline, items in grouped.items():
         lines.append(f"\n▶ HÃNG {airline}:")
         for i, payload in enumerate(items, 1):
@@ -288,7 +385,10 @@ def _policy_context(query: str, scope: str | None, airlines: list[str], chosen: 
             note = CATEGORY_NOTE.get(payload.get("category"), "")
             lines.append(f"  [{airline}-{i}] {where}{f' ({note})' if note else ''}\n  {_context_text(payload)}"
                          f"\n  Nguồn: {payload.get('source_url', '')}")
-    return "\n".join(lines)
+            refs.append(PolicyRef(code=f"{airline}-{i}", airline=airline,
+                                  title=payload.get("title") or payload.get("section") or "",
+                                  url=payload.get("source_url") or ""))
+    return "\n".join(lines), refs
 
 
 # ── khuyến mãi ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -302,18 +402,30 @@ def load_promotions(url_ids: list[int]) -> dict[int, FlightPromotion]:
 
 async def _retrieve_promotions(query: str, airlines: list[str], top_k: int,
                                settings: RetrievalSettings) -> RetrievalResult:
+    """1 hãng → 1 lần tìm như trước. Không hãng / nhiều hãng → tìm riêng từng hãng rồi chia suất (_merge_programs)."""
     result = RetrievalResult(query=query, categories=list(PROMO_CATEGORIES), airlines=airlines, scope=None,
                              status="ok", context="")
+    groups = [airlines] if len(airlines) == 1 else [[airline] for airline in (airlines or SUPPORTED_AIRLINES)]
+    search = {"limit": settings.candidates, "candidates": max(MIN_PREFETCH, settings.candidates)}
     try:
-        hits = await hybrid_search(query, PROMO_CATEGORIES, airlines, limit=settings.candidates,
-                                   candidates=max(MIN_PREFETCH, settings.candidates))
-        order, chunks = _group_by_program(hits)
-        promos = await run_in_threadpool(load_promotions, order) if order else {}
-        order = _drop_hidden(order, promos)[:top_k]
+        query_vector = await aembed_query(query)
+        hit_lists = await asyncio.gather(*(
+            hybrid_search(query, PROMO_CATEGORIES, group, query_vector=query_vector, **search) for group in groups))
+        grouped = [_group_by_program(hits) for hits in hit_lists]
+        all_ids = [uid for group_order, _ in grouped for uid in group_order]
+        promos = await run_in_threadpool(load_promotions, all_ids) if all_ids else {}
+        orders = [_drop_hidden(group_order, promos) for group_order, _ in grouped]
     except Exception:  # noqa: BLE001
         logger.exception("Promo retrieval lỗi")
         result.status, result.context = "error", PROMO_ERROR
         return result
+
+    hits = [hit for group_hits in hit_lists for hit in group_hits]
+    chunks = {uid: payloads for _, group_chunks in grouped for uid, payloads in group_chunks.items()}
+    if len(orders) == 1:
+        order = orders[0][:top_k]
+    else:
+        order = _merge_programs(orders, _program_scores(hits), top_k)
 
     used_url_ids = set(order)
     top = max((float(hit.score) for hit in hits), default=1.0) or 1.0
@@ -352,6 +464,35 @@ def _group_by_program(hits: list) -> tuple[list[int], dict[int, list[dict]]]:
 
 def _drop_hidden(order: list[int], promos: dict[int, FlightPromotion]) -> list[int]:
     return [uid for uid in order if not (promos.get(uid) and promos[uid].hidden)]
+
+
+def _program_scores(hits: list) -> dict[int, float]:
+    """url_id → điểm hybrid cao nhất trong các chunk của chương trình."""
+    scores: dict[int, float] = {}
+    for hit in hits:
+        uid = (hit.payload or {}).get("url_id")
+        if uid is not None:
+            scores[uid] = max(scores.get(uid, float("-inf")), float(hit.score))
+    return scores
+
+
+def _merge_programs(orders: list[list[int]], scores: dict[int, float], top_k: int) -> list[int]:
+    """Chia top_k suất cho các hãng: mỗi hãng tối đa ceil(top_k / số hãng); hãng không đủ chương trình → suất thừa
+    nhường cho hãng có chương trình kế tiếp điểm cao nhất. Gộp xen kẽ: vòng 1 = chương trình tốt nhất của mỗi hãng
+    (xếp theo điểm), vòng 2 = chương trình thứ 2…; cắt ở top_k (vòng cuối thiếu suất → bỏ chương trình điểm thấp)."""
+    quota = math.ceil(top_k / len(orders))
+    taken = [min(len(order), quota) for order in orders]
+    while sum(taken) < top_k:
+        open_groups = [i for i, order in enumerate(orders) if taken[i] < len(order)]
+        if not open_groups:
+            break
+        best = max(open_groups, key=lambda i: scores.get(orders[i][taken[i]], 0.0))
+        taken[best] += 1
+    merged: list[int] = []
+    for round_index in range(max(taken, default=0)):
+        row = [order[round_index] for order, count in zip(orders, taken) if round_index < count]
+        merged += sorted(row, key=lambda uid: scores.get(uid, 0.0), reverse=True)
+    return merged[:top_k]
 
 
 def _format_day(day) -> str:

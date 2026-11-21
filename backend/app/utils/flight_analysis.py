@@ -1,8 +1,12 @@
 """
 utils/flight_analysis.py
 Chuyển đổi dữ liệu JSON chuyến bay thành dạng Text cấu trúc để làm Context cho LLM.
+Giá: VND (flight_parser đã đổi từ USD). "price" là TỔNG mọi khách → in giá/người (tổng ÷ số khách, như bộ lọc
+max_price và thẻ vé) + giá tổng; số khách do node truyền vào (search_filters).
 """
 from datetime import datetime, timezone
+
+from app.utils.flight_view import flight_key, price_per_person
 
 def _fmt_price(p) -> str:
     """Định dạng giá tiền: 1500000 -> 1.500.000"""
@@ -24,7 +28,17 @@ def _fmt_dt(dt_str: str) -> str:
         # Fallback nếu format lỗi nhưng vẫn giữ lại thông tin
         return str(dt_str).replace("T", " ")
 
-def format_flights_to_text(parsed_flights: list) -> str:
+def _price_text(flight: dict, passengers: int) -> str:
+    """'1.590.000 VND/người' hoặc '~1.590.000 VND/người (tổng 3.180.000 VND cho 2 khách)'."""
+    currency = flight.get('currency') or 'VND'
+    total = flight.get('price', 0)
+    if passengers <= 1:
+        return f"{_fmt_price(total)} {currency}/người"
+    per_person = price_per_person(float(total or 0), passengers)
+    return f"~{_fmt_price(round(per_person))} {currency}/người (tổng {_fmt_price(total)} {currency} cho {passengers} khách)"
+
+
+def format_flights_to_text(parsed_flights: list, passengers: int = 1) -> str:
     """
     Biến danh sách vé đã được làm sạch thành chuỗi văn bản chuẩn mực 
     để cung cấp cho LLM sinh câu trả lời.
@@ -39,7 +53,7 @@ def format_flights_to_text(parsed_flights: list) -> str:
             flight_id = f.get('id') or str(idx)
             currency = f.get('currency') or 'VND'
             
-            price_str = f"{_fmt_price(f.get('price', 0))} {currency}"
+            price_str = _price_text(f, passengers)
             base_str = f"{_fmt_price(f.get('basePrice', 0))} {currency}"
             tax_str = f"{_fmt_price(f.get('taxAndFees', 0))} {currency}"
             
@@ -47,7 +61,7 @@ def format_flights_to_text(parsed_flights: list) -> str:
             
             blocks = [
                 f"=== [VÉ: {flight_id} của Hãng bay: {', '.join(airlines)}] ===",
-                f"- Giá tổng cộng: {price_str} (Giá gốc: {base_str} | Thuế/Phí: {tax_str})",
+                f"- Giá: {price_str} (tổng gồm giá vé cơ bản {base_str} | thuế/phí {tax_str})",
                 f"- Hạng vé: {f.get('cabin') or 'N/A'} (Gói: {f.get('fareOption') or 'N/A'})",
                 f"- Ghế trống hiện tại: {f.get('bookableSeats') or 'N/A'} ghế",
                 f"- Hành lý xách tay: {f.get('cabinBaggage') or 'N/A'} | Ký gửi: {f.get('checkedBaggage') or 'N/A'}",
@@ -105,6 +119,7 @@ def build_analysis_context(
     target_flights: list[str] | None = None,
     target_airlines: list[str] | None = None,
     target_offer_ids: list[str] | None = None,
+    passengers: int = 1,
 ) -> str:
     """
     Hàm cực kỳ quan trọng cho Intent 'ANALYZE_FLIGHTS'.
@@ -118,7 +133,7 @@ def build_analysis_context(
         matched_offers = [f for f in flights if f.get("id") in targets_id_set or f.get("offerId") in targets_id_set]
         
         if matched_offers:
-            sections.append(f"[CHI TIẾT {len(matched_offers)} VÉ ĐƯỢC CHỌN ĐỂ SO SÁNH]\n" + format_flights_to_text(matched_offers))
+            sections.append(f"[CHI TIẾT {len(matched_offers)} VÉ ĐƯỢC CHỌN ĐỂ SO SÁNH]\n" + format_flights_to_text(matched_offers, passengers))
         else:
             sections.append(f"[KHÔNG TÌM THẤY]: Không có dữ liệu cho các mã hệ thống {target_offer_ids}.")
         return "\n\n".join(sections)
@@ -138,20 +153,22 @@ def build_analysis_context(
                 if key not in seen:
                     seen.add(key)
                     examples.append(f)
-            sections.append("[VÉ ĐẠI DIỆN RẺ NHẤT CỦA CÁC HÃNG]\n" + format_flights_to_text(examples))
+            sections.append("[VÉ ĐẠI DIỆN RẺ NHẤT CỦA CÁC HÃNG]\n" + format_flights_to_text(examples, passengers))
 
     # 3. Nếu khách hàng hỏi mã chuyến bay cụ thể (VD: VN123)
     if target_flights:
+        # so số hiệu đã chuẩn hoá (VJ805 = VJ0805 — Duffel giữ số 0 đầu, khách / model hay bỏ); id offer (/resume)
         targets_upper = {fn.strip().upper().replace(" ", "").replace("-", "") for fn in target_flights}
+        target_keys = {flight_key(fn) for fn in target_flights} - {None}
         matched: list[dict] = []
         for f in flights:
             for it in (f.get("itineraries") or []):
                 fn = (it.get("flightNumber") or "").strip().upper().replace(" ", "")
-                if fn in targets_upper:
+                if fn in targets_upper or flight_key(fn) in target_keys or f.get("id") in target_flights:
                     matched.append(f)
                     break
         if matched:
-            sections.append(f"[CHI TIẾT CÁC CHUYẾN BAY: {', '.join(target_flights)}]\n" + format_flights_to_text(matched))
+            sections.append(f"[CHI TIẾT CÁC CHUYẾN BAY: {', '.join(target_flights)}]\n" + format_flights_to_text(matched, passengers))
         else:
             sections.append(f"[KHÔNG TÌM THẤY]: Không có dữ liệu cho mã chuyến {target_flights}.")
 
@@ -168,9 +185,9 @@ def build_analysis_context(
 
         lines = [f"[TÓM TẮT: Hệ thống đang giữ {total} chuyến bay]"]
         if cheapest:
-            lines.append(f"- Rẻ nhất: {_fmt_price(cheapest['price'])} {cheapest.get('currency', 'VND')} ({', '.join(cheapest.get('airlines') or [])})")
+            lines.append(f"- Rẻ nhất: {_price_text(cheapest, passengers)} ({', '.join(cheapest.get('airlines') or [])})")
         if fastest and fastest != cheapest:
-            lines.append(f"- Bay thẳng rẻ nhất: {_fmt_price(fastest['price'])} {fastest.get('currency', 'VND')} ({', '.join(fastest.get('airlines') or [])})")
+            lines.append(f"- Bay thẳng rẻ nhất: {_price_text(fastest, passengers)} ({', '.join(fastest.get('airlines') or [])})")
         sections.append("\n".join(lines))
 
     return "\n\n".join(sections)

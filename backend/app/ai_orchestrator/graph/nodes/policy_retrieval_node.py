@@ -19,18 +19,18 @@ Lỗi bản cũ:
 Đợt admin 4: lõi tìm + rerank + dựng context tách sang rag/retrieval.py (dùng chung với trang thử truy vấn
 của admin). Node chỉ còn: đọc task → dựng câu truy vấn, hãng, phạm vi → retrieve() → trả node_results.
 
-Generative UI (đợt A-1): các trang chứa chunk ĐÃ đưa cho LLM → thẻ SHOW_SOURCES (tối đa 3, bỏ trùng URL).
+Generative UI: node KHÔNG tự gửi SHOW_SOURCES nữa — ghi policy_sources (mã đoạn [VN-1]… → trang) vào state,
+final_response chọn thẻ nguồn theo dòng "NGUỒN:" LLM viết (chỉ trang LLM thực sự dùng — rag/sources.py).
 """
 
 import logging
+from dataclasses import asdict
 
 from app.ai_orchestrator.graph.state import ChatState
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
-from app.ai_orchestrator.rag.sources import sources_from_candidates
-from app.core.constants import SUPPORTED_AIRLINES_SET
+from app.core.constants import SUPPORTED_AIRLINES, SUPPORTED_AIRLINES_SET
 from app.core.enums import ChatIntent
-from app.schemas.ui_actions import new_sources
 from app.utils.helpers import consume_task, intent_of
 
 logger = logging.getLogger(__name__)
@@ -41,9 +41,16 @@ def _current_task(state: ChatState):
 
 
 def _target_airlines(task, state: ChatState) -> list[str]:
+    """Hãng của CHÍNH câu hỏi: entities của task → action_targets.compare_airlines. Không có → mọi hãng hỗ trợ
+    (VN, VJ — retrieval tìm riêng từng hãng rồi gộp).
+
+    KHÔNG lấy search_filters.preferred_airlines: đó là bộ lọc panel vé của lượt trước — khách đang lọc "chỉ VN" rồi hỏi
+    "hành lý xách tay được bao nhiêu kg" thì vẫn phải trả lời cả 2 hãng, không âm thầm chỉ tìm VN."""
     ent = task.entities if task else None
-    raw = ((ent.compare_airlines or ent.preferred_airlines) if ent else None)         or (state.get("action_targets") or {}).get("compare_airlines")         or (state.get("search_filters") or {}).get("preferred_airlines") or []
-    return sorted({a.upper() for a in raw if a and a.upper() in SUPPORTED_AIRLINES_SET})
+    raw = ((ent.compare_airlines or ent.preferred_airlines) if ent else None) \
+        or (state.get("action_targets") or {}).get("compare_airlines") or []
+    airlines = sorted({airline.upper() for airline in raw if airline and airline.upper() in SUPPORTED_AIRLINES_SET})
+    return airlines or list(SUPPORTED_AIRLINES)
 
 
 def build_query(task, state: ChatState) -> str:
@@ -63,7 +70,6 @@ async def policy_retrieval_node(state: ChatState) -> dict:
     output = {"node_results": [result.context], "tasks": remaining}
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
-    sources = sources_from_candidates(result.candidates) if result.status == "ok" else []
-    if sources:
-        output["ui_actions"] = [new_sources(sources)]
+    if result.status == "ok" and result.refs:
+        output["policy_sources"] = [asdict(ref) for ref in result.refs]
     return output

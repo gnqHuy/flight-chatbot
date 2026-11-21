@@ -19,7 +19,21 @@ def get_env(name: str, default: str | None = None, required: bool = False) -> st
 
 OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
 CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-4o-mini")
+# 1 → final_response_node log (INFO) đủ input gửi LLM mỗi lượt: context, known_info, history (không cắt). chat_turn_logs
+# chỉ lưu final_context = node_results đã cắt, thiếu ghi chú giao diện / known_info / history. Mặc định tắt (log dài).
+DEBUG_FINAL_PROMPT = get_env("DEBUG_FINAL_PROMPT", default="0").strip() == "1"
 JUDGE_MODEL = get_env("JUDGE_MODEL", default="gpt-4o")
+
+# ── model extract_intent (ai_orchestrator/llm/local_extract.py) ──
+# llamacpp = Qwen finetune chạy local bằng llama-server, lỗi → fallback CHAT_MODEL; openai = chỉ CHAT_MODEL (mặc định,
+# để máy chưa bật llama-server chạy như cũ)
+EXTRACT_PROVIDERS = ("openai", "llamacpp")
+EXTRACT_PROVIDER = get_env("EXTRACT_PROVIDER", default="openai").strip().lower()
+if EXTRACT_PROVIDER not in EXTRACT_PROVIDERS:
+    raise ValueError(f"EXTRACT_PROVIDER='{EXTRACT_PROVIDER}' không hợp lệ — chọn {' | '.join(EXTRACT_PROVIDERS)}")
+# gốc server, không kèm /completion. 127.0.0.1 chứ không localhost: Windows thử IPv6 ::1 trước → chậm ~2 s mỗi request
+LLAMACPP_URL = get_env("LLAMACPP_URL", default="http://127.0.0.1:8080").rstrip("/")
+LLAMACPP_TIMEOUT = float(get_env("LLAMACPP_TIMEOUT", default="10"))    # giây; quá → fallback OpenAI cho lượt đó
 
 # ── truy xuất kho tri thức (rag/retrieval.py) — đổi qua .env để thử cấu hình, script đánh giá ghi đè từng lần chạy ──
 RAG_CANDIDATES = int(get_env("RAG_CANDIDATES", default="50"))            # ứng viên hybrid đưa vào rerank (trước: 30)
@@ -31,6 +45,9 @@ RAG_CONTEXT_MAX_TOKENS = int(get_env("RAG_CONTEXT_MAX_TOKENS", default="6000")) 
 # 1.0 = chỉ bỏ trùng khớp tuyệt đối (như trước)
 RAG_NEAR_DUP_RATIO = float(get_env("RAG_NEAR_DUP_RATIO", default="0.9"))
 DUFFEL_ACCESS_TOKEN = get_env("DUFFEL_ACCESS_TOKEN", required=True)
+# Duffel trả giá bằng USD (đã kiểm tra 11/2026: SGN–BKK, HAN–DAD đều USD) → flight_parser đổi sang VND lúc parse, để
+# max_price (VNĐ, do extract ghi), thẻ vé và câu trả lời của bot cùng 1 đơn vị. Tỷ giá cố định (không gọi API tỷ giá).
+USD_TO_VND_RATE = float(get_env("USD_TO_VND_RATE", default="25450"))
 SECRET_KEY = get_env("SECRET_KEY", required=True)
 
 DATABASE_URL = get_env("DATABASE_URL") or get_env("BACKEND_DATABASE_URL", required=True)

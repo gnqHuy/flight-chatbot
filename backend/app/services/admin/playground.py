@@ -11,6 +11,7 @@ from dataclasses import asdict
 from app.ai_orchestrator.graph.nodes import final_response_node
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
+from app.ai_orchestrator.rag.sources import split_sources_line
 from app.core.config import CHAT_MODEL
 from app.services.tracing.trace_collector import PRICES
 
@@ -45,11 +46,14 @@ def _scope_filter(query: str, scope: str) -> str | None:
 
 
 async def _answer(query: str, context: str) -> dict:
-    """Câu trả lời của LLM chatbot trên đúng context này (không lịch sử, không bộ lọc tìm vé) + token / chi phí."""
+    """Câu trả lời của LLM chatbot trên đúng context này (không lịch sử, không bộ lọc tìm vé) + token / chi phí.
+    Dòng "NGUỒN:" (mã đoạn LLM dẫn) tách khỏi text như chatbot, trả riêng ở cited_sources (None = LLM quên dòng này)."""
     started = time.perf_counter()
     message = await final_response_node.generate_reply(context, query)
     tokens_in, tokens_out = token_usage(message)
-    return {"text": message.content, "tokens_in": tokens_in, "tokens_out": tokens_out,
+    sources_line = split_sources_line(message.content)
+    return {"text": sources_line.reply, "cited_sources": sources_line.codes,
+            "tokens_in": tokens_in, "tokens_out": tokens_out,
             "cost_usd": round(token_cost(tokens_in, tokens_out), 6), "model": CHAT_MODEL, "latency_ms": _ms_since(started)}
 
 
