@@ -8,11 +8,13 @@ thẻ vé, khối trạng thái, câu trả lời của bot) chỉ thấy VND: "
 "currency" = "VND". Giữ kèm "originalPrice" + "originalCurrency" = total_amount / total_currency của Duffel (tổng mọi
 khách, tiền tệ gốc — KHÔNG phải "giá gốc" chưa thuế, cái đó là basePrice). "passengers" = số khách trong offer.
 Vé đã lưu Redis trước khi đổi (USD, thiếu originalPrice) → is_current_format() = False → coi như hết hạn, tìm lại.
+Điều kiện vé (offer.conditions Duffel): "changeCondition" / "refundCondition" = {"allowed": bool, "penalty": VND | None}
+hoặc None (hãng không trả dữ liệu) — bảng so sánh (utils/comparison_table.py) hiện "Được / Có phí … / Không / —".
+Chặng: "aircraft" = mã IATA (như cũ), "aircraftName" = tên đầy đủ (vd "Airbus A321neo").
 """
-from datetime import datetime, timezone
+from datetime import datetime
 import logging
 from app.core.config import USD_TO_VND_RATE
-from app.core.constants import SUPPORTED_AIRLINES
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,20 @@ def is_current_format(flight: dict) -> bool:
 
 def to_vnd(amount: float, rate: float) -> int:
     return int(round(amount * rate))
+
+
+def ticket_condition(raw_offer: dict, key: str) -> dict | None:
+    """offer.conditions[key] ("change_before_departure" / "refund_before_departure") → {"allowed", "penalty" (VND)}.
+    Duffel null = hãng không cung cấp → None (bảng hiện "—", KHÔNG suy ra "không được")."""
+    condition = (raw_offer.get("conditions") or {}).get(key)
+    if not isinstance(condition, dict) or condition.get("allowed") is None:
+        return None
+    penalty = None
+    amount = condition.get("penalty_amount")
+    rate = TO_VND.get((condition.get("penalty_currency") or "").upper())
+    if amount is not None and rate is not None:
+        penalty = to_vnd(float(amount), rate)
+    return {"allowed": bool(condition["allowed"]), "penalty": penalty}
 
 def _safe_get(obj: dict, *keys, default=None):
     """
@@ -134,6 +150,7 @@ def format_duffel_flight_display(raw_offer: dict, lang: str = "vi") -> dict | No
                     "isCodeshare": is_codeshare,
                     "flightNumber": f"{carrier_code}{seg.get('marketing_carrier_flight_number', '')}",
                     "aircraft": _safe_get(seg, "aircraft", "iata_code", default="N/A"),
+                    "aircraftName": _safe_get(seg, "aircraft", "name"),
                     "duration": _parse_duration(seg.get("duration", "")),
                     "layoverTime": layover_time,
                     "cabin": (seg_pax.get("cabin_class") or cabin).upper(),
@@ -185,6 +202,8 @@ def format_duffel_flight_display(raw_offer: dict, lang: str = "vi") -> dict | No
             "validatingAirline": validating_airline,
             "checkedBaggage": checked_str,
             "cabinBaggage": cabin_str,
+            "changeCondition": ticket_condition(raw_offer, "change_before_departure"),
+            "refundCondition": ticket_condition(raw_offer, "refund_before_departure"),
             "airlines": sorted(list(all_airlines)),
             "itineraries": parsed_itineraries
         }

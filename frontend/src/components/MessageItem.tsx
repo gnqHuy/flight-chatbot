@@ -63,12 +63,14 @@ const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTypi
                 components={{
                   p: ({ node, ...props }) => <p className="mb-3 last:mb-0" {...props} />,
                   strong: ({ node, ...props }) => <strong className="font-semibold" {...props} />,
+                  // link nguồn chính sách (final-v2: "([Vietnam Airlines](url))") → luôn mở tab mới; props trước để
+                  // target / rel không bị ghi đè
                   a: ({ node, ...props }) => (
                     <a
+                      {...props}
                       target="_blank"
                       rel="noopener noreferrer"
                       className={`break-all underline underline-offset-2 ${isUser ? 'text-blue-200 hover:text-white' : 'text-primary hover:text-primary-hover'}`}
-                      {...props}
                     />
                   ),
                   ul: ({ node, ...props }) => <ul className="mb-3 list-outside list-disc pl-5" {...props} />,

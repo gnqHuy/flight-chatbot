@@ -120,10 +120,14 @@ def promo_card_item(promo: FlightPromotion, airline: str) -> PromoCardItem:
                          routes=list(promo.routes or []), url=promo.url)
 
 
+# thẻ của dòng gợi ý khuyến mãi khớp chặng (search_flights) — graph/response_templates.py nhận ra thẻ này
+PROMO_HINT_TAG = "[THÔNG TIN GỢI Ý KHÁCH HÀNG VỀ KHUYẾN MÃI]"
+
+
 def promo_hint(matches: list[MatchedPromo]) -> str:
     """1 dòng cho LLM: có khuyến mãi khớp, ĐÃ hiển thị thành thẻ → chỉ nhắc khéo 1 câu, không liệt kê lại."""
     names = "; ".join(f"{match.airline}: {match.promo.promo_name}" for match in matches)
-    return (f"[THÔNG TIN GỢI Ý KHÁCH HÀNG VỀ KHUYẾN MÃI]: Có {len(matches)} khuyến mãi khớp chặng / ngày bay của khách "
+    return (f"{PROMO_HINT_TAG}: Có {len(matches)} khuyến mãi khớp chặng / ngày bay của khách "
             f"({names}) — ĐÃ hiển thị thành thẻ ở đầu danh sách vé. Chỉ nhắc khéo 1 câu, KHÔNG liệt kê lại mã, "
             "mức giảm, điều kiện.")
 

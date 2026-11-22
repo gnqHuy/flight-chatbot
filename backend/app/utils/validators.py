@@ -3,11 +3,26 @@ utils/validators.py
 Module kiểm tra tính hợp lệ của dữ liệu đầu vào (Validation) trước khi gọi các Service (Duffel API, Qdrant).
 Được thiết kế cho kiến trúc Modular Monolith và hỗ trợ Generative UI.
 """
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Tuple, List, Dict, Optional
 
 from app.core.constants import SUPPORTED_AIRLINES, SUPPORTED_AIRLINES_SET
 from app.core.constants import now
+
+# Câu lỗi validation (node_results của search_flights, không có thẻ). Đặt tên để graph/response_templates.py nhận ra
+# từng loại lỗi → câu trả lời soạn sẵn (final-v1). Đổi câu chữ ở đây = đổi cả nhận dạng bên đó.
+MISSING_INFO_PREFIX = "Khách chưa cung cấp đủ "
+NO_ADULT = "Mỗi lượt tìm kiếm bắt buộc phải có ít nhất 1 người lớn."
+NEED_CHILD_AGE = "Cần xác nhận lại độ tuổi chính xác của trẻ em để áp dụng giá vé ưu đãi nhất."
+TOO_MANY_PASSENGERS = "Vượt quá số khách. Hệ thống chỉ hỗ trợ đặt tối đa 9 khách. Vui lòng liên hệ bộ phận đoàn."
+INFANTS_OVER_ADULTS = "Số lượng trẻ sơ sinh (infants) không được vượt quá số lượng người lớn (adults)."
+MISSING_RETURN_DATE = "Khách muốn bay khứ hồi nhưng chưa cung cấp ngày về."
+UNSUPPORTED_AIRLINE_PREFIX = "Hệ thống không hỗ trợ hãng bay "
+DEPARTURE_IN_PAST = "Ngày đi (departure_date) nằm trong quá khứ."
+RETURN_IN_PAST = "Ngày về (return_date) nằm trong quá khứ."
+RETURN_BEFORE_DEPARTURE = "Ngày về không được phép diễn ra trước ngày đi."
+BAD_DATE_FORMAT = "Định dạng ngày tháng không hợp lệ (phải là YYYY-MM-DD)."
+
 
 def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]:
     """
@@ -38,34 +53,34 @@ def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]
 
     if missing_fields:
         missing_str = ", ".join(missing_fields)
-        raw_errors.append(f"Khách chưa cung cấp đủ {missing_str}.")
+        raw_errors.append(f"{MISSING_INFO_PREFIX}{missing_str}.")
 
     # 2. Logic hành khách
     total_passengers = adults + children + infants
 
     if adults < 1:
-        raw_errors.append("Mỗi lượt tìm kiếm bắt buộc phải có ít nhất 1 người lớn.")
+        raw_errors.append(NO_ADULT)
         state_updates["adults"] = 1 
 
     # Không kèm has_kids: prompt extract để children/infants = null khi cần hỏi lại tuổi
     if need_age_confirmation:
-        raw_errors.append("Cần xác nhận lại độ tuổi chính xác của trẻ em để áp dụng giá vé ưu đãi nhất.")
+        raw_errors.append(NEED_CHILD_AGE)
     
     if total_passengers > 9:
-        raw_errors.append("Vượt quá số khách. Hệ thống chỉ hỗ trợ đặt tối đa 9 khách. Vui lòng liên hệ bộ phận đoàn.")
+        raw_errors.append(TOO_MANY_PASSENGERS)
     
     if infants > adults:
-        raw_errors.append("Số lượng trẻ sơ sinh (infants) không được vượt quá số lượng người lớn (adults).")
+        raw_errors.append(INFANTS_OVER_ADULTS)
         state_updates["infants"] = 0 
 
     # 3. Logic khứ hồi
     if round_trip and not return_date:
-        raw_errors.append("Khách muốn bay khứ hồi nhưng chưa cung cấp ngày về.")
+        raw_errors.append(MISSING_RETURN_DATE)
     
     # 4. Hãng bay
     for airline in preferred_airlines:
         if airline and airline != "CLEAR" and airline.upper() not in SUPPORTED_AIRLINES_SET:
-            raw_errors.append(f"Hệ thống không hỗ trợ hãng bay '{airline}'. "
+            raw_errors.append(f"{UNSUPPORTED_AIRLINE_PREFIX}'{airline}'. "
                               f"Chỉ hỗ trợ {', '.join(SUPPORTED_AIRLINES)}.")
             state_updates["preferred_airlines"] = "CLEAR"
 
@@ -76,20 +91,20 @@ def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]
             today = now()
             
             if dep_dt.date() < today.date():
-                raw_errors.append("Ngày đi (departure_date) nằm trong quá khứ.")
+                raw_errors.append(DEPARTURE_IN_PAST)
                 state_updates["departure_date"] = "CLEAR"
                 
             if return_date:
                 ret_dt = datetime.strptime(return_date, "%Y-%m-%d")
                 if ret_dt.date() < today.date():
-                    raw_errors.append("Ngày về (return_date) nằm trong quá khứ.")
+                    raw_errors.append(RETURN_IN_PAST)
                     state_updates["return_date"] = "CLEAR"
                 if ret_dt.date() < dep_dt.date():
-                    raw_errors.append("Ngày về không được phép diễn ra trước ngày đi.")
+                    raw_errors.append(RETURN_BEFORE_DEPARTURE)
                     state_updates["return_date"] = "CLEAR"
                 
         except ValueError:
-            raw_errors.append("Định dạng ngày tháng không hợp lệ (phải là YYYY-MM-DD).")
+            raw_errors.append(BAD_DATE_FORMAT)
             state_updates["departure_date"] = "CLEAR"
             if return_date:
                 state_updates["return_date"] = "CLEAR"

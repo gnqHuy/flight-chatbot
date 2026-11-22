@@ -28,6 +28,9 @@ from app.utils.validators import validate_flight_params
 
 logger = logging.getLogger(__name__)
 PROMO_PANEL = "flight_panel"
+# ghi chú cho bước trả lời — graph/response_templates.py nhận ra đúng chuỗi này (đổi chữ = đổi cả bên đó)
+NOT_FOUND_NOTE = f"{ContextTag.SYS_NOT_FOUND}: Không tìm thấy chuyến bay hợp lệ nào."
+SEARCH_ERROR_NOTE = f"{ContextTag.SYS_ERROR}: Lỗi kết nối hệ thống."
 
 
 async def search_flights_node(state: ChatState) -> dict:
@@ -72,10 +75,10 @@ async def search_flights_node(state: ChatState) -> dict:
             )
     except Exception:  # noqa: BLE001
         logger.exception("Lỗi gọi Duffel")
-        return {"node_results": [f"{ContextTag.SYS_ERROR}: Lỗi kết nối hệ thống."], "tasks": remaining_tasks}
+        return {"node_results": [SEARCH_ERROR_NOTE], "tasks": remaining_tasks}
 
     if not flights:
-        return {"node_results": [f"{ContextTag.SYS_NOT_FOUND}: Không tìm thấy chuyến bay hợp lệ nào."],
+        return {"node_results": [NOT_FOUND_NOTE],
                 "tasks": remaining_tasks, "current_search_id": "CLEAR",
                 "last_search": turn_facts.new_last_search(turn_facts.SEARCH_NOT_FOUND, search_filters)}
     search_id = redis_service.save_flight_offers(flights)

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 SUPPORTED_AIRLINES = ("VN", "VJ")          # đã gỡ Bamboo (QH) khỏi chatbot (kho tri thức không đổi)
 SUPPORTED_AIRLINES_SET = frozenset(SUPPORTED_AIRLINES)
+AIRLINE_NAMES = {"VN": "Vietnam Airlines", "VJ": "Vietjet"}    # tên hiện cho khách (câu mẫu, bảng so sánh)
 
 AIRLINE_BASE_URLS = {
     "VN": "https://www.vietnamairlines.com",
@@ -41,7 +42,9 @@ class ContextTag:
     NEED_FLIGHT_SELECTION = "[CẦN KHÁCH CHỌN CHUYẾN]"
     SYS_ERROR = "[TRỤC TRẶC HỆ THỐNG]"
     MISC_INFO = "[THÔNG TIN BỔ SUNG]"
-    UI_SHOWN = "[GIAO DIỆN ĐÃ HIỂN THỊ]"      # final node báo LLM các thẻ / form đã có → không lặp lại bằng chữ
+    UI_SHOWN = "[GIAO DIỆN ĐÃ HIỂN THỊ]"
+    # policy_retrieval: câu hỏi chính sách về 1 chuyến cụ thể → hạng vé / hành lý của ĐÚNG vé Duffel (code dựng)
+    ASKED_FLIGHT = "[THÔNG TIN CHUYẾN KHÁCH HỎI]"      # final node báo LLM các thẻ / form đã có → không lặp lại bằng chữ
 
 
 class ValidationTag:

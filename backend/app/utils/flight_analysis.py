@@ -6,6 +6,7 @@ max_price và thẻ vé) + giá tổng; số khách do node truyền vào (searc
 """
 from datetime import datetime, timezone
 
+from app.utils.comparison_table import comparison_table
 from app.utils.flight_view import flight_key, price_per_person
 
 def _fmt_price(p) -> str:
@@ -120,10 +121,13 @@ def build_analysis_context(
     target_airlines: list[str] | None = None,
     target_offer_ids: list[str] | None = None,
     passengers: int = 1,
+    criteria: list[str] | None = None,
 ) -> str:
     """
     Hàm cực kỳ quan trọng cho Intent 'ANALYZE_FLIGHTS'.
     Giúp lọc bớt danh sách vé gửi cho LLM sinh chữ, tránh bị quá tải token.
+    final-v1: mỗi nhóm vé có thêm "BẢNG SO SÁNH" do code dựng (utils/comparison_table.py, LLM chép nguyên) trước
+    phần chi tiết từng vé; criteria = analysis_criteria khách hỏi (giữ hàng tương ứng dù các chuyến giống nhau).
     """
     sections: list[str] = []
 
@@ -133,7 +137,8 @@ def build_analysis_context(
         matched_offers = [f for f in flights if f.get("id") in targets_id_set or f.get("offerId") in targets_id_set]
         
         if matched_offers:
-            sections.append(f"[CHI TIẾT {len(matched_offers)} VÉ ĐƯỢC CHỌN ĐỂ SO SÁNH]\n" + format_flights_to_text(matched_offers, passengers))
+            sections.append(f"[CHI TIẾT {len(matched_offers)} VÉ ĐƯỢC CHỌN ĐỂ SO SÁNH]\n"
+                            + _with_table(matched_offers, passengers, criteria))
         else:
             sections.append(f"[KHÔNG TÌM THẤY]: Không có dữ liệu cho các mã hệ thống {target_offer_ids}.")
         return "\n\n".join(sections)
@@ -153,7 +158,7 @@ def build_analysis_context(
                 if key not in seen:
                     seen.add(key)
                     examples.append(f)
-            sections.append("[VÉ ĐẠI DIỆN RẺ NHẤT CỦA CÁC HÃNG]\n" + format_flights_to_text(examples, passengers))
+            sections.append("[VÉ ĐẠI DIỆN RẺ NHẤT CỦA CÁC HÃNG]\n" + _with_table(examples, passengers, criteria))
 
     # 3. Nếu khách hàng hỏi mã chuyến bay cụ thể (VD: VN123)
     if target_flights:
@@ -168,7 +173,8 @@ def build_analysis_context(
                     matched.append(f)
                     break
         if matched:
-            sections.append(f"[CHI TIẾT CÁC CHUYẾN BAY: {', '.join(target_flights)}]\n" + format_flights_to_text(matched, passengers))
+            sections.append(f"[CHI TIẾT CÁC CHUYẾN BAY: {', '.join(target_flights)}]\n"
+                            + _with_table(matched, passengers, criteria))
         else:
             sections.append(f"[KHÔNG TÌM THẤY]: Không có dữ liệu cho mã chuyến {target_flights}.")
 
@@ -191,3 +197,9 @@ def build_analysis_context(
         sections.append("\n".join(lines))
 
     return "\n\n".join(sections)
+
+
+def _with_table(flights: list[dict], passengers: int, criteria: list[str] | None) -> str:
+    """Bảng so sánh (LLM chép nguyên) + chi tiết từng vé (để trả lời câu hỏi ngoài bảng: nối chuyến, nhà ga…)."""
+    details = format_flights_to_text(flights, passengers)
+    return f"{comparison_table(flights, passengers, criteria)}\n\n[CHI TIẾT TỪNG VÉ]\n{details}"

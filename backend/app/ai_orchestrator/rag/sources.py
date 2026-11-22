@@ -1,7 +1,11 @@
 """
-Thẻ "Nguồn" (SHOW_SOURCES) dưới câu trả lời chính sách — CHỈ các trang LLM thực sự dùng để trả lời.
+Nguồn của câu trả lời chính sách — CHỈ các trang LLM thực sự dùng để trả lời.
 
-final_response_node gọi:
+final-v2 (mặc định): link_citations đổi mã đoạn "[VN-6]" LLM ghi cuối mỗi ý thành link Markdown ngay trong nội dung,
+chữ hiển thị = tiêu đề trang rút gọn (link_text). Phần dưới (thẻ SHOW_SOURCES theo dòng NGUỒN) chỉ còn cho final-v1 /
+eval / playground.
+
+final-v1 — final_response_node gọi:
   - split_sources_line(câu trả lời) → tách dòng cuối "NGUỒN: [VN-1], [VJ-2]" (final_prompt quy tắc 13) khỏi câu trả lời
     (khách không thấy, không lưu vào lịch sử);
   - sources_for_reply(policy_sources, mã) → mã đoạn → trang theo context của lượt (retrieval.PolicyRef, state
@@ -17,8 +21,10 @@ Chuẩn hoá URL trước khi bỏ trùng:
     này — data_pipeline/airlines/vj.py). Đổi host tại VJ_LINK_HOST nếu cần.
 """
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
+
+from app.core.constants import AIRLINE_NAMES
 
 from app.ai_orchestrator.rag.retrieval import Candidate
 from app.schemas.ui_actions import MAX_SOURCES, SourceItem
@@ -29,6 +35,27 @@ VJ_LINK_HOST = "newweb.vietjetair.com"
 # gạch đầu dòng, không ngoặc ("VN-1"), không dấu ("Nguon")
 SOURCES_LINE = re.compile(r"^[\s*_>#-]*ngu(?:ồ|ô|o)n[\s*_]*:(.*)$", re.IGNORECASE)
 REF_CODE = re.compile(r"\b([A-Z0-9]{2})\s*-\s*(\d+)\b")
+# final-v2: mã đoạn LLM ghi cuối mỗi ý — "[VN-6]", "[VN-6, VJ-2]", "[vn - 6]"
+CITATION = re.compile(r"[ \t]*\[\s*((?:VN|VJ)\s*-\s*\d+(?:\s*[,;]\s*(?:VN|VJ)\s*-\s*\d+)*)\s*\]", re.IGNORECASE)
+# 2 nhóm link liền nhau, cách nhau bởi khoảng trắng hoặc dấu phẩy ("… ([A](u1)) ([B](u2))", "…)), ([B]…" — LLM ghi
+# "[VN-1] [VN-6]" / "[VN-1], [VN-6]") → gộp 1 cặp ngoặc
+ADJACENT_LINK_GROUPS = re.compile(r"\)\)[ \t]*,?[ \t]*\(\[")
+# ghi chú LLM tự đặt trong ngoặc vuông, có mã hãng nhưng KHÔNG phải mã đoạn ("[VJ không có dữ liệu]", "[Không tìm thấy
+# dữ liệu cho hãng: VJ]" — eval 23/11/2026, health-clearance) → xoá. Chạy SAU khi đổi mã thật thành link: "[tiêu đề](url)"
+# có "(" ngay sau "]" nên không bị bắt
+STRAY_AIRLINE_NOTE = re.compile(r"[ \t]*\[[^\]\n]*\b(?:VN|VJ|QH)\b[^\]\n]*\](?!\()")
+# dọn dấu câu sau khi xoá mã bịa / mã trùng URL: "ý , tiếp" → "ý, tiếp"; "ý ,." / "ý, ." → "ý."; phẩy thừa cuối dòng.
+# Chỉ khoảng trắng trong dòng ([ \t]) — không nối các dòng / gạch đầu dòng với nhau
+SPACE_BEFORE_PUNCTUATION = re.compile(r"[ \t]+([,.;:!?])")
+COMMA_BEFORE_END = re.compile(r",[ \t]*([.;:!?])")
+TRAILING_COMMA = re.compile(r",[ \t]*$", re.MULTILINE)
+# chữ hiển thị của link = tiêu đề trang rút gọn. Tiêu đề lưu kiểu "Vietnam Airlines | Hành khách cần xác nhận sức khỏe",
+# "Hành Lý Xách Tay | Vietnam Airlines > Hành lý xách tay quá cước", "Vietjet Air | Bay là thích ngay! | Website chính
+# thức > 10. Trẻ em và vé máy bay" → lấy đoạn sau ">" cuối, bỏ các đoạn "|" chỉ là tên / khẩu hiệu website
+LINK_TEXT_MAX_CHARS = 40            # link dài hơn làm vỡ câu trong bong bóng chat
+BRAND_SEGMENTS = {"vietnam airlines", "vietjet air", "vietjet", "bay là thích ngay!", "website chính thức"}
+LEADING_NUMBERING = re.compile(r"^\d+(?:\.\d+)*\.?\s+")           # "1.2. Trẻ em dưới 14 tuổi"
+BRACKETED = re.compile(r"\[[^\]]*\]\s*")                          # "[Giải đáp] …" — "[" "]" làm vỡ cú pháp link Markdown
 # chỉ tìm dòng NGUỒN trong vài dòng cuối: LLM đôi khi thêm 1 câu chào sau nó; dòng "Nguồn: …" giữa bài là nội dung
 SOURCES_LINE_LOOKBACK = 3
 
@@ -37,6 +64,66 @@ SOURCES_LINE_LOOKBACK = 3
 class SourcesLine:
     reply: str                      # câu trả lời đã bỏ dòng NGUỒN
     codes: list[str] | None         # None = không có dòng NGUỒN; [] = "NGUỒN: không" (hoặc không có mã nào)
+
+
+@dataclass
+class LinkedReply:
+    text: str                                   # mã đoạn đã đổi thành link / đã xoá
+    codes: list[str] = field(default_factory=list)   # mã hợp lệ LLM đã dẫn (theo thứ tự xuất hiện) → trace
+
+
+def link_citations(text: str, policy_sources: list[dict]) -> LinkedReply:
+    """final-v2: "[VN-6]" → " ([<tiêu đề trang rút gọn>](<url>))" ngay trong nội dung (thay thẻ nguồn dưới câu trả lời).
+    Cùng URL chỉ gắn link ở lần đầu (lần sau xoá mã); mã không có trong context của lượt (LLM bịa) → xoá, rồi dọn dấu
+    câu thừa. URL chuẩn hoá như thẻ nguồn cũ (normalize_source_url: bỏ #slug, VJ → newweb)."""
+    by_code: dict[str, dict] = {}
+    for ref in policy_sources or []:
+        by_code.setdefault(ref["code"], ref)        # 2 câu hỏi chính sách cùng lượt trùng mã → giữ đoạn đầu
+    linked_urls: set[str] = set()
+    codes: list[str] = []
+
+    def replace(match: re.Match) -> str:
+        links = []
+        for airline, number in REF_CODE.findall(match.group(1).upper()):
+            code = f"{airline}-{int(number)}"
+            ref = by_code.get(code)
+            if ref is None:
+                continue
+            if code not in codes:
+                codes.append(code)
+            url = normalize_source_url(ref["url"]) if ref.get("url") else ""
+            if not url or url in linked_urls:
+                continue
+            linked_urls.add(url)
+            links.append(f"[{link_text(ref)}]({url})")
+        return f" ({', '.join(links)})" if links else ""
+
+    linked = _tidy_punctuation(STRAY_AIRLINE_NOTE.sub("", CITATION.sub(replace, text or "")))
+    return LinkedReply(ADJACENT_LINK_GROUPS.sub("), [", linked), codes)
+
+
+def link_text(ref: dict) -> str:
+    """Tiêu đề trang rút gọn (≤ LINK_TEXT_MAX_CHARS); không còn gì sau khi bỏ tên website → tên hãng."""
+    title = BRACKETED.sub("", (ref.get("title") or "").split(">")[-1])
+    segments = [segment.strip() for segment in title.split("|")]
+    kept = [segment for segment in segments if segment and segment.lower() not in BRAND_SEGMENTS]
+    short = LEADING_NUMBERING.sub("", kept[0]).strip() if kept else ""
+    if not short:
+        return AIRLINE_NAMES.get(ref.get("airline"), ref.get("airline") or "Nguồn")
+    return _truncate_words(short, LINK_TEXT_MAX_CHARS)
+
+
+def _truncate_words(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,.;:-")     # cắt ở ranh giới từ, chừa chỗ cho "…"
+    return cut + "…"
+
+
+def _tidy_punctuation(text: str) -> str:
+    text = SPACE_BEFORE_PUNCTUATION.sub(r"\1", text)
+    text = COMMA_BEFORE_END.sub(r"\1", text)
+    return TRAILING_COMMA.sub("", text)
 
 
 def split_sources_line(reply: str) -> SourcesLine:

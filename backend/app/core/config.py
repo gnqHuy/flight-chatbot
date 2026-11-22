@@ -19,6 +19,12 @@ def get_env(name: str, default: str | None = None, required: bool = False) -> st
 
 OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
 CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-4o-mini")
+# model soạn câu trả lời cuối (final_response_node, playground). Tách khỏi CHAT_MODEL (extract) để thử model mạnh hơn cho
+# phần chính sách mà không đổi bước tách ý; eval_final --model ghi đè cho từng lần chạy
+FINAL_MODEL = get_env("FINAL_MODEL", default="gpt-4.1-mini")
+# temperature của model soạn câu trả lời cuối (llm_setup.chat_model). 0 = ổn định nhất giữa các lần hỏi giống nhau — eval
+# 2 lần liên tiếp vẫn lệch ý (health-clearance mất mốc 07 / 14 ngày ở lần 2, 23/11/2026) nên giữ 0, chỉ đổi khi thử nghiệm
+FINAL_TEMPERATURE = float(get_env("FINAL_TEMPERATURE", default="0"))
 # 1 → final_response_node log (INFO) đủ input gửi LLM mỗi lượt: context, known_info, history (không cắt). chat_turn_logs
 # chỉ lưu final_context = node_results đã cắt, thiếu ghi chú giao diện / known_info / history. Mặc định tắt (log dài).
 DEBUG_FINAL_PROMPT = get_env("DEBUG_FINAL_PROMPT", default="0").strip() == "1"
@@ -44,6 +50,11 @@ RAG_CONTEXT_MAX_TOKENS = int(get_env("RAG_CONTEXT_MAX_TOKENS", default="6000")) 
 # 2 chunk giống nhau ≥ tỉ lệ này (sau chuẩn hoá khoảng trắng / dấu câu) → giữ 1 (vd trang fare-…-eco và …-eco-popup).
 # 1.0 = chỉ bỏ trùng khớp tuyệt đối (như trước)
 RAG_NEAR_DUP_RATIO = float(get_env("RAG_NEAR_DUP_RATIO", default="0.9"))
+# chunk chính sách có nội dung (đoạn cha hoặc chính nó) ít hơn chừng này từ → bỏ trước rerank: đoạn chỉ có tiêu đề
+# ("Hành khách cần xác nhận sức khỏe") chiếm suất top_k, LLM không dùng được. 0 = tắt
+RAG_MIN_CHUNK_WORDS = int(get_env("RAG_MIN_CHUNK_WORDS", default="15"))
+# cùng trang (URL) + nội dung trùng / nằm trọn trong chunk khác → giữ 1 (bản dài hơn). 0 = tắt
+RAG_MERGE_CONTAINED = get_env("RAG_MERGE_CONTAINED", default="1").strip() == "1"
 DUFFEL_ACCESS_TOKEN = get_env("DUFFEL_ACCESS_TOKEN", required=True)
 # Duffel trả giá bằng USD (đã kiểm tra 11/2026: SGN–BKK, HAN–DAD đều USD) → flight_parser đổi sang VND lúc parse, để
 # max_price (VNĐ, do extract ghi), thẻ vé và câu trả lời của bot cùng 1 đơn vị. Tỷ giá cố định (không gọi API tỷ giá).

@@ -26,6 +26,16 @@ const MarkdownRenderer: React.FC<Props> = ({ content }) => {
         // Tùy biến In đậm
         strong: ({ node, ...props }) => <strong className="font-bold text-slate-900" {...props} />,
 
+        // link nguồn trong câu trả lời (final-v2: "([Vietnam Airlines](url))") → mở tab mới, không mất trang đang xem
+        a: ({ node, ...props }) => (
+          <a
+            {...props}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all text-primary underline underline-offset-2 hover:text-primary-hover"
+          />
+        ),
+
         // bảng GFM dùng chung với bong bóng chat (markdownTable.tsx)
         ...tableComponents('bot'),
       }}

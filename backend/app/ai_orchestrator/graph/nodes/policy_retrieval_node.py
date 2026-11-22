@@ -21,19 +21,30 @@ của admin). Node chỉ còn: đọc task → dựng câu truy vấn, hãng, ph
 
 Generative UI: node KHÔNG tự gửi SHOW_SOURCES nữa — ghi policy_sources (mã đoạn [VN-1]… → trang) vào state,
 final_response chọn thẻ nguồn theo dòng "NGUỒN:" LLM viết (chỉ trang LLM thực sự dùng — rag/sources.py).
+
+Câu hỏi về 1 chuyến cụ thể ("chuyến rẻ nhất có hành lý ký gửi không", hoặc compare_flights hợp lệ) và đã có kết quả
+tìm vé (turn_facts.search_view found) → thêm phần [THÔNG TIN CHUYẾN KHÁCH HỎI] do CODE dựng từ vé Duffel trong Redis
+(hạng vé, hành lý xách tay / ký gửi, đổi / hoàn) — trước đây LLM chỉ có quy định chung, không biết chuyến đó hạng gì.
 """
 
 import logging
 from dataclasses import asdict
 
+from app.ai_orchestrator.graph import turn_facts
 from app.ai_orchestrator.graph.state import ChatState
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
-from app.core.constants import SUPPORTED_AIRLINES, SUPPORTED_AIRLINES_SET
+from app.core.constants import SUPPORTED_AIRLINES, SUPPORTED_AIRLINES_SET, ContextTag
 from app.core.enums import ChatIntent
+from app.services.airports import fold
+from app.services.redis_service import redis_service
+from app.utils.comparison_table import flight_summary_line
+from app.utils.flight_view import FlightBrief, flight_key, resolve_references
 from app.utils.helpers import consume_task, intent_of
 
 logger = logging.getLogger(__name__)
+# câu nói về 1 chuyến / vé cụ thể (đã bỏ dấu, airports.fold) — kèm so sánh nhất ("rẻ nhất"…) mới tính
+FLIGHT_WORDS = ("chuyen", "ve ")
 
 
 def _current_task(state: ChatState):
@@ -68,8 +79,41 @@ async def policy_retrieval_node(state: ChatState) -> dict:
     # gọi qua tên module: test thay retrieval.retrieve / hybrid_search / arerank bằng hàm giả
     result = await retrieval.retrieve(query, POLICY_CATEGORIES, _target_airlines(task, state), detect_scope(query))
     output = {"node_results": [result.context], "tasks": remaining}
+    asked = asked_flight_context(task, state)
+    if asked:
+        output["node_results"].append(asked)
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
     if result.status == "ok" and result.refs:
         output["policy_sources"] = [asdict(ref) for ref in result.refs]
     return output
+
+
+def asked_flight_context(task, state: ChatState) -> str | None:
+    """[THÔNG TIN CHUYẾN KHÁCH HỎI] cho các chuyến khách nhắc (compare_flights hợp lệ, hoặc "chuyến / vé" + so sánh
+    nhất trên các chuyến khớp bộ lọc). Chưa có kết quả tìm vé / không nhắc chuyến nào / vé Redis hết hạn → None."""
+    view = turn_facts.search_view(state)
+    if view.status != turn_facts.SEARCH_FOUND:
+        return None
+    briefs = _asked_briefs(task, state, view)
+    if not briefs:
+        return None
+    offers = redis_service.get_flight_offers(state.get("current_search_id")) or []
+    flights = {flight.get("id"): flight for flight in offers}
+    lines = [flight_summary_line(flights[brief.id]) for brief in briefs if brief.id in flights]
+    if not lines:
+        return None
+    return f"{ContextTag.ASKED_FLIGHT}\n" + "\n".join(f"- {line}" for line in lines)
+
+
+def _asked_briefs(task, state: ChatState, view: turn_facts.SearchView) -> list[FlightBrief]:
+    targets = (state.get("action_targets") or {}).get("compare_flights") or []
+    if targets:                                       # extract đã lọc: chỉ số hiệu có trong tin nhắn + kết quả tìm
+        keys = {flight_key(target) for target in targets}
+        return [brief for brief in view.matching if brief.legs and flight_key(brief.legs[0].flight_number) in keys]
+    for text in ((task.query_context if task else ""), state.get("user_message", "")):
+        if any(word in f"{fold(text)} " for word in FLIGHT_WORDS):
+            picked = resolve_references(text, view.matching)
+            if picked:
+                return picked
+    return []

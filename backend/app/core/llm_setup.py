@@ -1,6 +1,8 @@
+from functools import lru_cache
+
 from langchain_openai import ChatOpenAI
 
-from app.core.config import CHAT_MODEL, JUDGE_MODEL, OPENAI_API_KEY
+from app.core.config import CHAT_MODEL, FINAL_MODEL, FINAL_TEMPERATURE, JUDGE_MODEL, OPENAI_API_KEY
 
 _common = dict(api_key=OPENAI_API_KEY, temperature=0, timeout=30, max_retries=2, stream_usage=True)
 
@@ -9,3 +11,13 @@ llm = ChatOpenAI(model=CHAT_MODEL, **_common)
 EXTRACT_TIMEOUT_SECONDS = 20
 extract_llm = ChatOpenAI(model=CHAT_MODEL, **{**_common, "timeout": EXTRACT_TIMEOUT_SECONDS, "max_retries": 2})
 llm_as_judge = ChatOpenAI(model=JUDGE_MODEL, **_common)
+
+
+@lru_cache(maxsize=8)
+def chat_model(model: str) -> ChatOpenAI:
+    """ChatOpenAI theo tên model cho final_response (FINAL_MODEL; eval_final --model ghi đè) — tham số chung, riêng
+    temperature = FINAL_TEMPERATURE (.env)."""
+    return ChatOpenAI(model=model, **{**_common, "temperature": FINAL_TEMPERATURE})
+
+
+final_llm = chat_model(FINAL_MODEL)

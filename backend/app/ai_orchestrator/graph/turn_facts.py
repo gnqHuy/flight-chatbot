@@ -52,12 +52,13 @@ class SearchView:
     matching: list[FlightBrief] = field(default_factory=list)
 
 
-def facts_text(state: dict) -> str:
-    """Khối [TRẠNG THÁI HIỆN TẠI] — dữ liệu duy nhất LLM được dùng để mô tả hành trình / kết quả / form đang chờ."""
+def facts_text(state: dict, include_pending_ui: bool = True) -> str:
+    """Khối [TRẠNG THÁI HIỆN TẠI] — dữ liệu duy nhất LLM được dùng để mô tả hành trình / kết quả / form đang chờ.
+    include_pending_ui=False (final-v1): lời mời điền form do code thêm cuối câu trả lời → không báo LLM, tránh nói 2 lần."""
     filters = state.get("search_filters") or {}
     view = search_view(state)
-    sections = [itinerary_text(filters), display_filters_text(filters), search_text(view),
-                pending_ui_text(state.get("ui_actions") or [])]
+    pending = pending_ui_text(state.get("ui_actions") or []) if include_pending_ui else ""
+    sections = [itinerary_text(filters), display_filters_text(filters), search_text(view), pending]
     return "\n".join(section for section in sections if section)
 
 
@@ -144,7 +145,9 @@ def display_filters_text(filters: dict) -> str:
 
 def search_text(view: SearchView) -> str:
     if view.status == SEARCH_NONE:
-        return f"- flight_search={SEARCH_NONE}: chưa có kết quả tìm vé cho hành trình hiện tại."
+        # "chưa tìm" ≠ "không có chuyến": câu cũ ("chưa có kết quả tìm vé…") khiến LLM nói "chưa tìm thấy chuyến"
+        return (f"- flight_search={SEARCH_NONE}: lượt này chưa có danh sách vé để tham chiếu (KHÔNG có nghĩa là không có "
+                "chuyến — không nói \"không / chưa tìm thấy chuyến\").")
     if view.status == SEARCH_NOT_FOUND:
         return f"- flight_search={SEARCH_NOT_FOUND}: đã tìm, KHÔNG có chuyến nào cho hành trình hiện tại."
     lines = [f"- flight_search={SEARCH_FOUND}: tìm được {view.total} chuyến; {len(view.matching)} chuyến khớp "

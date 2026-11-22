@@ -25,6 +25,10 @@ from app.utils.flight_analysis import build_analysis_context
 from app.utils.flight_view import brief_line, flight_key, resolve_references
 from app.utils.helpers import CLEAR, consume_task, intent_of
 
+# ghi chú cho bước trả lời — graph/response_templates.py nhận ra đúng chuỗi này (đổi chữ = đổi cả bên đó)
+NO_SEARCH_NOTE = f"{ContextTag.SYS_NOT_FOUND}: Vui lòng tìm vé trước khi yêu cầu phân tích."
+EXPIRED_NOTE = f"{ContextTag.SYS_NOT_FOUND}: Phiên tìm kiếm hết hạn. Vui lòng tìm vé lại."
+
 
 def analyze_flights_node(state: ChatState) -> dict:
     action_targets = state.get("action_targets", {})
@@ -34,17 +38,18 @@ def analyze_flights_node(state: ChatState) -> dict:
 
     comp_airlines = action_targets.get("compare_airlines", [])
     comp_flights = action_targets.get("compare_flights", [])
+    criteria = action_targets.get("analysis_criteria") or []
 
     if not current_search_id or current_search_id == CLEAR:
         return {
-            "node_results": [f"{ContextTag.SYS_NOT_FOUND}: Vui lòng tìm vé trước khi yêu cầu phân tích."],
+            "node_results": [NO_SEARCH_NOTE],
             "tasks": remaining_tasks,
         }
 
     flights = redis_service.get_flight_offers(current_search_id)
     if not flights:
         return {
-            "node_results": [f"{ContextTag.SYS_NOT_FOUND}: Phiên tìm kiếm hết hạn. Vui lòng tìm vé lại."],
+            "node_results": [EXPIRED_NOTE],
             "tasks": remaining_tasks,
         }
 
@@ -52,12 +57,14 @@ def analyze_flights_node(state: ChatState) -> dict:
         comp_flights = []                      # số hiệu không có trong kết quả tìm → hỏi khách chọn
     if comp_airlines or comp_flights:
         analysis_context = build_analysis_context(flights=flights, target_flights=comp_flights,
-                                                  target_airlines=comp_airlines, passengers=passengers)
+                                                  target_airlines=comp_airlines, passengers=passengers,
+                                                  criteria=criteria)
         return _analysis_output(analysis_context, remaining_tasks)
 
     picked_note, picked_ids = _picked_by_superlative(state)
     if picked_ids:
-        analysis_context = build_analysis_context(flights=flights, target_offer_ids=picked_ids, passengers=passengers)
+        analysis_context = build_analysis_context(flights=flights, target_offer_ids=picked_ids,
+                                                  passengers=passengers, criteria=criteria)
         return _analysis_output(f"{picked_note}\n{analysis_context}", remaining_tasks)
 
     return {

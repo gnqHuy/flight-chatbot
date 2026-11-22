@@ -11,8 +11,8 @@ from dataclasses import asdict
 from app.ai_orchestrator.graph.nodes import final_response_node
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
-from app.ai_orchestrator.rag.sources import split_sources_line
-from app.core.config import CHAT_MODEL
+from app.ai_orchestrator.rag.sources import link_citations, split_sources_line
+from app.core.config import FINAL_MODEL
 from app.services.tracing.trace_collector import PRICES
 
 SCOPE_AUTO = "auto"        # như node: tự đoán nội địa / quốc tế từ câu hỏi
@@ -31,7 +31,7 @@ async def search(query: str, airlines: list[str], categories: list[str] | None, 
         "candidates": [asdict(candidate) for candidate in result.candidates], "answer": None,
     }
     if with_answer:
-        output["answer"] = await _answer(query, result.context)
+        output["answer"] = await _answer(query, result.context, [asdict(ref) for ref in result.refs])
     return output
 
 
@@ -45,16 +45,17 @@ def _scope_filter(query: str, scope: str) -> str | None:
     return scope
 
 
-async def _answer(query: str, context: str) -> dict:
+async def _answer(query: str, context: str, policy_sources: list[dict]) -> dict:
     """Câu trả lời của LLM chatbot trên đúng context này (không lịch sử, không bộ lọc tìm vé) + token / chi phí.
-    Dòng "NGUỒN:" (mã đoạn LLM dẫn) tách khỏi text như chatbot, trả riêng ở cited_sources (None = LLM quên dòng này)."""
+    Như chatbot (final-v2): mã đoạn "[VN-6]" → link nguồn trong nội dung; cited_sources = các mã LLM đã dẫn."""
     started = time.perf_counter()
     message = await final_response_node.generate_reply(context, query)
     tokens_in, tokens_out = token_usage(message)
-    sources_line = split_sources_line(message.content)
-    return {"text": sources_line.reply, "cited_sources": sources_line.codes,
+    linked = link_citations(split_sources_line(message.content).reply, policy_sources)
+    return {"text": linked.text, "cited_sources": linked.codes,
             "tokens_in": tokens_in, "tokens_out": tokens_out,
-            "cost_usd": round(token_cost(tokens_in, tokens_out), 6), "model": CHAT_MODEL, "latency_ms": _ms_since(started)}
+            "cost_usd": round(token_cost(tokens_in, tokens_out), 6), "model": FINAL_MODEL,
+            "latency_ms": _ms_since(started)}
 
 
 def token_usage(message) -> tuple[int, int]:
@@ -69,7 +70,7 @@ def token_usage(message) -> tuple[int, int]:
 
 def token_cost(tokens_in: int, tokens_out: int) -> float:
     # tên model dài nhất khớp trước (gpt-4o-mini trước gpt-4o), giống trace_collector
-    price = next((p for name, p in sorted(PRICES.items(), key=lambda x: -len(x[0])) if CHAT_MODEL.startswith(name)), None)
+    price = next((p for name, p in sorted(PRICES.items(), key=lambda x: -len(x[0])) if FINAL_MODEL.startswith(name)), None)
     if not price:
         return 0.0
     return tokens_in / 1e6 * price[0] + tokens_out / 1e6 * price[1]

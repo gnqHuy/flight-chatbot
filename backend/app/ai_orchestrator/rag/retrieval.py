@@ -64,6 +64,8 @@ PROMO_EXTRA_MAX_CHARS = 800
 POLICY_NOT_FOUND = f"{ContextTag.SYS_NOT_FOUND}: Chưa có dữ liệu chính sách cho câu hỏi này."
 POLICY_ERROR = f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu chính sách đang gặp sự cố."
 PROMO_ERROR = f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu khuyến mãi đang gặp sự cố."
+# đầu câu "không có khuyến mãi" (phần sau tuỳ hãng) — graph/response_templates.py nhận ra → để LLM trả lời
+PROMO_NOT_FOUND_PREFIX = f"{ContextTag.SYS_NOT_FOUND}: Hiện chưa có chương trình khuyến mãi còn hạn"
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,9 @@ class RetrievalSettings:
     max_per_url: int
     context_max_tokens: int
     near_dup_ratio: float         # ≥ 1.0: chỉ bỏ trùng khớp tuyệt đối
+    # mặc định TẮT (cấu hình cũ / test đối chiếu node cũ); settings_from_config bật theo .env
+    min_chunk_words: int = 0      # chunk ít hơn chừng này từ → bỏ (RAG_MIN_CHUNK_WORDS)
+    merge_contained: bool = False  # cùng URL + nội dung chứa nhau → giữ bản dài hơn (RAG_MERGE_CONTAINED)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -86,7 +91,8 @@ def settings_from_config() -> RetrievalSettings:
     return RetrievalSettings(candidates=config.RAG_CANDIDATES, top_k=config.RAG_TOP_K,
                              min_rerank=config.RAG_MIN_RERANK, max_per_url=config.RAG_MAX_PER_URL,
                              context_max_tokens=config.RAG_CONTEXT_MAX_TOKENS,
-                             near_dup_ratio=config.RAG_NEAR_DUP_RATIO)
+                             near_dup_ratio=config.RAG_NEAR_DUP_RATIO, min_chunk_words=config.RAG_MIN_CHUNK_WORDS,
+                             merge_contained=config.RAG_MERGE_CONTAINED)
 
 
 def current_settings() -> RetrievalSettings:
@@ -228,7 +234,9 @@ async def _pick_policy_chunks(query: str, query_vector: list[float], categories:
         hits = await hybrid_search(query, categories, airlines, None, **search)
     if not hits:
         return None
-    unique = deduplicate(hits, settings.near_dup_ratio)
+    unique = prune_chunks(deduplicate(hits, settings.near_dup_ratio), settings)
+    if not unique:
+        return None
     # rerank chấm điểm MỌI ứng viên (cùng 1 lần gọi model) → chọn đi dần theo thứ tự rerank
     ranked_all = await arerank(query, [hit.payload["text"] for hit in unique], len(unique))
     chosen = fit_token_budget(choose_chunks(unique, ranked_all, settings, fallback), settings.context_max_tokens)
@@ -287,6 +295,35 @@ def deduplicate(hits: list, near_dup_ratio: float = 1.0) -> list:
             kept_keys.append(key)
             unique.append(hit)
     return unique
+
+
+def prune_chunks(hits: list, settings: RetrievalSettings) -> list:
+    """Trước rerank: bỏ chunk quá ngắn (< min_chunk_words từ nội dung) và gộp chunk CÙNG URL có nội dung trùng / nằm
+    trọn trong chunk khác (giữ bản dài hơn, ở vị trí của bản đứng trước). Nội dung = đoạn cha nếu có (đúng phần đưa LLM).
+    Vì sao: context từng có "[VN-2] Hành khách cần xác nhận sức khỏe" (6 từ) và 2 đoạn FAQ cùng trang lặp nhau
+    (log cfb12297) → chiếm suất top_k, LLM chép lặp hoặc bỏ sót ý ở đoạn sau."""
+    kept: list = []
+    kept_texts: list[str] = []
+    for hit in hits:
+        payload = hit.payload or {}
+        text = " ".join(_context_text(payload).lower().split())
+        if settings.min_chunk_words and len(text.split()) < settings.min_chunk_words:
+            continue
+        index = _contained_index(payload, text, kept, kept_texts) if settings.merge_contained else None
+        if index is None:
+            kept.append(hit)
+            kept_texts.append(text)
+        elif len(text) > len(kept_texts[index]):
+            kept[index], kept_texts[index] = hit, text
+    return kept
+
+
+def _contained_index(payload: dict, text: str, kept: list, kept_texts: list[str]) -> int | None:
+    url = payload.get("source_url")
+    for index, (other, other_text) in enumerate(zip(kept, kept_texts)):
+        if (other.payload or {}).get("source_url") == url and (text in other_text or other_text in text):
+            return index
+    return None
 
 
 def _exact_unique(hits: list) -> list:
@@ -434,7 +471,7 @@ async def _retrieve_promotions(query: str, airlines: list[str], top_k: int,
     if not order:
         scope_text = f" của hãng {', '.join(airlines)}" if airlines else ""
         result.status = "not_found"
-        result.context = f"{ContextTag.SYS_NOT_FOUND}: Hiện chưa có chương trình khuyến mãi còn hạn{scope_text}."
+        result.context = f"{PROMO_NOT_FOUND_PREFIX}{scope_text}."
         result.trace = {"retrieved": []}
         return result
     result.context = _promo_context(query, order, chunks, promos)

@@ -61,12 +61,12 @@ def timing_line(steps: dict[str, StepTotal], total_ms: int, notes: dict[str, str
     parts = [f"tổng {total_ms} ms"]
     for step in STEPS:
         total = steps.get(step)
-        if total is None:
-            parts.append(f"{step} -")
+        note = f" ({notes[step]})" if notes.get(step) else ""
+        if total is None:                       # không chạy — vẫn in ghi chú (vd "generate - (template)")
+            parts.append(f"{step} -{note}")
             continue
         count = f"{total.calls}× " if total.calls > 1 else ""
         unit = ITEM_UNITS.get(step)
         items = f"{total.items} {unit} " if unit else ""
-        note = f" ({notes[step]})" if notes.get(step) else ""
         parts.append(f"{step} {count}{items}{total.ms} ms{note}")
     return " | ".join(parts)

@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 PRICES = {
     "gpt-4o-mini": (float(os.getenv("PRICE_4O_MINI_IN", "0.15")), float(os.getenv("PRICE_4O_MINI_OUT", "0.60"))),
     "gpt-4o": (float(os.getenv("PRICE_4O_IN", "2.50")), float(os.getenv("PRICE_4O_OUT", "10.00"))),
+    "gpt-4.1-mini": (float(os.getenv("PRICE_41_MINI_IN", "0.40")), float(os.getenv("PRICE_41_MINI_OUT", "1.60"))),
 }
 
 
@@ -124,7 +125,13 @@ def _log_timings(config: dict, steps: dict, trace: TurnTrace) -> None:
     """1 dòng / lượt: thời gian extract, search (Duffel), embed, rerank, generate — tìm chỗ chậm."""
     thread_id = str((config.get("configurable") or {}).get("thread_id", ""))[:8]
     extract_span = next((span for span in trace.node_spans if span.get("node") == "extract_intent"), {})
-    notes = {"extract": extract_span.get("extract_provider_used", "")}
+    final_span = next((span for span in trace.node_spans if span.get("node") == "final_response"), {})
+    # lượt trả lời bằng câu mẫu không gọi LLM → "generate - (template)"; lượt LLM → module prompt đã ghép (final-v2)
+    if final_span.get("response_mode") == "template":
+        generate_note = "template"
+    else:
+        generate_note = "+".join(name.lower() for name in final_span.get("modules") or [])
+    notes = {"extract": extract_span.get("extract_provider_used", ""), "generate": generate_note}
     logger.info("Thời gian lượt %s: %s", thread_id, step_timer.timing_line(steps, trace.latency_ms, notes))
 
 
