@@ -62,6 +62,10 @@ PROMO_EXTRA_CHUNKS = 2
 PROMO_EXTRA_MAX_CHARS = 800
 
 POLICY_NOT_FOUND = f"{ContextTag.SYS_NOT_FOUND}: Chưa có dữ liệu chính sách cho câu hỏi này."
+# các dòng của context chính sách (_policy_context) — graph/policy_by_airline tách context theo hãng dựa vào đúng chuỗi này
+POLICY_QUESTION_PREFIX = "CÂU HỎI: "
+AIRLINE_SECTION_PREFIX = "▶ HÃNG "
+MISSING_AIRLINES_PREFIX = "(Không tìm thấy dữ liệu cho hãng: "
 POLICY_ERROR = f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu chính sách đang gặp sự cố."
 PROMO_ERROR = f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu khuyến mãi đang gặp sự cố."
 # đầu câu "không có khuyến mãi" (phần sau tuỳ hãng) — graph/response_templates.py nhận ra → để LLM trả lời
@@ -407,16 +411,16 @@ def _policy_context(query: str, scope: str | None, airlines: list[str], chosen: 
         used_contexts.add(context)
         grouped[payload.get("airline", "?")].append(payload)
 
-    lines = [ContextTag.POLICY_INFO, f"CÂU HỎI: {query}"]
+    lines = [ContextTag.POLICY_INFO, f"{POLICY_QUESTION_PREFIX}{query}"]
     if scope:
         lines.append(f"(Câu hỏi về chặng {'quốc tế' if scope == 'international' else 'nội địa'}.)")
     if airlines:
         missing = set(airlines) - set(grouped)
         if missing:
-            lines.append(f"(Không tìm thấy dữ liệu cho hãng: {', '.join(sorted(missing))} — nói rõ với khách.)")
+            lines.append(f"{MISSING_AIRLINES_PREFIX}{', '.join(sorted(missing))} — nói rõ với khách.)")
     refs: list[PolicyRef] = []
     for airline, items in grouped.items():
-        lines.append(f"\n▶ HÃNG {airline}:")
+        lines.append(f"\n{AIRLINE_SECTION_PREFIX}{airline}:")
         for i, payload in enumerate(items, 1):
             where = " > ".join(x for x in [payload.get("title"), payload.get("section")] if x)
             note = CATEGORY_NOTE.get(payload.get("category"), "")

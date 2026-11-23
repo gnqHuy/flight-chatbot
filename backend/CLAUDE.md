@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## ⚠ An toàn dữ liệu — BẮT BUỘC
 - DB `flight_chatbot` là dữ liệu thật (kết quả crawl/format tốn nhiều giờ và token). KHÔNG BAO GIỜ chạy trên nó: DROP / TRUNCATE / DELETE hàng loạt, `tools/reset_tables`, test có tính phá huỷ, hay đặt `ALLOW_DESTRUCTIVE_TESTS`.
-- Không chạy lệnh pipeline (`run …`, `promo …`, index…) trên DB thật trừ khi tôi yêu cầu rõ ràng.
+- Không chạy pipeline (xếp run trên /admin/pipeline, bật `worker`, index…) trên DB thật trừ khi tôi yêu cầu rõ ràng.
 - Thay đổi schema chỉ theo kiểu ADD COLUMN / CREATE TABLE IF NOT EXISTS; không xoá/đổi kiểu cột có dữ liệu. Nếu buộc phải làm khác → DỪNG và hỏi tôi.
 - Trước bất kỳ thao tác nào có thể xoá/ghi đè dữ liệu: hỏi tôi trước, đề xuất lệnh backup (`docker exec flight_chatbot_v2 pg_dump -U postgres -d flight_chatbot -Fc -f …`) và đợi tôi xác nhận.
 - Tôi có thể đang chạy pipeline ở terminal khác: không bật server/worker, không nạp model embedding, không chạy job nặng nếu tôi chưa đồng ý.
@@ -37,12 +37,13 @@ python -m pytest tests/test_cli.py -v -k <tên_test>                         # c
 cd ../frontend && npx tsc --noEmit && npm run build   # / npm run dev, npm run lint
 ```
 `.env` bắt buộc: `OPENAI_API_KEY`, `DUFFEL_ACCESS_TOKEN` (tìm chuyến bay), `SECRET_KEY`, `DATABASE_URL`;
-tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng lên admin mỗi lần khởi động).
+tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng lên admin mỗi lần khởi động),
+`EMBED_DEVICE` / `RERANK_DEVICE` = auto | cuda | cpu (`rag/embeddings.py`: GPU fp16, hết VRAM → CPU fp32; server
+nạp sẵn 2 model lúc khởi động). torch phải là bản CUDA (xem `requirements.txt`).
 
 ## Quy ước khác
 - Trước khi XOÁ dữ liệu / URL / file: liệt kê ra cho người dùng duyệt trước.
 - Không ghi log ra file trong pipeline. Không in / commit mật khẩu, `OPENAI_API_KEY` (ví dụ lệnh: dùng `***`).
-- Thử extract không ghi DB: `dp inspect <URL> --extract-only`.
 - Windows: psycopg async (checkpointer LangGraph) cần SelectorEventLoop, Playwright cần ProactorEventLoop
   (đã xử lý trong `run_dev.py` — đừng đặt SelectorEventLoop toàn cục).
 - Dùng Git Bash; không có `psql` → query bằng pgAdmin hoặc script Python.
@@ -76,9 +77,14 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
   (file `pomo_retrieval_node.py`), hết task → `final_response`.
 - Chọn chuyến bay dùng interrupt → client gọi `/{conversation_id}/resume` với `selected_flight_ids`.
 - Generative UI (`schemas/ui_actions.py`, luật ở `graph/ui_rules.py`): action do NODE sinh, LLM chỉ viết chữ —
-  `require_location` / `require_age_confirmation` (search_flights, thiếu điểm đi-đến / tuổi trẻ), `show_promo_card`
+  `require_location` / `require_date` / `require_age_confirmation` (search_flights, mỗi lượt 1 form theo thứ tự
+  thiếu điểm đi-đến → ngày đi / ngày về khứ hồi → tuổi trẻ), `show_promo_card`
   (promo_retrieval: trong tin nhắn; search_flights: dải đầu panel vé qua `promo_injector.find_promotions`),
-  `show_sources` (policy_retrieval, `rag/sources.py`: bỏ `#slug`, VJ → newweb, tối đa 3). Form gửi
+  nguồn chính sách (final-v2): KHÔNG còn thẻ `show_sources` / dòng NGUỒN — LLM ghi mã đoạn "[VN-6]" cuối mỗi ý →
+  `rag/sources.link_citations` đổi thành link "([<tiêu đề trang rút gọn>](url))" ngay trong nội dung (`link_text`: đoạn
+  sau ">" cuối, bỏ "Vietnam Airlines |", ≤ 40 ký tự, không còn gì → tên hãng; cùng URL chỉ lần đầu; nhóm link cách nhau
+  bởi khoảng trắng / dấu phẩy gộp 1 ngoặc, tối đa 3 link / ngoặc (ưu tiên tiêu đề khác nhau); mã bịa + ghi chú "[VJ không có dữ liệu]" bị xoá, dọn dấu câu thừa; bỏ `#slug`, VJ → newweb); mã → trang từ state `policy_sources` do policy_retrieval ghi (reset mỗi lượt,
+  vẫn lưu vào trace). Link trong bong bóng chat mở tab mới (MessageItem / MarkdownRenderer). Form gửi
   `POST /{id}/ui-submit` → `chat_service.submit_ui_action` ghi thẳng search_filters + Task SEARCH_FLIGHT (KHÔNG gọi
   extract LLM; chung `_run_structured` với /resume). Chip lọc nhanh ở frontend; mỗi tin nhắn gửi
   `ui_context.active_filters` → ghi đè bộ lọc hiển thị (key vắng → CLEAR, danh sách hãng dùng `replace_value`).
@@ -86,24 +92,73 @@ tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng l�
 - RAG: `rag/kb_search.py::hybrid_search` trên Qdrant (dữ liệu do pipeline dưới đây tạo); promo lấy thêm
   bảng `flight_promotions` theo `url_id`. Lõi chọn chunk + dựng context: `rag/retrieval.py::retrieve` — node policy /
   promo CHỈ dựng câu truy vấn rồi gọi hàm này; trang admin Thử truy vấn (`/admin/playground`) dùng chung (sửa ở đây là
-  đổi cả chatbot). `final_response_node.generate_reply` = phần gọi LLM, playground dùng lại.
+  đổi cả chatbot). Playground soạn câu trả lời bằng `final_response_node.compose_reply` (state chỉ có context) → cùng
+  module / sinh theo hãng / hậu xử lý với chatbot.
   Tham số truy xuất ở `.env` (core/config.py): `RAG_CANDIDATES` 50, `RAG_TOP_K` 10, `RAG_MIN_RERANK` 0.05,
   `RAG_MAX_PER_URL` 3, `RAG_CONTEXT_MAX_TOKENS` 6000, `RAG_NEAR_DUP_RATIO` 0.9 (gần trùng chỉ khi dãy con số giống
   hệt). Ghi đè: `retrieve(settings=…)` hoặc `with retrieval.use_settings(…)`. Cấu hình cũ = 30 / 6 / 99 / 1.0.
+  Nhiều hãng: embed câu hỏi 1 lần (truyền `query_vector` vào `hybrid_search`), tìm + rerank RIÊNG từng hãng. Policy:
+  mỗi hãng top_k, ngân sách token và `candidates` chia đều (ceil — tổng cặp rerank như tìm 1 lần); hãng không có chunk qua `RAG_MIN_RERANK` → không đưa chunk của hãng đó
+  (context ghi "Không tìm thấy dữ liệu cho hãng"), không hãng nào qua → 2 chunk rerank cao nhất xét chung. Promo
+  (không hãng / nhiều hãng): mỗi hãng tối đa ceil(5 / số hãng) chương trình, thiếu thì nhường suất, gộp xen kẽ theo
+  điểm. Hãng của node policy / promo CHỈ lấy từ entities của task / `action_targets` — không từ bộ lọc vé; không có
+  → VN + VJ. Trước rerank (`retrieval.prune_chunks`): bỏ chunk < `RAG_MIN_CHUNK_WORDS` (15) từ nội dung, gộp chunk
+  cùng URL có nội dung chứa nhau (`RAG_MERGE_CONTAINED`). `tests/conftest.py` thay `retrieval.aembed_query` bằng vector
+  giả + TẮT 2 bước cắt này cho mọi test (chunk giả rất ngắn).
+- Giá vé: Duffel trả USD → `utils/flight_parser.py` đổi sang VND lúc parse (`USD_TO_VND_RATE`, mặc định 25450), giữ
+  `originalPrice` / `originalCurrency`; `price` = TỔNG mọi khách. Vé Redis định dạng cũ (USD) → `redis_service` coi
+  như hết hạn. `max_price` (VNĐ) so với GIÁ/NGƯỜI = price ÷ số khách: frontend `utils/flightFilters.ts` và backend
+  `utils/flight_view.py` phải lọc / sắp xếp Y HỆT; payload `flight_list` / `apply_filters` có `passengers`; thẻ vé
+  hiện giá/người, dòng phụ "Tổng X cho N khách".
+- Nguồn sự thật cho final_response / analyze_flights: `graph/turn_facts.py` (state `last_search` do search_flights ghi:
+  bản rút gọn vé). analyze_flights chỉ hiểu so sánh nhất ("rẻ / đắt / sớm / muộn / nhanh nhất") trên các chuyến khớp
+  bộ lọc — KHÔNG hiểu theo vị trí ("hai chuyến đầu": panel chia tab theo hãng) → form require_flight_selection.
+  Khối trạng thái chỉ có số chuyến + 3 dòng Rẻ nhất / Cất cánh sớm nhất / Thời gian bay ngắn nhất (không liệt kê
+  chuyến, không hành lý). extract_intent chỉ giữ `compare_flights` có số hiệu trong TIN NHẮN HIỆN TẠI và trong
+  `last_search` (`keep_valid_compare_flights` — model hay chép từ lịch sử / ví dụ "VN123" của prompt FT, KHÔNG sửa prompt
+  FT); không biết so chuyến nào → analyze hiện form + thẻ `[CẦN KHÁCH CHỌN CHUYẾN]`. Entity model local ngoài schema
+  (vd need_baggage) → `local_extract.sanitize` bỏ riêng trường đó (log info), không fallback cả lượt.
+  llama-server lỗi kết nối → down 60 s, log 1 lần.
+- final_response = final-v2 (`FINAL_PROMPT_VERSION`), model `FINAL_MODEL` (.env, mặc định gpt-4.1-mini): CODE chọn chế độ
+  (`graph/response_templates.plan_response`, phân loại node_results theo thẻ / ĐÚNG chuỗi hằng số node sinh — đổi câu
+  ghi chú ở node / validators thì sửa cả bên đó). TEMPLATE (chỉ tìm / lọc vé, form, lỗi, hãng không hỗ trợ…) → câu mẫu,
+  KHÔNG gọi LLM (log "generate - (template)"). LLM (chính sách, khuyến mãi, so sánh, ngoài phạm vi, chào hỏi) →
+  prompt LẮP GHÉP `graph/prompts/final/` (base.py chung + modules.py theo loại dữ liệu, compose.build_final_prompt chọn
+  module theo ContextTag; MULTI khi ≥ 2 loại; POLICY ~350 từ — khuôn 5 mục thử 23/11/2026 làm coverage giảm → đã hoàn
+  nguyên; `graph/reply_cleanup.drop_generic_closing` bỏ đoạn cuối là câu hỏi / lời mời chung chung); SINH THEO HÃNG
+  (`graph/policy_by_airline`): lượt CHỈ có chính sách (± ASKED_FLIGHT), context ≥ 2 "▶ HÃNG", khách không hỏi so sánh
+  → tách context theo hãng (giữ dòng CÂU HỎI; chuyến khách hỏi chỉ đưa cho đúng hãng), gọi LLM SONG SONG mỗi hãng 1 lần
+  (`compose.build_airline_prompt` = base + POLICY (+ ASKED_FLIGHT) + AIRLINE_PART ~250 từ / hãng), code ghép câu dẫn
+  "Dạ, quy định <chủ đề> của từng hãng như sau:" → "### Vietnam Airlines" → "### Vietjet" ("###" LLM viết → "####"), hãng
+  "Không tìm thấy dữ liệu" → câu mẫu; link_citations 1 lần trên bản ghép; trace `per_airline`, `llm_calls`. Hãng thiếu
+  / 1 hãng / hỏi so sánh / MULTI → 1 lần gọi như cũ. FLIGHT_ANALYSIS: LLM chỉ viết "### Nên chọn" (2–4 gạch, ≤ 80 từ,
+  không số) — "### Ưu và nhược điểm" do CODE (`comparison_table.pros_cons`, đặt dưới bảng); temperature
+  `FINAL_TEMPERATURE` (.env, mặc định 0); câu mẫu phần giao diện + bảng so sánh chuyến do CODE đặt ở đầu (LLM chỉ
+  viết tiếp); lời mời điền form luôn do code thêm CUỐI. History 4 lượt, câu "Bot:" cắt 300 ký tự. So sánh chuyến:
+  bảng Markdown do code dựng (`utils/comparison_table.py`: hàng "Hạng vé" chỉ khi khoang khác nhau, chú thích "—",
+  "Được (phí chưa rõ)"; "SO SÁNH TÍNH SẴN" có khác biệt giữa các hạng liền kề cùng chuyến, thời gian bay chênh
+  < 15 phút → "gần như nhau"; ưu / nhược mỗi cột chỉ điểm KHÁC nhau, ô "—" không thành ưu / nhược, > 3 chuyến khác
+  nhau của ≥ 2 hãng → gộp theo hãng; đúng 2 hãng → "<hãng> rẻ hơn <hãng> từ X đến Y/người" (X = chênh vé rẻ nhất, Y = chênh
+  vé đắt nhất)). Trace span final_response: `final_prompt_version`,
+  `response_mode`, `modules`, `cited_sources`, `policy_sources`; log thời gian "generate … (policy+asked_flight)".
+  `FINAL_PROMPT_V1` / `V0` + `compose_reply(state, version, model)` giữ để so sánh: `app/scripts/eval/build_final_eval.py`
+  (dựng `data/final_eval.jsonl`, đọc chat_turn_logs READ ONLY; ý bắt buộc của ca chính sách thật ở `MUST_INCLUDE_CASES`)
+  → `eval_final.py --runs final-v2:gpt-4.1-mini … [--repeat 2]` (GỌI OPENAI THẬT — hỏi trước khi chạy; báo coverage,
+  latency trung vị / p90, ca > 20 s kèm log timeout / retry của client OpenAI — llm_setup timeout 30 s, max_retries 2).
 - In top-k truy vấn của bộ câu hỏi ra file text: `python -m app.scripts.eval.dump_topk --group VN|VJ|GENERAL|all
   [--ids … --top-k … --candidates …]` (đúng `retrieve()` + điểm dense / BM25 riêng). Chỉ đọc Qdrant nhưng NẠP MODEL
   — hỏi trước khi chạy.
   Lưu ý: `.gitignore` bỏ mọi thư mục `scripts/` → `app/scripts/**` và `backend/scripts/**` KHÔNG lên git.
-- Feedback 👎 → test case intent → `app/scripts/datasets/golden_feedback.json` (định dạng golden, intent viết hoa).
+- Feedback 👎 → test case intent → `app/scripts/datasets/golden_feedback.json` (định dạng golden, intent viết thường = giá trị ChatIntent).
 - Admin API ở `api/routes/admin/*`, `admin_crawler.py`; phân quyền `api/permissions.py` (cột `users.role`).
 
 ## Pipeline kho tri thức — `app/services/data_pipeline/`
 jsonl (crawler NGOÀI repo) → `import` → `fetch` → `extract` → `format` (LLM) → `chunk` → `index` (Qdrant).
 Chỉ hỗ trợ VN, VJ — không có lớp "chung" cho hãng khác. Cây file:
 ```
-data_pipeline/  __main__ (CLI 5 lệnh) options config pipeline (điều phối) report (số liệu + bảng in)
+data_pipeline/  __main__ (CLI: chỉ `worker`) options config pipeline (điều phối) report (số liệu cho /admin)
                 runs (theo dõi run + hàng đợi pipeline_runs + worker) storage (HTML gốc + thao tác tay URL)
-                inspect (trace 1 URL + vì sao NEEDS_REVIEW, thử extract URL không lưu)
+                inspect (trace 1 URL + vì sao NEEDS_REVIEW)
   airlines/     base (adapter + PromoItem + trình duyệt) registry vn vj
   steps/        importer (+ phân loại category) fetcher extractor (+ HTML → dòng) formatter prompts chunker indexer
   promo/        discover sync (+ manual_overrides + ẩn chunk) run
@@ -140,38 +195,34 @@ hàm (có comment): extractor ↔ airlines, chunker ↔ promo/sync, storage → 
   mức giảm / mã → KHÔNG tạo dòng mới (chunk vẫn giữ).
 - `steps/indexer.py`: Qdrant hybrid (dense `AITeamVN/Vietnamese_Embedding` + sparse BM25), RRF, rerank
   `AITeamVN/Vietnamese_Reranker` (cần `sentencepiece`); xoá điểm cũ theo url_id trước khi nạp.
-- Mọi bước nhận `--category`; `--force` để làm lại trang đã xử lý. `PipelineOptions.refresh` (chỉ luồng promo dùng,
-  không có trên CLI): fetch tải lại trang đã có nhưng giữ trạng thái đã xử lý → extract --force so content_hash:
-  không đổi → giữ nguyên (khỏi format lại).
-- Điều phối: `pipeline.py` (`run_stages`, `run_promo`, `pick_sample`, ghi `pipeline_runs`) — không in, trả `RunResult`.
+- Tham số mỗi run (`runs.RunParams`, form /admin/pipeline): `stages`, `airlines`, `categories`, `url_ids`, `force`
+  (làm lại trang đã xử lý), `include_review` (chunk cả trang NEEDS_REVIEW). `PipelineOptions.refresh` (chỉ luồng promo
+  dùng): fetch tải lại trang đã có nhưng giữ trạng thái đã xử lý → extract force so content_hash: không đổi → giữ
+  nguyên (khỏi format lại).
+- Điều phối: `pipeline.py` (`run_stage_list`, `run_promo`, ghi `pipeline_runs`) — không in, trả `RunResult`.
   Mọi bước có chữ ký `Bước(session, opts: PipelineOptions, run_id)` + `.run()` (`options.py`). `categories=None`:
-  fetch → `PIPELINE_CATEGORIES`, các bước sau → KHÔNG lọc (gồm cả promotion). Báo cáo: `report.py` + `cli.report_text`.
+  fetch → `PIPELINE_CATEGORIES`, các bước sau → KHÔNG lọc (gồm cả promotion). Báo cáo: `report.build_report`
+  (`GET /admin/pipeline/report`).
 
-Lệnh hay dùng — MỘT cửa vào `python -m app.services.data_pipeline <nhóm> <lệnh>` (viết tắt `dp`; `dp --help`):
+CLI chỉ còn 1 lệnh (13/11/2026 — mọi thao tác khác làm trên trang admin):
 ```
-dp worker                                   # chạy nền các run admin xếp hàng
-dp run import fetch extract format chunk index [--airline VN] [--category policy] [--url-id 12] [--force]
-dp run chunk index --include-review --url-id 12   # duyệt trang NEEDS_REVIEW
-dp promo [--airline VN VJ] [--dry-run]      # đồng bộ khuyến mãi; --dry-run: tìm + đối chiếu DB, không ghi
-dp report                                   # bảng trạng thái URL / chunk / NEEDS_REVIEW / lỗi
-dp inspect <URL | id> [--extract-only]      # trace 1 URL (như /admin/kb); --extract-only: tải + trích, không ghi
+python -m app.services.data_pipeline worker   # chạy nền các run admin xếp hàng (/admin/pipeline, /admin/kb rerun)
 ```
-Mỗi lệnh = argparse → tham số → ĐÚNG hàm admin dùng (`run`/`promo`: `runs.RunParams` → `options_from_params` →
-`pipeline.run_stage_list` / `run_promo`, như worker). Không có trên CLI (dùng admin): chạy thử `--sample`/`--until`,
-`--retry-errors` (chạy lại URL ở /admin/kb), xuất CSV phân loại, debug cây HTML.
+Chạy bước / đồng bộ khuyến mãi: /admin/pipeline (`POST /admin/pipeline/runs`, `/runs/promo`); báo cáo trạng thái:
+/admin/pipeline; trace 1 URL, text tay, chạy lại URL, duyệt NEEDS_REVIEW: /admin/kb. Không còn: chạy thử
+`--sample` / `--until`, `promo --dry-run`, `inspect --extract-only`, xuất CSV phân loại.
 Thử truy vấn RAG: trang admin Thử truy vấn (`/admin/playground`) hoặc `app/scripts/eval/dump_topk.py`.
 3 lớp: logic (`steps/`, `airlines/`, `promo/`, `inspect.py` — chỉ đọc, trả dataclass; `tools/` — reset bảng) →
-`pipeline.py` (điều phối) → `__main__.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; bảng in ở các hàm
-`*_text` của `report.py`). Thêm lệnh CLI: chỉ khi admin cũng có chức năng đó — gọi đúng hàm admin dùng
-(`tests/test_cli.py` kiểm `--help` + đúng 5 lệnh). Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk cùng điểm
-KHÔNG cố định giữa các lần gọi.
+`pipeline.py` (điều phối) → `__main__.py` (DUY NHẤT dùng argparse / print / logging.basicConfig; `tests/test_cli.py`
+kiểm `--help` của gốc + `worker`). Thêm lệnh CLI: chỉ khi admin cũng có chức năng đó — gọi đúng hàm admin dùng.
+Điểm RRF hay hoà nhau → thứ tự hybrid giữa 2 chunk cùng điểm KHÔNG cố định giữa các lần gọi.
 
 Chạy nền từ admin (không RQ): `pipeline_runs` là hàng đợi. API `/api/v1/admin/pipeline/*` (`api/routes/admin/pipeline.py`)
-chỉ ghi dòng `queued`; worker `dp worker` (tiến trình riêng) lấy ra chạy bằng CÙNG hàm `pipeline.run_stage_list` /
+chỉ ghi dòng `queued`; `worker` (tiến trình riêng) lấy ra chạy bằng `pipeline.run_stage_list` /
 `run_promo`. `runs.py` phần 2: enqueue / claim (SKIP LOCKED) / huỷ / run mất heartbeat > 2 phút → failed; mỗi lúc 1 run
-(cả CLI `run` cũng bị chặn → 409 / thông báo). `runs.py` phần 1: log INFO+ → `pipeline_events`, heartbeat 10 s,
+(đang có run khác → 409). `runs.py` phần 1: log INFO+ → `pipeline_events`, heartbeat 10 s,
 `progress`, huỷ giữa các lô (`report_progress` / `cancel_requested` / `raise_if_cancelled` trong steps). Trạng thái:
-queued → running → completed | failed | cancelled (Ctrl+C: interrupted). `--url-id` / `url_ids` lọc MỌI bước
+queued → running → completed | failed | cancelled (Ctrl+C ở worker: interrupted). `url_ids` lọc MỌI bước
 (khác `only_ids` chỉ lọc fetch).
 
 Admin đợt 2: `/admin/kb` (URL, trace `inspect.trace_url`, text tay, rerun, review-queue) và `/admin/promotions`.
@@ -179,10 +230,10 @@ Text tay: `storage.write_manual_text` (chung với `scripts/import_manual_faq.py
 fetch / extract / promo inline bỏ qua. Sửa khuyến mãi → `flight_promotions.manual_overrides` (`promo/sync.py` phần 2):
 chunker trộn vào doc trước khi chunk + ghi đè lại dòng sau khi điền từ LLM. Ẩn (`promo/sync.py` phần 3): chunk ẩn khi URL tắt
 hoặc khuyến mãi `hidden` → `meta.hidden` + payload Qdrant; `kb_search.build_filter` có `must_not hidden=true`.
-Cột mới thêm ở `app/database/schema_patches.py` (server, worker, mọi lệnh CLI mở DB đều gọi).
+Cột mới thêm ở `app/database/schema_patches.py` (server, worker đều gọi khi mở DB).
 
 ## Luồng khuyến mãi riêng — `promo/` (discover → sync → run)
-Khuyến mãi KHÔNG đi luồng chính. `run promo`: mỗi hãng 1 phiên trình duyệt đọc `adapter.promo_list_pages` →
+Khuyến mãi KHÔNG đi luồng chính. Run promo (/admin/pipeline → `POST /admin/pipeline/runs/promo`): mỗi hãng 1 phiên trình duyệt đọc `adapter.promo_list_pages` →
 `list_promos` → chuẩn hoá URL → loại (`promo_exclude`, website khác, không phải tiếng Việt) → bỏ trùng CHỈ khi 2 mục
 cùng URL sau chuẩn hoá (không so tiêu đề / nội dung, không ghép popup với trang).
 - VN — mỗi thẻ đúng 1 mục:
@@ -199,21 +250,18 @@ cùng URL sau chuẩn hoá (không so tiêu đề / nội dung, không ghép pop
   trang danh sách lỗi / không trả gì) và bài hết hạn (sau bước chunk). KHÔNG đụng bài admin đã sửa
   (`manual_overrides`), đã ẩn (`hidden`) hoặc có text tay (`locked`). Bài đã tắt vì hết hạn → không bật lại.
 - Báo cáo theo hãng (`promo/run.AirlinePromoReport`, `pipeline_runs.stage_stats["promo"]`): tìm thấy / loại (lý do) /
-  trùng URL / mới / đổi / không đổi / tắt (đã gỡ, hết hạn) / token.
-```
-dp promo --dry-run                          # chạy thử: tìm + đối chiếu DB, KHÔNG ghi
-dp promo [--airline VN]                     # đủ luồng (mặc định VN + VJ)
-```
+  trùng URL / mới / đổi / không đổi / tắt (đã gỡ, hết hạn) / token. Không có chế độ chạy thử (dry-run).
 Test offline: `tests/test_promo_flow.py` dùng `tests/fixtures/vn_monthly_offers.html` (cắt từ trang thật 11/2026).
 
-## Trạng thái (12/11/2026)
+## Trạng thái (21/11/2026)
 - Refactor adapter (nhánh `refactor/airline-adapters`): bỏ đọc ảnh bằng LLM, khuyến mãi làm lại ở `promo/`.
-  CLI thu về 5 lệnh (`__main__.py`).
+  CLI thu về 5 lệnh (12/11), rồi chỉ còn `worker` (13/11/2026).
 - Test: chỉ test mock trong `tests/` (gitignore, không commit). Đã xoá test phá DB (e2e_kb_pipeline,
   e2e_admin_phase1) 12/11/2026 — người dùng tự test thực tế.
 
 ## Việc còn mở
-1. Chạy thật: backup → `promo` → chạy lại fetch … index cho URL VJ đổi host (nếu migration www → newweb đã chạy).
+1. Chạy thật: backup → run promo → chạy lại fetch … index cho URL VJ đổi host (nếu migration www → newweb đã chạy)
+   — đều xếp run trên /admin/pipeline + bật `worker`.
 2. Node policy: đã nới top-k + tối đa / URL + bỏ gần trùng (cấu hình được) — đo bằng script đánh giá trước khi
    chốt (dump_topk). Còn: rerank chậm trên CPU (giờ 50 ứng viên → chậm hơn), trang VJ
    "Mua trước hành lý" (chunk điểm ~0).

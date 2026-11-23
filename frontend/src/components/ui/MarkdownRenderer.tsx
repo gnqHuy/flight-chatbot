@@ -18,6 +18,14 @@ const MarkdownRenderer: React.FC<Props> = ({ content }) => {
       components={{
         // Tùy biến Text bình thường
         p: ({ node, ...props }) => <p className="mb-3 text-slate-700 leading-relaxed" {...props} />,
+
+        // Tiêu đề trong câu trả lời (như bong bóng chat — MessageItem): h3 = tiêu đề hãng / mục, h4 = mục con
+        h3: ({ node, ...props }) => (
+          <h3 className="mb-2 mt-4 text-[17px] font-bold leading-snug text-slate-900 first:mt-0" {...props} />
+        ),
+        h4: ({ node, ...props }) => (
+          <h4 className="mb-1.5 mt-3 font-semibold leading-snug text-slate-900 first:mt-0" {...props} />
+        ),
         
         // Tùy biến Danh sách
         ul: ({ node, ...props }) => <ul className="mb-4 ml-6 list-outside list-disc space-y-2 text-slate-700" {...props} />,

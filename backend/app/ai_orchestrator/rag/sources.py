@@ -37,6 +37,12 @@ SOURCES_LINE = re.compile(r"^[\s*_>#-]*ngu(?:ồ|ô|o)n[\s*_]*:(.*)$", re.IGNORE
 REF_CODE = re.compile(r"\b([A-Z0-9]{2})\s*-\s*(\d+)\b")
 # final-v2: mã đoạn LLM ghi cuối mỗi ý — "[VN-6]", "[VN-6, VJ-2]", "[vn - 6]"
 CITATION = re.compile(r"[ \t]*\[\s*((?:VN|VJ)\s*-\s*\d+(?:\s*[,;]\s*(?:VN|VJ)\s*-\s*\d+)*)\s*\]", re.IGNORECASE)
+# 2 mã liền nhau "[VN-1] [VN-6]" / "[VN-1], [VN-6]" → gộp "[VN-1, VN-6]" TRƯỚC khi đổi thành link, để giới hạn số link
+# tính trên cả cụm (lookahead: dấu "[" sau phải mở đầu 1 mã)
+ADJACENT_CODES = re.compile(r"((?:VN|VJ)\s*-\s*\d+)\s*\][ \t]*,?[ \t]*\[\s*(?=(?:VN|VJ)\s*-\s*\d+)", re.IGNORECASE)
+# tối đa chừng này link trong 1 cặp ngoặc — 6 link liền nhau làm câu khó đọc (eval 23/11/2026, real-14); link dư bị bỏ
+# (URL đó chưa tính là đã gắn → lần dẫn sau vẫn được gắn)
+MAX_LINKS_PER_GROUP = 3
 # 2 nhóm link liền nhau, cách nhau bởi khoảng trắng hoặc dấu phẩy ("… ([A](u1)) ([B](u2))", "…)), ([B]…" — LLM ghi
 # "[VN-1] [VN-6]" / "[VN-1], [VN-6]") → gộp 1 cặp ngoặc
 ADJACENT_LINK_GROUPS = re.compile(r"\)\)[ \t]*,?[ \t]*\(\[")
@@ -83,7 +89,7 @@ def link_citations(text: str, policy_sources: list[dict]) -> LinkedReply:
     codes: list[str] = []
 
     def replace(match: re.Match) -> str:
-        links = []
+        candidates: list[tuple[str, str]] = []           # (url, chữ link) chưa gắn ở đâu, theo thứ tự LLM dẫn
         for airline, number in REF_CODE.findall(match.group(1).upper()):
             code = f"{airline}-{int(number)}"
             ref = by_code.get(code)
@@ -92,13 +98,15 @@ def link_citations(text: str, policy_sources: list[dict]) -> LinkedReply:
             if code not in codes:
                 codes.append(code)
             url = normalize_source_url(ref["url"]) if ref.get("url") else ""
-            if not url or url in linked_urls:
-                continue
-            linked_urls.add(url)
-            links.append(f"[{link_text(ref)}]({url})")
+            if url and url not in linked_urls and url not in dict(candidates):
+                candidates.append((url, link_text(ref)))
+        chosen = _pick_links(candidates)
+        linked_urls.update(url for url, _ in chosen)
+        links = [f"[{label}]({url})" for url, label in chosen]
         return f" ({', '.join(links)})" if links else ""
 
-    linked = _tidy_punctuation(STRAY_AIRLINE_NOTE.sub("", CITATION.sub(replace, text or "")))
+    merged = ADJACENT_CODES.sub(r"\1, ", text or "")
+    linked = _tidy_punctuation(STRAY_AIRLINE_NOTE.sub("", CITATION.sub(replace, merged)))
     return LinkedReply(ADJACENT_LINK_GROUPS.sub("), [", linked), codes)
 
 
@@ -118,6 +126,17 @@ def _truncate_words(text: str, limit: int) -> str:
         return text
     cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,.;:-")     # cắt ở ranh giới từ, chừa chỗ cho "…"
     return cut + "…"
+
+
+def _pick_links(candidates: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Tối đa MAX_LINKS_PER_GROUP link / cụm: ưu tiên trang có chữ link khác nhau (2 trang cùng tiêu đề "Hành lý" thì
+    lấy 1 trước), giữ thứ tự LLM dẫn."""
+    distinct, repeated, seen_labels = [], [], set()
+    for url, label in candidates:
+        (repeated if label in seen_labels else distinct).append((url, label))
+        seen_labels.add(label)
+    keep = {url for url, _ in (distinct + repeated)[:MAX_LINKS_PER_GROUP]}
+    return [(url, label) for url, label in candidates if url in keep]
 
 
 def _tidy_punctuation(text: str) -> str:

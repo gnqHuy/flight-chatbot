@@ -131,6 +131,8 @@ def _log_timings(config: dict, steps: dict, trace: TurnTrace) -> None:
         generate_note = "template"
     else:
         generate_note = "+".join(name.lower() for name in final_span.get("modules") or [])
+    if final_span.get("per_airline"):        # chính sách sinh riêng từng hãng, gọi song song
+        generate_note += f" ×{final_span.get('llm_calls')} hãng"
     notes = {"extract": extract_span.get("extract_provider_used", ""), "generate": generate_note}
     logger.info("Thời gian lượt %s: %s", thread_id, step_timer.timing_line(steps, trace.latency_ms, notes))
 

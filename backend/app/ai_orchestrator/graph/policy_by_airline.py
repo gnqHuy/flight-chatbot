@@ -1,0 +1,164 @@
+"""
+policy_by_airline — sinh câu trả lời chính sách RIÊNG từng hãng (final-v2): tách context, câu dẫn / câu mẫu, ghép kết quả.
+
+Khi nào (split_by_airline): lượt CHỈ có phần chính sách (± [THÔNG TIN CHUYẾN KHÁCH HỎI]), context nói về ≥ 2 hãng (mục
+"▶ HÃNG" + hãng "Không tìm thấy dữ liệu"), ít nhất 1 hãng có dữ liệu, khách KHÔNG hỏi so sánh (so sánh → 1 lần gọi như
+cũ: module POLICY lập bảng, cần thấy cả 2 hãng cùng lúc) và KHÔNG hỏi đích danh đúng 1 hãng (→ như cũ, không thêm mục
+hãng kia). Vì sao: 1 lần gọi cho cả 2 hãng thì gpt-4.1-mini dồn ý cho hãng đầu rồi bỏ / nói "chưa có thông tin" về hãng
+sau dù dữ liệu có (eval 23/11/2026, real-14); hãng thiếu dữ liệu để LLM tự viết thì lời lẽ lộn xộn ("Không tìm thấy dữ
+liệu về …", "Hãng không có thông tin về dịch vụ này cho Vietjet" — health-clearance).
+final_response_node gọi LLM SONG SONG mỗi hãng có dữ liệu 1 lần (prompt: compose.build_airline_prompt) rồi assemble():
+câu dẫn mẫu → "### Vietnam Airlines" + phần VN → "### Vietjet" + phần VJ (thứ tự AIRLINE_NAMES); hãng "Không tìm thấy dữ
+liệu" → câu mẫu "Hiện mình chưa có thông tin về <chủ đề> của <hãng>.", không gọi LLM. Mã đoạn VN-x / VJ-x giữ nguyên →
+link_citations chạy 1 lần trên bản ghép.
+Đọc: context do rag/retrieval._policy_context dựng (dòng "CÂU HỎI: <chủ đề>. <câu hỏi>", "▶ HÃNG XX:", ghi chú hãng
+thiếu dữ liệu). Hàm thuần: không gọi LLM, không đọc state / DB.
+"""
+import re
+from dataclasses import dataclass, field
+
+from app.ai_orchestrator.rag import retrieval
+from app.core.constants import AIRLINE_NAMES, ContextTag
+
+MIN_AIRLINES = 2                 # context nói về < 2 hãng (có dữ liệu + thiếu dữ liệu) → 1 lần gọi như cũ
+# câu hỏi so sánh giữa các hãng → giữ 1 lần gọi (bảng so sánh). Không gồm "hơn": "mang nhiều hơn 7kg" không phải so sánh hãng
+COMPARE_QUESTION = re.compile(r"so sánh|hãng nào|khác gì|khác nhau|khác biệt")
+# khách gọi tên đúng 1 hãng → trả lời riêng hãng đó như cũ (chữ thường; "vn" trong "vnđ" không khớp nhờ \b)
+AIRLINE_MENTIONS = {
+    "VN": re.compile(r"vietnam airlines|vietnamairlines|\bvna\b|\bvn\b|hãng quốc gia"),
+    "VJ": re.compile(r"vietjet|viet jet|\bvj\b"),
+}
+NAMED_ONE_AIRLINE = 1
+SECTION_LINE = re.compile(rf"^{re.escape(retrieval.AIRLINE_SECTION_PREFIX)}([A-Z0-9]+):[ \t]*$", re.MULTILINE)
+MISSING_LINE = re.compile(rf"^{re.escape(retrieval.MISSING_AIRLINES_PREFIX)}([^—)]+?)\s*—.*$", re.MULTILINE)
+# topic_keyword của extract là "cụm chủ đề 2-6 từ"; phần trước ". " dài hơn → coi như không có chủ đề (câu hỏi gốc)
+TOPIC_MAX_WORDS = 6
+TOPIC_SEPARATOR = ". "           # policy_retrieval_node.build_query: f"{topic_keyword}. {câu hỏi}"
+POLITE_PREFIX = "Dạ, "
+HEADING = re.compile(r"^### ", re.MULTILINE)
+
+
+@dataclass
+class AirlinePart:
+    code: str                    # "VN"
+    name: str                    # "Vietnam Airlines"
+    parts: list[str] = field(default_factory=list)    # context đưa LLM; rỗng = hãng không có dữ liệu (câu mẫu)
+
+
+@dataclass
+class PolicySplit:
+    topic: str | None            # "hành lý xách tay" — cho câu dẫn / câu mẫu; None → câu chung
+    airlines: list[AirlinePart]  # theo thứ tự AIRLINE_NAMES (VN → VJ), hãng lạ xếp sau
+
+    @property
+    def with_data(self) -> list[AirlinePart]:
+        return [airline for airline in self.airlines if airline.parts]
+
+
+def split_by_airline(llm_parts: list[str], question: str) -> PolicySplit | None:
+    """Tách lượt chính sách thành phần của từng hãng; không đủ điều kiện (xem docstring đầu file) → None."""
+    policy = [part for part in llm_parts if part.startswith(ContextTag.POLICY_INFO)]
+    asked = [part for part in llm_parts if part.startswith(ContextTag.ASKED_FLIGHT)]
+    if len(policy) != 1 or len(policy) + len(asked) != len(llm_parts):
+        return None
+    text = (question or "").lower()
+    if COMPARE_QUESTION.search(text) or len(named_airlines(text)) == NAMED_ONE_AIRLINE:
+        return None
+    header, sections = _sections(policy[0])
+    codes = set(sections) | _missing_airlines(header)
+    if not sections or len(codes) < MIN_AIRLINES:
+        return None
+    header_without_missing = MISSING_LINE.sub("", header).rstrip()
+    airlines = []
+    for code in _ordered(codes):
+        part = AirlinePart(code, airline_name(code))
+        if code in sections:
+            part.parts = [f"{header_without_missing}\n\n{sections[code]}", *_asked_for(asked, part.name)]
+        airlines.append(part)
+    return PolicySplit(topic_of(header), airlines)
+
+
+def intro_sentence(topic: str | None, has_lead: bool) -> str:
+    """Câu dẫn mẫu; đã có câu soạn sẵn đứng trước (vd câu tìm vé, đã mở đầu "Dạ") → bỏ "Dạ, "."""
+    subject = f"quy định {topic}" if topic else "quy định"
+    sentence = f"{subject} của từng hãng như sau:"
+    if has_lead:
+        return sentence[:1].upper() + sentence[1:]
+    return POLITE_PREFIX + sentence
+
+
+def heading(airline: AirlinePart) -> str:
+    return f"### {airline.name}"
+
+
+def missing_sentence(topic: str | None, name: str) -> str:
+    subject = topic or "nội dung này"
+    return f"Hiện mình chưa có thông tin về {subject} của {name}."
+
+
+def named_airlines(question_lower: str) -> set[str]:
+    """Các hãng khách gọi tên trong câu hỏi (đã chữ thường)."""
+    return {code for code, pattern in AIRLINE_MENTIONS.items() if pattern.search(question_lower)}
+
+
+def assemble(split: PolicySplit, intro: str, bodies: dict[str, str]) -> str:
+    """Câu dẫn → mỗi hãng "### <Hãng>" + phần LLM viết (tiêu đề "###" trong phần thân hạ thành "####"); hãng không có
+    dữ liệu / LLM trả rỗng → câu mẫu."""
+    blocks = [intro]
+    for airline in split.airlines:
+        body = demote_headings(bodies.get(airline.code, "").strip())
+        blocks.append(f"{heading(airline)}\n{body or missing_sentence(split.topic, airline.name)}")
+    return "\n\n".join(blocks)
+
+
+def demote_headings(body: str) -> str:
+    """Phần thân 1 hãng nằm dưới "### <Hãng>" → mục con "### <chủ đề>" LLM viết thành "#### <chủ đề>"."""
+    return HEADING.sub("#### ", body)
+
+
+def topic_of(header: str) -> str | None:
+    """Chủ đề từ dòng "CÂU HỎI: <topic_keyword>. <câu hỏi>"; không có topic_keyword → None."""
+    for line in header.splitlines():
+        if not line.startswith(retrieval.POLICY_QUESTION_PREFIX):
+            continue
+        query = line[len(retrieval.POLICY_QUESTION_PREFIX):].strip()
+        topic, separator, _ = query.partition(TOPIC_SEPARATOR)
+        if separator and 0 < len(topic.split()) <= TOPIC_MAX_WORDS:
+            return topic.strip()
+    return None
+
+
+def airline_name(code: str) -> str:
+    return AIRLINE_NAMES.get(code, code)
+
+
+# ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _sections(context: str) -> tuple[str, dict[str, str]]:
+    """(phần đầu: thẻ + CÂU HỎI + ghi chú, {mã hãng: "▶ HÃNG XX:" + các đoạn của hãng})."""
+    matches = list(SECTION_LINE.finditer(context))
+    if not matches:
+        return context, {}
+    sections = {}
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(context)
+        sections[match.group(1)] = context[match.start():end].rstrip()
+    return context[:matches[0].start()].rstrip(), sections
+
+
+def _missing_airlines(header: str) -> set[str]:
+    match = MISSING_LINE.search(header)
+    if not match:
+        return set()
+    return {code.strip() for code in match.group(1).split(",") if code.strip()}
+
+
+def _ordered(codes: set[str]) -> list[str]:
+    known = [code for code in AIRLINE_NAMES if code in codes]
+    return known + sorted(codes - set(known))
+
+
+def _asked_for(asked_parts: list[str], name: str) -> list[str]:
+    """[THÔNG TIN CHUYẾN KHÁCH HỎI] chỉ giữ các dòng chuyến của hãng này ("- VJ0805 (Vietjet, 17:35 → 19:05): …")."""
+    lines = [line for part in asked_parts for line in part.splitlines()[1:] if name in line]
+    return [f"{ContextTag.ASKED_FLIGHT}\n" + "\n".join(lines)] if lines else []

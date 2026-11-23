@@ -17,9 +17,13 @@ final_response_spec.md mục 4). Code đặt nguyên văn bảng vào câu trả
     "Được (phí chưa rõ)"; phí 0 → "Được (miễn phí)".
   - Khứ hồi: thêm hàng "Chiều về".
   - Luôn có dòng trống sau bảng (Markdown: dòng ngay sau bảng không có "|" vẫn bị hiểu là hàng bảng).
-Khối trả về: TABLE_HEADER → phần hiển thị (bảng + Giống nhau + chú thích "—" + chuyến bị cắt) → TABLE_END → "SO SÁNH TÍNH
-SẴN" (chênh lệch giá / thời gian bay, khác biệt giữa các hạng liền kề của cùng chuyến — chỉ cho LLM nhận xét, không hiển
-thị). Hàm thuần: không đọc Redis / DB.
+  - "### Ưu và nhược điểm" (pros_cons — CODE dựng, LLM chỉ viết "### Nên chọn"): mỗi cột "**<cột>** — Ưu: …; Nhược: …"
+    chỉ gồm điểm KHÁC nhau giữa các cột (rẻ / đắt nhất, bay ngắn / lâu nhất khi chênh ≥ 15 phút, bay thẳng, có / không
+    kèm hành lý, đổi miễn phí / có phí, được / không được hoàn); ô "—" không thành ưu hay nhược. > 3 chuyến khác nhau
+    của ≥ 2 hãng → 1 dòng / hãng. Bảng có đúng 2 hãng → thêm "Giá: <hãng> rẻ hơn <hãng> từ X đến Y/người".
+Khối trả về: TABLE_HEADER → phần hiển thị (bảng + Giống nhau + chú thích "—" + chuyến bị cắt + ưu / nhược điểm) →
+TABLE_END → "SO SÁNH TÍNH SẴN" (chênh lệch giá / thời gian bay / giá theo hãng, khác biệt giữa các hạng liền kề của cùng
+chuyến — chỉ cho LLM, không hiển thị). Hàm thuần: không đọc Redis / DB.
 """
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -61,6 +65,13 @@ CRITERIA_ROWS = {
     "TIME": (ROW_TIME,), "DURATION": (ROW_DURATION, ROW_STOPS), "BAGGAGE": (ROW_CARRY_ON, ROW_CHECKED),
     "FLEXIBILITY": (ROW_CHANGE, ROW_REFUND), "AIRCRAFT": (ROW_AIRCRAFT,),
 }
+# ── ưu / nhược điểm (code dựng, đặt dưới bảng) ── LLM tự viết thì chép số bảng, đọc ô "—" thành "không hỗ trợ", tự tính
+# chênh lệch sai (eval 23/11/2026: an-fares, an-3, an-six) → LLM chỉ viết "### Nên chọn"
+PROS_CONS_HEADER = "### Ưu và nhược điểm"
+# nhiều hơn 3 chuyến KHÁC nhau (không tính nhiều hạng cùng chuyến) → mỗi cột 1 dòng quá dài → gộp theo hãng
+GROUP_BY_AIRLINE_AFTER = 3
+AIRLINE_GAP_AIRLINES = 2            # chênh giá theo hãng chỉ khi bảng có đúng 2 hãng
+NO_DIFFERENCE = "chưa thấy khác biệt so với các vé còn lại theo dữ liệu hiện có."
 
 
 @dataclass
@@ -69,6 +80,13 @@ class Row:
     cells: list[str]
     sort_values: list[float] = field(default_factory=list)    # có → in đậm ô nhỏ nhất (giá, thời gian bay)
     min_spread: float = 0           # chỉ in đậm khi (lớn nhất − nhỏ nhất) ≥ ngưỡng này (thời gian bay: NEAR_DURATION_MINUTES)
+
+
+@dataclass
+class Traits:
+    """Ưu / nhược của 1 cột so với các cột còn lại (cụm chữ thường, vd "rẻ nhất", "không kèm hành lý ký gửi")."""
+    pros: list[str] = field(default_factory=list)
+    cons: list[str] = field(default_factory=list)
 
 
 def comparison_table(flights: list[dict], passengers: int = 1, criteria: list[str] | None = None) -> str:
@@ -87,6 +105,9 @@ def comparison_table(flights: list[dict], passengers: int = 1, criteria: list[st
         display.append(MISSING_NOTE)
     if len(flights) > TABLE_MAX_FLIGHTS:
         display.append(f"Còn {len(flights) - TABLE_MAX_FLIGHTS} chuyến không hiển thị trong bảng.")
+    summary = pros_cons(shown, titles, passengers)
+    if summary:
+        display.append(summary)
     parts = [TABLE_HEADER, "\n\n".join(display), TABLE_END]
     facts = comparison_facts(shown, titles, passengers)
     if facts:
@@ -173,8 +194,183 @@ def comparison_facts(flights: list[dict], titles: list[str], passengers: int) ->
         facts.append(f"Rẻ nhất: {titles[cheap]}; đắt nhất: {titles[dear]}; chênh "
                      f"{_money(prices[dear] - prices[cheap], passengers)}/người.")
     facts += _duration_facts([_itinerary(flight, 0) for flight in flights], titles)
+    airline_gap = airline_price_gap(flights, passengers)
+    if airline_gap:
+        facts.append(airline_gap)
     facts += _same_flight_facts(flights, titles, passengers)
     return facts
+
+
+def pros_cons(flights: list[dict], titles: list[str], passengers: int) -> str:
+    """Mục "### Ưu và nhược điểm" (code đặt ngay dưới bảng): mỗi cột "**<cột>** — Ưu: …; Nhược: …" suy từ bảng, chỉ
+    các điểm KHÁC nhau giữa các cột; ô "—" không thành ưu hay nhược. > 3 chuyến khác nhau của ≥ 2 hãng → gộp theo hãng.
+    Kèm chênh giá giữa 2 hãng. < 2 cột → ""."""
+    if len(flights) < 2:
+        return ""
+    traits = column_traits(flights, passengers)
+    airline_gap = airline_price_gap(flights, passengers)
+    if not airline_gap and not any(trait.pros or trait.cons for trait in traits):
+        return ""                                   # các cột giống hệt nhau → không có gì để nói
+    if _group_by_airline(flights):
+        lines = _airline_group_lines(flights, titles, traits)
+    else:
+        lines = [f"- **{title}** — {_traits_text(trait)}" for title, trait in zip(titles, traits)]
+    if airline_gap:
+        lines.append(f"- Giá: {airline_gap}")
+    return PROS_CONS_HEADER + "\n" + "\n".join(lines)
+
+
+def column_traits(flights: list[dict], passengers: int) -> list[Traits]:
+    """Ưu / nhược của từng cột so với các cột còn lại (thứ tự: giá, thời gian bay, điểm dừng, hành lý, đổi, hoàn)."""
+    traits = [Traits() for _ in flights]
+    outbound = [_itinerary(flight, 0) for flight in flights]
+    _extreme_traits(traits, [price_per_person(float(flight.get("price") or 0), passengers) for flight in flights],
+                    best="rẻ nhất", worst="đắt nhất", min_spread=0)
+    _extreme_traits(traits, [duration_minutes(leg.get("duration")) for leg in outbound],
+                    best="bay ngắn nhất", worst="bay lâu nhất", min_spread=NEAR_DURATION_MINUTES)
+    _stops_traits(traits, outbound)
+    _baggage_traits(traits, [_baggage(flight.get("checkedBaggage")) for flight in flights], "hành lý ký gửi")
+    _baggage_traits(traits, [_baggage(flight.get("cabinBaggage")) for flight in flights], "hành lý xách tay")
+    _condition_traits(traits, [flight.get("changeCondition") for flight in flights], "đổi vé", fee_is_con=True)
+    _condition_traits(traits, [flight.get("refundCondition") for flight in flights], "hoàn vé", fee_is_con=False)
+    return traits
+
+
+def airline_price_gap(flights: list[dict], passengers: int) -> str | None:
+    """'Vietjet rẻ hơn Vietnam Airlines từ X đến Y/người' — X, Y = chênh giữa vé rẻ nhất 2 hãng và giữa vé đắt nhất 2
+    hãng (code tính: LLM tự tính thì sai, vd "từ 227.185đ đến 227.185đ"). Chỉ khi các cột thuộc đúng 2 hãng, mỗi vé 1 hãng."""
+    prices: dict[str, list[float]] = {}
+    for flight in flights:
+        codes = flight.get("airlines") or []
+        if len(codes) != 1:                       # vé liên danh / thiếu hãng → không so theo hãng
+            return None
+        price = price_per_person(float(flight.get("price") or 0), passengers)
+        prices.setdefault(codes[0].upper(), []).append(price)
+    if len(prices) != AIRLINE_GAP_AIRLINES:
+        return None
+    (cheap_code, cheap_prices), (other_code, other_prices) = sorted(prices.items(), key=lambda item: min(item[1]))
+    cheap_name, other_name = AIRLINE_NAMES.get(cheap_code, cheap_code), AIRLINE_NAMES.get(other_code, other_code)
+    lowest_gap = min(other_prices) - min(cheap_prices)          # ≥ 0: sắp theo giá thấp nhất
+    highest_gap = max(other_prices) - max(cheap_prices)
+    if lowest_gap > 0 and highest_gap > 0:
+        low, high = sorted((lowest_gap, highest_gap))
+        amount = _money(low, passengers) if low == high else f"từ {_money(low, passengers)} đến {_money(high, passengers)}"
+        return f"{cheap_name} rẻ hơn {other_name} {amount}/người."
+    parts = [_extreme_gap("rẻ nhất", cheap_name, other_name, lowest_gap, passengers),
+             _extreme_gap("đắt nhất", cheap_name, other_name, highest_gap, passengers)]
+    sentence = "; ".join(parts)
+    return sentence[:1].upper() + sentence[1:] + "."
+
+
+# ── ưu / nhược điểm ───────────────────────────────────────────────────────────────────────────────────────────
+
+def _extreme_traits(traits: list[Traits], values: list[float], best: str, worst: str, min_spread: float) -> None:
+    """Giá trị nhỏ nhất → ưu `best`, lớn nhất → nhược `worst`; bỏ qua khi thiếu dữ liệu (inf) hoặc chênh < min_spread
+    (thời gian bay chênh < 15 phút là "gần như nhau", không phải ưu / nhược)."""
+    known = [value for value in values if value != float("inf")]
+    if len(known) < 2 or max(known) == min(known) or max(known) - min(known) < min_spread:
+        return
+    for trait, value in zip(traits, values):
+        if value == min(known):
+            trait.pros.append(best)
+        elif value == max(known):
+            trait.cons.append(worst)
+
+
+def _stops_traits(traits: list[Traits], legs: list[dict]) -> None:
+    stops = [int(leg.get("stops") or 0) if leg else None for leg in legs]
+    if len({count for count in stops if count is not None}) < 2:
+        return
+    for trait, count in zip(traits, stops):
+        if count == 0:
+            trait.pros.append("bay thẳng")
+        elif count:
+            trait.cons.append(f"{count} điểm dừng")
+
+
+def _baggage_traits(traits: list[Traits], cells: list[str], label: str) -> None:
+    """Chỉ khi các cột có dữ liệu KHÁC nhau; "—" bỏ qua."""
+    if len({cell for cell in cells if cell != MISSING}) < 2:
+        return
+    for trait, cell in zip(traits, cells):
+        if cell == MISSING:
+            continue
+        if cell == NO_BAGGAGE_PREFIX:
+            trait.cons.append(f"không kèm {label}")
+        else:
+            trait.pros.append(f"có {label} {cell}")
+
+
+def _condition_traits(traits: list[Traits], conditions: list[dict | None], label: str, fee_is_con: bool) -> None:
+    """Đổi / hoàn: miễn phí → ưu; không được → nhược; có phí → nhược với đổi vé ("đổi vé có phí X"), ưu với hoàn vé
+    ("được hoàn vé (có phí X)": hoàn được dù mất phí vẫn hơn không được hoàn). Thiếu dữ liệu ("—") → bỏ qua."""
+    cells = [_condition(condition) for condition in conditions]
+    if len({cell for cell in cells if cell != MISSING}) < 2:
+        return
+    for trait, condition in zip(traits, conditions):
+        if not condition:
+            continue
+        penalty = condition.get("penalty")
+        if not condition.get("allowed"):
+            trait.cons.append(f"không được {label}")
+        elif penalty is None:
+            trait.pros.append(f"được {label} (phí chưa rõ)")
+        elif penalty == 0:
+            trait.pros.append(f"{label} miễn phí")
+        elif fee_is_con:
+            trait.cons.append(f"{label} có phí {format_money(penalty)}đ")
+        else:
+            trait.pros.append(f"được {label} (có phí {format_money(penalty)}đ)")
+
+
+def _traits_text(trait: Traits) -> str:
+    segments = []
+    if trait.pros:
+        segments.append("Ưu: " + ", ".join(trait.pros))
+    if trait.cons:
+        segments.append("Nhược: " + ", ".join(trait.cons))
+    return "; ".join(segments) + "." if segments else NO_DIFFERENCE
+
+
+def _group_by_airline(flights: list[dict]) -> bool:
+    numbers = {_itinerary(flight, 0).get("flightNumber") or "?" for flight in flights}
+    airlines = {_airline(flight) for flight in flights}
+    return len(numbers) > GROUP_BY_AIRLINE_AFTER and len(airlines) >= 2
+
+
+def _airline_group_lines(flights: list[dict], titles: list[str], traits: list[Traits]) -> list[str]:
+    """1 dòng / hãng: điểm đúng với MỌI vé của hãng ghi thẳng, đúng với 1 phần → kèm tên cột trong ngoặc."""
+    groups: dict[str, list[int]] = {}
+    for index, flight in enumerate(flights):
+        groups.setdefault(_airline(flight), []).append(index)
+    lines = []
+    for airline, indexes in groups.items():
+        merged = Traits(_merge_group(indexes, titles, [trait.pros for trait in traits]),
+                        _merge_group(indexes, titles, [trait.cons for trait in traits]))
+        lines.append(f"- **{airline}** ({len(indexes)} vé) — {_traits_text(merged)}")
+    return lines
+
+
+def _merge_group(indexes: list[int], titles: list[str], items_per_column: list[list[str]]) -> list[str]:
+    owners: dict[str, list[int]] = {}
+    for index in indexes:
+        for item in items_per_column[index]:
+            owners.setdefault(item, []).append(index)
+    merged = []
+    for item, owner_indexes in owners.items():
+        if len(owner_indexes) == len(indexes):
+            merged.append(item)
+        else:
+            merged.append(f"{item} ({', '.join(titles[index] for index in owner_indexes)})")
+    return merged
+
+
+def _extreme_gap(kind: str, first: str, second: str, gap: float, passengers: int) -> str:
+    """gap = giá của `second` − giá của `first` (vé rẻ nhất / đắt nhất mỗi hãng)."""
+    if gap == 0:
+        return f"vé {kind} của hai hãng cùng giá"
+    cheaper, other = (first, second) if gap > 0 else (second, first)
+    return f"vé {kind} của {cheaper} rẻ hơn của {other} {_money(abs(gap), passengers)}/người"
 
 
 # ── chia hàng / định dạng ─────────────────────────────────────────────────────────────────────────────────────

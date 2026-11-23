@@ -62,6 +62,15 @@ const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTypi
                 rehypePlugins={[rehypeNumericColumns]}
                 components={{
                   p: ({ node, ...props }) => <p className="mb-3 last:mb-0" {...props} />,
+                  // Tailwind preflight đưa h3 / h4 về cỡ chữ thường, không đậm → "### Vietnam Airlines" (tiêu đề hãng)
+                  // và "#### <chủ đề>" (mục con) trông như đoạn văn. h3: đậm, lớn hơn chữ thường, cách đoạn trên;
+                  // h4: đậm, cỡ thường
+                  h3: ({ node, ...props }) => (
+                    <h3 className="mb-2 mt-4 text-[17px] font-bold leading-snug first:mt-0" {...props} />
+                  ),
+                  h4: ({ node, ...props }) => (
+                    <h4 className="mb-1.5 mt-3 font-semibold leading-snug first:mt-0" {...props} />
+                  ),
                   strong: ({ node, ...props }) => <strong className="font-semibold" {...props} />,
                   // link nguồn chính sách (final-v2: "([Vietnam Airlines](url))") → luôn mở tab mới; props trước để
                   // target / rel không bị ghi đè

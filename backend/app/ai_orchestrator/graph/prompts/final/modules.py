@@ -1,10 +1,13 @@
 """
 MODULES — khối hướng dẫn theo loại dữ liệu cần LLM (final-v2). Mỗi khối mở đầu "Với phần [<thẻ>]:", tự chứa quy tắc độ dài
 + mẫu định dạng (khuôn <placeholder> — KHÔNG đặt số liệu thật: LLM chép nguyên ví dụ có số, đo ở eval_final 11/2026).
-POLICY_BY_AIRLINE là phần bổ sung của POLICY (code bật khi có ≥ 2 hãng), không có thẻ riêng.
+AIRLINE_PART không nằm trong MODULES (không chọn theo thẻ): compose.build_airline_prompt thêm khi final_response_node sinh
+câu trả lời chính sách RIÊNG từng hãng (graph/policy_by_airline).
 Thứ tự trong dict = thứ tự ghép vào prompt (compose.py). KHÔNG dùng dấu ngoặc nhọn trong các khối (ChatPromptTemplate).
 """
 
+# bản trước đợt khuôn 5 mục (23/11/2026): khuôn "Cách thực hiện / Thời hạn / Trường hợp đặc biệt / Lưu ý" làm coverage
+# must_include giảm 86–89 % → 84 % (health-clearance chỉ còn câu trả lời nhanh) → hoàn nguyên bản này
 POLICY = """Với phần [KIẾN THỨC NGHIỆP VỤ CHÍNH SÁCH]:
 - Trả lời câu hỏi chính NGAY câu đầu. Sau đó bổ sung ĐẦY ĐỦ thông tin liên quan trực tiếp có trong dữ liệu: thời hạn, điều kiện, ngoại lệ, phí, người đi cùng, cách đăng ký, lưu ý.
 - Chỉ dùng các đoạn nói về ĐÚNG đối tượng / dịch vụ khách hỏi. Bỏ qua hoàn toàn đoạn nói về đối tượng / dịch vụ KHÁC (vd hỏi hành khách cần xác nhận sức khỏe thì bỏ đoạn về hành khách khiếm thính, khiếm thị), kể cả khi đoạn đó dài hoặc đứng đầu — kết quả tìm kiếm có thể kèm đoạn lạc chủ đề.
@@ -25,19 +28,16 @@ Dạ, <trả lời trực tiếp câu hỏi> [<mã>].
 ### <chủ đề 2>
 - <ý> [<mã>]"""
 
-# code bật khi dữ liệu chính sách có từ 2 mục "▶ HÃNG" (compose.select_modules) — chỉ ghi quy tắc ở POLICY thì
-# gpt-4.1-mini vẫn viết 2 đoạn "Còn với Vietjet Air …" (eval 23/11/2026, real-14 cả 2 lần); khuôn riêng thì nó chép theo
-POLICY_BY_AIRLINE = """Với phần [KIẾN THỨC NGHIỆP VỤ CHÍNH SÁCH] khi dữ liệu có từ 2 hãng:
-- Khách KHÔNG hỏi so sánh → dùng ĐÚNG bố cục dưới (mỗi hãng 1 mục, trong mục dùng gạch đầu dòng; câu đầu chỉ là 1 câu dẫn ngắn, không nêu con số).
-- Khách hỏi so sánh → theo quy tắc bảng ở trên.
-Mẫu:
-Dạ, <câu dẫn ngắn trả lời câu hỏi>.
-
-### Vietnam Airlines
-- <ý, con số in đậm> [<mã VN>]
-
-### Vietjet
-- <ý, con số in đậm> [<mã VJ>]"""
+# sinh riêng từng hãng (graph/policy_by_airline): 1 lần gọi cho cả 2 hãng thì gpt-4.1-mini dồn ý cho hãng đầu rồi bỏ /
+# nói "chưa có thông tin" về hãng sau dù dữ liệu có (eval 23/11/2026, real-14). Code đặt câu dẫn + "### <Hãng>"; LLM chỉ
+# viết phần thân của 1 hãng. AIRLINE_PLACEHOLDER → tên hãng (compose.build_airline_prompt). Tiêu đề "###" LLM lỡ viết
+# trong phần thân thì code hạ thành "####" (dưới tiêu đề hãng).
+AIRLINE_PLACEHOLDER = "<hãng đang viết>"
+AIRLINE_PART = """Với phần [KIẾN THỨC NGHIỆP VỤ CHÍNH SÁCH] — lượt này CHỈ viết phần của <hãng đang viết>:
+- Dữ liệu chỉ có <hãng đang viết> → chỉ viết về <hãng đang viết>, không nhắc hãng khác, không nói hãng khác chưa có thông tin.
+- Câu dẫn và tiêu đề "### <hãng đang viết>" hệ thống ĐÃ đặt sẵn ngay trước phần này → KHÔNG viết tiêu đề tên hãng, không mở đầu kiểu "Với <hãng đang viết>, …"; câu đầu trả lời thẳng câu hỏi.
+- Cần chia nhóm ý → dùng tiêu đề cấp dưới "#### <chủ đề>".
+- Độ dài phần này: tối đa khoảng 250 từ (thay cho độ dài chung ở trên)."""
 
 ASKED_FLIGHT = """Với phần [THÔNG TIN CHUYẾN KHÁCH HỎI]:
 - Đây là dữ liệu vé của đúng chuyến khách hỏi → câu đầu trả lời theo hạng vé / hành lý / đổi hoàn của chuyến đó (vd vé không kèm ký gửi thì nói rõ), sau đó mới bổ sung quy định chung liên quan.
@@ -48,16 +48,18 @@ PROMO = """Với phần [THÔNG TIN KHUYẾN MÃI TỪ HỆ THỐNG]:
 - Khách hỏi điều kiện của 1 chương trình cụ thể → trả lời chi tiết theo dữ liệu bằng gạch đầu dòng.
 - Không có chương trình phù hợp → 1 câu nói hiện chưa có khuyến mãi phù hợp."""
 
+# ưu / nhược điểm do CODE dựng (utils/comparison_table.pros_cons, đặt dưới bảng): để LLM viết thì nó chép số bảng, đọc ô
+# "—" thành "không hỗ trợ", tự tính chênh lệch sai (eval 23/11/2026: an-fares, an-3, an-six) → LLM chỉ còn "Nên chọn"
 FLIGHT_ANALYSIS = """Với phần [DỮ LIỆU SO SÁNH CHUYẾN BAY/HÃNG BAY]:
-- Bảng so sánh hệ thống ĐÃ đặt sẵn trong câu trả lời → KHÔNG vẽ lại bảng, không lập bảng khác, KHÔNG lặp lại giá / giờ bay / thời gian bay / hạng vé đã có trong bảng.
-- Chỉ viết đúng 1 mục "### Nhận xét" gồm 2–4 gạch đầu dòng, tổng ≤ 100 từ: khác biệt chính (số chênh lệch lấy NGUYÊN từ "SO SÁNH TÍNH SẴN", không tự tính) và "Nên chọn <cột> nếu <nhu cầu>" cho từng nhu cầu.
-- Các cột CÙNG 1 chuyến (nhiều hạng vé) → so điều kiện vé giữa các hạng theo các dòng "<hạng> so với <hạng>" trong SO SÁNH TÍNH SẴN (nâng 1 hạng tốn thêm bao nhiêu, được thêm gì); không suy diễn ngoài dữ liệu.
-- Thời gian bay "gần như nhau" → không nêu làm khác biệt hay ưu điểm.
-- Thông tin không có trong bảng (độ đúng giờ, chất lượng dịch vụ) → nói hệ thống chưa có dữ liệu đó.
-- Không câu kết chung chung; nếu cần, gợi ý 1 bước cụ thể (vd chọn chuyến trên danh sách để xem chi tiết).
+- Bảng so sánh VÀ mục "### Ưu và nhược điểm" hệ thống ĐÃ đặt sẵn trong câu trả lời → KHÔNG vẽ lại bảng, không lập bảng khác, không nhắc lại ưu / nhược điểm.
+- Chỉ viết đúng 1 mục "### Nên chọn" gồm 2–4 gạch "Nên chọn <cột> nếu <nhu cầu>." (tên cột đúng như tiêu đề bảng), tổng ≤ 80 từ.
+- KHÔNG nêu bất kỳ con số nào (giá, giờ, phí, thời gian bay, chênh lệch) — số liệu đã có trong bảng và mục ưu / nhược điểm.
+- Nhu cầu dựa trên ưu / nhược điểm đã có (tiết kiệm, cần hành lý ký gửi, cần đổi / hoàn linh hoạt, giờ bay sáng / tối…). Ô "—" là chưa có thông tin → không suy ra "không được" hay "được".
+- Khách hỏi điều bảng không có (độ đúng giờ, chất lượng dịch vụ) → 1 câu trước mục nói hệ thống chưa có dữ liệu đó.
+- Không câu kết chung chung.
 Mẫu:
-### Nhận xét
-- <khác biệt chính, số chênh lệch từ SO SÁNH TÍNH SẴN>
+### Nên chọn
+- Nên chọn <cột> nếu <nhu cầu>.
 - Nên chọn <cột> nếu <nhu cầu>."""
 
 OUT_OF_SCOPE = """Với phần [CÂU HỎI NGOÀI PHẠM VI HỖ TRỢ]:
@@ -73,7 +75,6 @@ MULTI = """Với phần [NHIỀU YÊU CẦU] (lượt có từ 2 loại dữ li�
 
 MODULES = {
     "POLICY": POLICY,
-    "POLICY_BY_AIRLINE": POLICY_BY_AIRLINE,
     "ASKED_FLIGHT": ASKED_FLIGHT,
     "PROMO": PROMO,
     "FLIGHT_ANALYSIS": FLIGHT_ANALYSIS,

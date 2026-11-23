@@ -1,6 +1,6 @@
 """
 Trang thử truy vấn (playground) của admin: chạy ĐÚNG lõi truy xuất của chatbot (rag/retrieval.retrieve) và,
-nếu muốn, ĐÚNG hàm soạn câu trả lời (final_response_node.generate_reply) — không qua LangGraph, không ghi
+nếu muốn, ĐÚNG hàm soạn câu trả lời (final_response_node.compose_reply) — không qua LangGraph, không ghi
 chat_turn_logs / tin nhắn. Chỉ khác chatbot ở chỗ câu hỏi đi thẳng vào truy xuất (không qua bước tách intent):
 query = nguyên câu admin gõ, hãng / category / phạm vi do admin chọn.
 Đọc: Qdrant, model embed + rerank, flight_promotions; gọi OpenAI khi with_answer. Không ghi DB.
@@ -11,7 +11,6 @@ from dataclasses import asdict
 from app.ai_orchestrator.graph.nodes import final_response_node
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
-from app.ai_orchestrator.rag.sources import link_citations, split_sources_line
 from app.core.config import FINAL_MODEL
 from app.services.tracing.trace_collector import PRICES
 
@@ -47,12 +46,13 @@ def _scope_filter(query: str, scope: str) -> str | None:
 
 async def _answer(query: str, context: str, policy_sources: list[dict]) -> dict:
     """Câu trả lời của LLM chatbot trên đúng context này (không lịch sử, không bộ lọc tìm vé) + token / chi phí.
-    Như chatbot (final-v2): mã đoạn "[VN-6]" → link nguồn trong nội dung; cited_sources = các mã LLM đã dẫn."""
+    Gọi ĐÚNG final_response_node.compose_reply (final-v2) với state chỉ có context này: chọn module, sinh riêng từng
+    hãng khi ≥ 2 hãng, bỏ câu kết chung chung, mã đoạn "[VN-6]" → link nguồn; cited_sources = các mã LLM đã dẫn."""
     started = time.perf_counter()
-    message = await final_response_node.generate_reply(context, query)
-    tokens_in, tokens_out = token_usage(message)
-    linked = link_citations(split_sources_line(message.content).reply, policy_sources)
-    return {"text": linked.text, "cited_sources": linked.codes,
+    state = {"node_results": [context], "user_message": query, "policy_sources": policy_sources}
+    reply = await final_response_node.compose_reply(state)
+    tokens_in, tokens_out = token_usage(reply.message) if reply.message else (0, 0)
+    return {"text": reply.text, "cited_sources": reply.cited_codes, "llm_calls": reply.llm_calls,
             "tokens_in": tokens_in, "tokens_out": tokens_out,
             "cost_usd": round(token_cost(tokens_in, tokens_out), 6), "model": FINAL_MODEL,
             "latency_ms": _ms_since(started)}

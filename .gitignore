@@ -66,3 +66,5 @@ crawler_logs/
 .phase1_backup/
 tests/
 kb_data/
+export_code.py
+db_backups/
