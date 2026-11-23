@@ -1,12 +1,12 @@
 """
-Case intent tạo từ feedback 👎 → app/scripts/datasets/golden_feedback.json, CÙNG định dạng golden_dataset_100.json:
+Case intent tạo từ feedback 👎 → data/eval/golden_feedback.json, CÙNG định dạng golden_dataset_100.json:
 
     {"id": "FEEDBACK_001", "difficulty": "feedback", "user_query": "...",
      "expected_output": {"tasks": [{"intent": "policy_question", "query_context": "...", "entities": {...}}]},
      "source_feedback_id": "<message_feedback.id>", "created_at": "..."}
 
 File riêng (không nối vào golden_dataset_100.json): bộ 100 câu chuẩn giữ nguyên để so sánh qua các lần chạy;
-muốn đưa vào train thì chạy app/scripts/test_script/prepare_data.py với file này.
+muốn đưa vào train thì gộp vào dữ liệu finetune (scripts/finetune/, xem README ở đó).
 Intent viết thường = đúng giá trị ChatIntent (policy_question), như golden và schema extract — không chuẩn hoá.
 Ghi: file JSON trên (ghi nguyên tử: file tạm + os.replace, khoá trong tiến trình).
 """
@@ -19,7 +19,9 @@ from pathlib import Path
 
 from app.core.enums import ChatIntent
 
-DATASET_PATH = Path(__file__).resolve().parents[2] / "scripts" / "datasets" / "golden_feedback.json"
+# backend/data/eval/ (cùng chỗ scripts/eval/paths.GOLDEN_FEEDBACK) — app không import scripts/; trước 23/11/2026 ở
+# app/scripts/datasets/. parents: admin → services → app → backend
+DATASET_PATH = Path(__file__).resolve().parents[3] / "data" / "eval" / "golden_feedback.json"
 ID_PREFIX = "FEEDBACK_"
 DIFFICULTY = "feedback"
 INTENT_VALUES = {intent.value for intent in ChatIntent}

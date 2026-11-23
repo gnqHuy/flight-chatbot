@@ -58,7 +58,18 @@ tmp/
 .prettierrc
 
 data/
-scripts/
+# backend/data/: chỉ lên git bộ dữ liệu eval (trừ kết quả out/, topk/) và finetune 4_final/, test/ — phần còn lại
+# (bước trung gian finetune, archive) không. Phải mở lại từng cấp: git không lấy lại file khi thư mục cha bị bỏ qua.
+!backend/data/
+backend/data/*
+!backend/data/eval/
+backend/data/eval/out/
+backend/data/eval/topk/
+!backend/data/finetune/
+backend/data/finetune/*
+!backend/data/finetune/4_final/
+!backend/data/finetune/test/
+!backend/data/finetune/test/out/
 
 qdrant_data/
 crawler_logs/
@@ -66,5 +77,6 @@ crawler_logs/
 .phase1_backup/
 tests/
 kb_data/
-export_code.py
 db_backups/
+scripts/
+data/

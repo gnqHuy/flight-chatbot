@@ -3,7 +3,8 @@ app/ai_orchestrator/llm/local_extract.py — gọi model extract_intent đã fin
 
 Ở bước đầu mỗi lượt chat (node extract_intent, EXTRACT_PROVIDER=llamacpp); lỗi → node quay về gpt-4o-mini.
 NGUỒN DUY NHẤT của định dạng prompt thô (render_chatml) + body /completion: node, eval_intent.py --provider llamacpp
-và finetune/tools/smoke_ollama.py cùng dùng — prompt phải khớp từng ký tự với lúc train (data/4_final/*.jsonl).
+và scripts/finetune/tools/smoke_ollama.py cùng dùng — prompt phải khớp từng ký tự với lúc train
+(data/finetune/4_final/*.jsonl).
 Không đọc / ghi DB, file. Gọi HTTP POST {LLAMACPP_URL}/completion, GET {LLAMACPP_URL}/health.
 
 Vòng đời: main.lifespan gọi startup() (tạo 1 httpx.AsyncClient dùng chung + kiểm tra /health + warm-up) và shutdown().

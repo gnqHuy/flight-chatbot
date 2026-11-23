@@ -1,7 +1,7 @@
 """
 Tab Feedback — đánh giá 👍 / 👎 của người dùng kèm lượt chat, chuyển thành test case intent.
 Prefix /api/v1/admin/feedback. Quyền admin gắn ở router gốc; thao tác ghi gọi audit().
-Đọc: message_feedback, chat_turn_logs, users. Ghi: app/scripts/datasets/golden_feedback.json, audit_logs.
+Đọc: message_feedback, chat_turn_logs, users. Ghi: data/eval/golden_feedback.json, audit_logs.
 """
 import uuid
 from datetime import date

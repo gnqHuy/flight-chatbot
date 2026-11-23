@@ -1,6 +1,6 @@
 """
 Tab Feedback của admin: đánh giá của người dùng (👍 / 👎) kèm lượt chat, và chuyển 1 feedback thành test case
-intent → app/scripts/datasets/golden_feedback.json (xem intent_dataset.py).
+intent → data/eval/golden_feedback.json (xem intent_dataset.py).
 Câu hỏi / câu trả lời hiển thị đã che thông tin cá nhân (mask_pii) như tab Hội thoại.
 Đọc: message_feedback, chat_turn_logs, users. Ghi: golden_feedback.json.
 """

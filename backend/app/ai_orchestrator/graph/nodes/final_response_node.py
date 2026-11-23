@@ -16,7 +16,7 @@ Nguồn chính sách: LLM ghi mã đoạn "[VN-6]" cuối mỗi ý → rag/sourc
 ngay trong nội dung (cùng URL chỉ gắn lần đầu, ≤ 3 link / cụm, mã bịa bị xoá); trước đó graph/reply_cleanup bỏ đoạn kết
 là câu hỏi / lời mời chung chung. KHÔNG còn dòng NGUỒN / thẻ SHOW_SOURCES; policy_sources
 vẫn ghi vào trace (chat_turn_logs.node_spans).
-compose_reply(state, prompt_version, model) dùng chung với app/scripts/eval/eval_final.py: "final-v1" (prompt 1 khối,
+compose_reply(state, prompt_version, model) dùng chung với scripts/eval/eval_final.py: "final-v1" (prompt 1 khối,
 dòng NGUỒN) và "final-v0" (luôn gọi LLM) giữ để so sánh. generate_reply = phần gọi LLM, playground dùng lại.
 Trace (span final_response): final_prompt_version, response_mode, modules, cited_sources, policy_sources; sinh theo
 hãng thêm per_airline=true, llm_calls (token mọi lần gọi trace_collector tự cộng qua callback).

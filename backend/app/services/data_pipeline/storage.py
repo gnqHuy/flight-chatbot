@@ -7,7 +7,7 @@ Tách khỏi fetcher để extractor đọc file mà không phải import fetche
 Phần 2 — Thao tác TAY trên URL của kho tri thức (admin / script), dùng chung để mọi nơi ghi cùng một kiểu:
 
     add_urls(...)            thêm URL thủ công → API admin POST /admin/kb/urls và route cũ POST /urls/bulk
-    write_manual_text(...)   ghi text tay vào crawler_staging (EXTRACTED) → API admin, scripts/import_manual_faq.py
+    write_manual_text(...)   ghi text tay vào crawler_staging (EXTRACTED) → API admin, scripts/kb/import_manual_faq.py
     unlock(...)              bỏ khoá text tay
     rerun_params(...)        tham số chạy lại 1 URL từ 1 bước → hàng đợi pipeline (runs.py)
 

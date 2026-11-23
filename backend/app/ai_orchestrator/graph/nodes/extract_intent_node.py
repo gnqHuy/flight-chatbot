@@ -204,7 +204,7 @@ async def extract_with_local_model(user_text: str) -> ExtractionOutput:
 
 def apply_extraction(tasks: list, old_filters: dict, today: date) -> tuple[dict, dict]:
     """Hàm thuần: task model trả → (search_filters cần ghi, action_targets) — mọi luật hậu xử lý ở docstring đầu file.
-    Dùng chung với script chấm app/scripts/eval/eval_intent.py (state_em)."""
+    Dùng chung với script chấm scripts/eval/eval_intent.py (state_em)."""
     new_filters: dict = {}
     new_targets: dict = {}
     resets: set[str] = set()
