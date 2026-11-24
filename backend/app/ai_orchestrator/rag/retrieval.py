@@ -9,7 +9,8 @@ Lõi truy xuất kho tri thức, dùng chung cho node chatbot và trang thử tr
 2 luồng (câu hỏi embed 1 lần cho mọi nhóm hãng / lần thử lại — chỉ rerank tách riêng):
   - chính sách (mọi category trừ promotion): nhiều hãng → làm riêng từng hãng rồi gộp (mỗi hãng top_k, ngân sách
     token và số ứng viên `candidates` chia đều); hybrid `candidates` ứng viên → bỏ trùng (khớp tuyệt đối + gần giống)
-    → rerank → chọn theo điểm rerank: ≥ min_rerank, tối đa `max_per_url` chunk / trang, tối đa `top_k` chunk
+    → rerank (chuỗi "<tiêu đề> > <mục>\n<nội dung>" khi rerank_with_title — rerank_document) → chọn theo điểm
+    rerank: ≥ min_rerank và ≥ rel_threshold × điểm top-1 của hãng, tối đa `max_per_url` chunk / trang, tối đa `top_k` chunk
     → cắt theo ngân sách token context → gom theo hãng, đưa parent_text. Không chunk nào qua ngưỡng: 1 hãng → 2 chunk
     đầu; nhiều hãng → hãng đó không có chunk nào (context ghi "Không tìm thấy dữ liệu cho hãng"), chỉ khi KHÔNG hãng
     nào qua ngưỡng mới lấy 2 chunk rerank cao nhất xét chung mọi hãng.
@@ -27,6 +28,8 @@ import asyncio
 import logging
 import math
 import re
+import time
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -39,7 +42,7 @@ from sqlmodel import Session, select
 
 from app.ai_orchestrator.rag.embeddings import aembed_query, arerank
 from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES, hybrid_search
-from app.core import config
+from app.core import config, llm_setup
 from app.core.constants import SUPPORTED_AIRLINES, ContextTag, now, now_str
 from app.database.database import engine
 from app.database.models.flight_promotion import FlightPromotion
@@ -55,6 +58,12 @@ NON_WORD = re.compile(r"[\W_]+")             # chuẩn hoá trước khi so trù
 NUMBER = re.compile(r"\d+")
 CATEGORY_NOTE = {"notice": "thông báo", "travel_tip": "cẩm nang", "service": "dịch vụ/FAQ", "loyalty": "hội viên",
                  "airport_guide": "sân bay"}
+# ── khôi phục dấu câu hỏi (restore_accents) ──
+WORD = re.compile(r"\w+")
+ACCENT_MIN_WORDS = 3             # câu quá ngắn ("vj", "hành lý vn") không đáng gọi LLM
+ACCENT_MAX_MARKED_RATIO = 0.10   # < 10 % số từ có dấu → coi là gõ không dấu (câu có dấu thường > 50 %)
+ACCENT_MIN_SIMILARITY = 0.8      # bỏ dấu đầu ra so với câu gốc — thấp hơn = model đã trả lời / viết khác câu
+ACCENT_PROMPT = "Thêm dấu tiếng Việt cho câu sau, giữ nguyên ý, không trả lời, chỉ in câu đã sửa: {question}"
 # ── khuyến mãi ── (số ứng viên dùng chung RetrievalSettings.candidates)
 PROMO_TOP_K = 5              # số chương trình đưa vào context / thẻ — KHÔNG theo RAG_TOP_K (10 thẻ khuyến mãi là quá nhiều)
 PROMO_CARD_SECTION = "Thông tin chương trình"     # chunk thẻ tóm tắt do chunker dựng — không lặp lại ở "Chi tiết"
@@ -83,6 +92,8 @@ class RetrievalSettings:
     # mặc định TẮT (cấu hình cũ / test đối chiếu node cũ); settings_from_config bật theo .env
     min_chunk_words: int = 0      # chunk ít hơn chừng này từ → bỏ (RAG_MIN_CHUNK_WORDS)
     merge_contained: bool = False  # cùng URL + nội dung chứa nhau → giữ bản dài hơn (RAG_MERGE_CONTAINED)
+    rerank_with_title: bool = False   # rerank chấm "<tiêu đề> > <mục>\n<nội dung>" (RAG_RERANK_WITH_TITLE) — xem rerank_document
+    rel_threshold: float = 0.0    # giữ chunk có điểm rerank ≥ rel × điểm top-1 của nhóm hãng (RAG_REL_THRESHOLD); 0 = tắt
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -96,7 +107,8 @@ def settings_from_config() -> RetrievalSettings:
                              min_rerank=config.RAG_MIN_RERANK, max_per_url=config.RAG_MAX_PER_URL,
                              context_max_tokens=config.RAG_CONTEXT_MAX_TOKENS,
                              near_dup_ratio=config.RAG_NEAR_DUP_RATIO, min_chunk_words=config.RAG_MIN_CHUNK_WORDS,
-                             merge_contained=config.RAG_MERGE_CONTAINED)
+                             merge_contained=config.RAG_MERGE_CONTAINED, rerank_with_title=config.RAG_RERANK_WITH_TITLE,
+                             rel_threshold=config.RAG_REL_THRESHOLD)
 
 
 def current_settings() -> RetrievalSettings:
@@ -159,21 +171,77 @@ class PolicyRef:
 
 
 async def retrieve(query: str, categories: list[str], airlines: list[str], scope: str | None = None,
-                   top_k: int | None = None, settings: RetrievalSettings | None = None) -> RetrievalResult:
+                   top_k: int | None = None, settings: RetrievalSettings | None = None,
+                   question: str | None = None) -> RetrievalResult:
     """categories == ["promotion"] → luồng khuyến mãi; còn lại → luồng chính sách (scope chỉ dùng ở đây).
-    top_k (playground) ghi đè settings.top_k; luồng khuyến mãi chỉ đổi số chương trình khi truyền top_k."""
+    top_k (playground) ghi đè settings.top_k; luồng khuyến mãi chỉ đổi số chương trình khi truyền top_k.
+    question (chính sách): câu ghi ở dòng "CÂU HỎI:" của context cho final response khi khác câu dùng để TÌM `query`
+    (node policy tìm bằng câu đã thêm dấu — restore_accents — nhưng final response vẫn thấy câu gốc của khách)."""
     settings = settings or current_settings()
     if list(categories) == PROMO_CATEGORIES:
         return await _retrieve_promotions(query, airlines, top_k or PROMO_TOP_K, settings)
     if top_k:
         settings = replace(settings, top_k=top_k)
-    return await _retrieve_policy(query, list(categories), airlines, scope, settings)
+    return await _retrieve_policy(query, list(categories), airlines, scope, settings, question or query)
+
+
+# ── khôi phục dấu câu hỏi (trước khi tìm) ──────────────────────────────────────────────────────────────────────
+
+async def restore_accents(text: str) -> str:
+    """Câu gõ không dấu (needs_accent_restore) → nhờ accent_llm thêm dấu; câu có dấu / lỗi / quá giờ / đầu ra bất thường
+    → trả nguyên câu gốc. Chỉ dùng để TÌM (embed, BM25, rerank): bản đo oracle dev 24/11/2026 — câu không dấu viết lại
+    có dấu Recall@10 0.08 → 0.75 (sparse / reranker gần như không khớp được chữ bỏ dấu)."""
+    if not needs_accent_restore(text):
+        return text
+    started = time.perf_counter()
+    try:
+        restored = await asyncio.wait_for(ask_accent_model(text), timeout=config.QUERY_ACCENT_TIMEOUT)
+    except Exception as error:  # noqa: BLE001 — mọi lỗi (timeout, mạng, API) → tìm bằng câu gốc, không chặn lượt chat
+        logger.warning("Thêm dấu câu hỏi lỗi (%s) → dùng câu gốc", type(error).__name__)
+        return text
+    if not _plausible_restoration(text, restored):
+        logger.warning("Thêm dấu câu hỏi: đầu ra bất thường %r → dùng câu gốc", restored[:200])
+        return text
+    logger.info("Thêm dấu câu hỏi (%d ms): %r → %r", (time.perf_counter() - started) * 1000, text, restored)
+    return restored
+
+
+def needs_accent_restore(text: str) -> bool:
+    """≥ ACCENT_MIN_WORDS từ và < ACCENT_MAX_MARKED_RATIO số từ có dấu tiếng Việt (gồm "đ") → câu gõ không dấu."""
+    words = WORD.findall(text or "")
+    if len(words) < ACCENT_MIN_WORDS:
+        return False
+    marked = sum(1 for word in words if _has_vietnamese_mark(word))
+    return marked / len(words) < ACCENT_MAX_MARKED_RATIO
+
+
+async def ask_accent_model(text: str) -> str:
+    """1 lần gọi accent_llm (gọi qua tên module — test thay hàm này)."""
+    message = await llm_setup.accent_llm.ainvoke(ACCENT_PROMPT.format(question=text))
+    return (message.content or "").strip().strip('"“”').strip()
+
+
+def _has_vietnamese_mark(word: str) -> bool:
+    lowered = word.lower()
+    return "đ" in lowered or any(unicodedata.category(char) == "Mn" for char in unicodedata.normalize("NFD", lowered))
+
+
+def _plausible_restoration(original: str, restored: str) -> bool:
+    """Đầu ra phải là CÙNG câu đã thêm dấu: bỏ dấu đi gần giống câu gốc (model trả lời câu hỏi / thêm ý → loại)."""
+    if not restored:
+        return False
+    return SequenceMatcher(None, _strip_marks(original), _strip_marks(restored)).ratio() >= ACCENT_MIN_SIMILARITY
+
+
+def _strip_marks(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+    return " ".join("".join(char for char in decomposed if unicodedata.category(char) != "Mn").split())
 
 
 # ── chính sách ────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def _retrieve_policy(query: str, categories: list[str], airlines: list[str], scope: str | None,
-                           settings: RetrievalSettings) -> RetrievalResult:
+                           settings: RetrievalSettings, question: str) -> RetrievalResult:
     """Nhiều hãng (vd ["VN", "VJ"]) → tìm + rerank RIÊNG từng hãng (mỗi hãng top_k, ngân sách token chia đều) rồi
     gộp: tìm chung thì hãng có nhiều trang khớp hơn chiếm hết top_k, hãng kia không còn chunk nào.
     Hãng không có chunk qua min_rerank → không đưa chunk nào của hãng đó (đưa chunk điểm thấp thì LLM trả lời bằng
@@ -212,7 +280,7 @@ async def _retrieve_policy(query: str, categories: list[str], airlines: list[str
         retrieved += trace_rows
     result.trace = {"retrieved": retrieved}
     chosen = [hit for pick in found for hit in pick.chosen]
-    result.context, result.refs = _policy_context(query, scope, airlines, chosen)
+    result.context, result.refs = _policy_context(question, scope, airlines, chosen)
     return result
 
 
@@ -242,9 +310,26 @@ async def _pick_policy_chunks(query: str, query_vector: list[float], categories:
     if not unique:
         return None
     # rerank chấm điểm MỌI ứng viên (cùng 1 lần gọi model) → chọn đi dần theo thứ tự rerank
-    ranked_all = await arerank(query, [hit.payload["text"] for hit in unique], len(unique))
+    documents = [rerank_document(hit.payload or {}, settings.rerank_with_title) for hit in unique]
+    ranked_all = stable_ranking(await arerank(query, documents, len(unique)), unique)
     chosen = fit_token_budget(choose_chunks(unique, ranked_all, settings, fallback), settings.context_max_tokens)
     return _PolicyPick(used_scope, unique, ranked_all, chosen)
+
+
+def stable_ranking(ranked: list[tuple[int, float]], hits: list) -> list[tuple[int, float]]:
+    """Điểm rerank giảm dần, hoà điểm (fp16 dễ hoà) → theo id chunk: thứ tự không phụ thuộc thứ tự ứng viên đưa vào."""
+    return sorted(ranked, key=lambda item: (-item[1], str(hits[item[0]].id)))
+
+
+def rerank_document(payload: dict, with_title: bool) -> str:
+    """Chuỗi đưa vào model rerank cho 1 chunk — NGUỒN DUY NHẤT (scripts/eval/rag_eval dùng lại hàm này).
+    with_title: "<tiêu đề> > <mục>\\n<nội dung>". Đo trên bộ eval dev 23/11/2026: chunk FAQ có câu hỏi nằm trong tên mục,
+    phần text chỉ còn câu trả lời → rerank chỉ nội dung cho ~0.007 (rag-040, rag-049); kèm tiêu đề Hit@1 0.50 → 0.64."""
+    text = payload.get("text") or ""
+    if not with_title:
+        return text
+    where = " > ".join(part for part in (payload.get("title"), payload.get("section")) if part)
+    return f"{where}\n{text}" if where else text
 
 
 def _fallback_across_airlines(picks: list[_PolicyPick], settings: RetrievalSettings) -> None:
@@ -354,9 +439,11 @@ def _near_same(a: str, b: str, ratio: float) -> bool:
 
 def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: RetrievalSettings,
                   fallback: bool = True) -> list:
-    """Theo thứ tự rerank: điểm ≥ min_rerank, mỗi trang tối đa max_per_url chunk, tối đa top_k chunk.
-    (max_per_url lớn → đúng như cũ: các chunk ≥ ngưỡng trong top_k vị trí đầu.)
-    Không chunk nào qua ngưỡng: fallback → POLICY_FALLBACK_CHUNKS chunk đầu; không fallback → []."""
+    """Theo thứ tự rerank: điểm ≥ min_rerank và ≥ rel_threshold × điểm top-1, mỗi trang tối đa max_per_url chunk,
+    tối đa top_k chunk. (max_per_url lớn, rel 0 → đúng như cũ: các chunk ≥ ngưỡng trong top_k vị trí đầu.)
+    Không chunk nào qua ngưỡng: fallback → POLICY_FALLBACK_CHUNKS chunk đầu (trong số còn lại sau ngưỡng tương đối);
+    không fallback → []. `ranked` là của 1 nhóm hãng → ngưỡng tương đối tính riêng từng hãng."""
+    ranked = above_relative_threshold(ranked, settings.rel_threshold)
     chosen: list = []
     per_url: Counter = Counter()
     for index, score in ranked:
@@ -370,6 +457,16 @@ def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: Retri
     if chosen or not fallback:
         return chosen
     return [unique[i] for i, _ in ranked[:POLICY_FALLBACK_CHUNKS]]
+
+
+def above_relative_threshold(ranked: list[tuple[int, float]], rel_threshold: float) -> list[tuple[int, float]]:
+    """Bỏ điểm < rel_threshold × điểm cao nhất (`ranked` giảm dần → top-1 luôn giữ); rel ≤ 0 → giữ nguyên.
+    Đo dev 23/11/2026 (rerank kèm tiêu đề, min_rerank 0.02): rel 0.2 → độ chính xác context 0.27 → 0.33, Recall
+    không đổi; rel 0.3 bắt đầu làm Recall VJ giảm."""
+    if not ranked or rel_threshold <= 0:
+        return ranked
+    cutoff = rel_threshold * ranked[0][1]
+    return [(index, score) for index, score in ranked if score >= cutoff]
 
 
 def fit_token_budget(chosen: list, max_tokens: int) -> list:

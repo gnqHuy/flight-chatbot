@@ -20,6 +20,7 @@ import os
 import threading
 import time
 
+from app.core import config
 from app.services.tracing import step_timer
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 EMBED_MODEL_NAME = os.getenv("EMBED_MODEL", "AITeamVN/Vietnamese_Embedding")
 RERANK_MODEL_NAME = os.getenv("RERANK_MODEL", "AITeamVN/Vietnamese_Reranker")
 EMBED_DIM = 1024
-MAX_TOKENS = 1024                    # độ dài tối đa (token) của cả embed và rerank
+MAX_TOKENS = 1024                    # độ dài tối đa (token) của embed; rerank: config.RAG_RERANK_MAX_LEN
 DEVICE_CHOICES = ("auto", "cuda", "cpu")
 BYTES_PER_MB = 1024 * 1024
 
@@ -112,7 +113,7 @@ def _encode_query(text: str):
 
 
 def _predict_scores(query: str, docs: list[str]):
-    return get_reranker().predict([(query, doc) for doc in docs])
+    return get_reranker().predict([(query, doc) for doc in docs], batch_size=config.RAG_RERANK_BATCH)
 
 
 def _get_model(kind: str, build, device_env: str):
@@ -166,6 +167,11 @@ def _build_embedder(device: str, dtype):
 
 
 def _build_reranker(device: str, dtype):
+    import torch  # nặng — xem docstring đầu file
     from sentence_transformers import CrossEncoder
-    logger.info("Loading reranker %s on %s ...", RERANK_MODEL_NAME, device)
-    return CrossEncoder(RERANK_MODEL_NAME, max_length=MAX_TOKENS, device=device, model_kwargs={"dtype": dtype})
+    if device == "cuda" and not config.RAG_RERANK_FP16:     # RAG_RERANK_FP16=0 → GPU chạy fp32
+        dtype = torch.float32
+    logger.info("Loading reranker %s on %s (%s, max_length %d) ...", RERANK_MODEL_NAME, device, dtype,
+                config.RAG_RERANK_MAX_LEN)
+    return CrossEncoder(RERANK_MODEL_NAME, max_length=config.RAG_RERANK_MAX_LEN, device=device,
+                        model_kwargs={"dtype": dtype})

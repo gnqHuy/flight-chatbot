@@ -64,26 +64,38 @@ def _target_airlines(task, state: ChatState) -> list[str]:
     return airlines or list(SUPPORTED_AIRLINES)
 
 
-def build_query(task, state: ChatState) -> str:
-    """task.query_context (LLM đã tách khỏi câu nhiều ý), thêm topic_keyword phía trước nếu có."""
-    query = (task.query_context if task else "") or state.get("user_message", "")
+def build_query(task, state: ChatState, query_context: str | None = None) -> str:
+    """task.query_context (LLM đã tách khỏi câu nhiều ý), thêm topic_keyword phía trước nếu có.
+    query_context: bản đã thêm dấu (retrieval.restore_accents) thay cho task.query_context khi dựng câu để TÌM."""
+    query = query_context or question_text(task, state)
     if task and task.entities and task.entities.topic_keyword:
         query = f"{task.entities.topic_keyword}. {query}"
     return query
 
 
+def question_text(task, state: ChatState) -> str:
+    return (task.query_context if task else "") or state.get("user_message", "")
+
+
 async def policy_retrieval_node(state: ChatState) -> dict:
     task = _current_task(state)
     remaining = consume_task(state.get("tasks"), ChatIntent.POLICY_QUESTION)
-    query = build_query(task, state)
+    question = question_text(task, state)
+    # câu gõ không dấu → thêm dấu chỉ để TÌM; dòng "CÂU HỎI:" của context (final response đọc) giữ câu gốc của khách.
+    # topic_keyword không cần: model extract đã viết có dấu
+    restored = await retrieval.restore_accents(question)
+    query = build_query(task, state, restored)
     # gọi qua tên module: test thay retrieval.retrieve / hybrid_search / arerank bằng hàm giả
-    result = await retrieval.retrieve(query, POLICY_CATEGORIES, _target_airlines(task, state), detect_scope(query))
+    result = await retrieval.retrieve(query, POLICY_CATEGORIES, _target_airlines(task, state), detect_scope(query),
+                                      question=build_query(task, state))
     output = {"node_results": [result.context], "tasks": remaining}
     asked = asked_flight_context(task, state)
     if asked:
         output["node_results"].append(asked)
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
+        if restored != question:                    # tab Trace: thấy câu đã dùng để tìm
+            output["_trace"]["accent_restored_query"] = restored
     if result.status == "ok" and result.refs:
         output["policy_sources"] = [asdict(ref) for ref in result.refs]
     return output

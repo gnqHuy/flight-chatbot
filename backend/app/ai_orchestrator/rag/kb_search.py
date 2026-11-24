@@ -56,7 +56,15 @@ async def hybrid_search(query: str, categories: list[str], airlines: list[str] |
     if idx:
         prefetch.append(models.Prefetch(query=models.SparseVector(indices=idx, values=val), using=SPARSE,
                                         filter=flt, limit=candidates))
+    # Lấy HẾT điểm sau gộp (≤ tổng các nhánh prefetch) rồi tự sắp (−điểm, id) và cắt `limit`: RRF hay hoà điểm
+    # (đo 24/11/2026: 24/50 điểm hoà) và Qdrant trả các điểm hoà theo thứ tự khác nhau MỖI lần gọi, kể cả đổi tập
+    # điểm ở ranh giới top-`limit` → bỏ trùng / rerank / chọn chunk lệch giữa 2 lần chạy cùng câu. Dense, sparse
+    # riêng từng nhánh vẫn ổn định → điểm RRF ổn định, chỉ cần thứ tự phụ cố định.
     res = await get_async_client().query_points(
         COLLECTION_NAME, prefetch=prefetch, query=models.FusionQuery(fusion=models.Fusion.RRF),
-        limit=limit, with_payload=True)
-    return res.points
+        limit=candidates * len(prefetch), with_payload=True)
+    return sorted(res.points, key=_score_then_id)[:limit]
+
+
+def _score_then_id(point) -> tuple[float, str]:
+    return -float(point.score), str(point.id)

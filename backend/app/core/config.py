@@ -44,7 +44,25 @@ LLAMACPP_TIMEOUT = float(get_env("LLAMACPP_TIMEOUT", default="10"))    # giây; 
 # ── truy xuất kho tri thức (rag/retrieval.py) — đổi qua .env để thử cấu hình, script đánh giá ghi đè từng lần chạy ──
 RAG_CANDIDATES = int(get_env("RAG_CANDIDATES", default="50"))            # ứng viên hybrid đưa vào rerank (trước: 30)
 RAG_TOP_K = int(get_env("RAG_TOP_K", default="10"))                      # tối đa chunk đưa cho LLM (trước: 6)
-RAG_MIN_RERANK = float(get_env("RAG_MIN_RERANK", default="0.05"))         # dưới ngưỡng coi như không liên quan
+# dưới ngưỡng coi như không liên quan. 0.05 → 0.02 (23/11/2026, bộ eval dev, rerank kèm tiêu đề): điểm top-1 câu có đáp án
+# p10 0.017, câu không có đáp án p50 0.008 → 0.05 cắt mất > 10 % câu có đáp án; báo thiếu sai 0.17 → 0.11
+RAG_MIN_RERANK = float(get_env("RAG_MIN_RERANK", default="0.02"))
+# giữ chunk có điểm rerank ≥ RAG_REL_THRESHOLD × điểm top-1 của từng hãng (bỏ đuôi điểm thấp xa top-1). 0 = tắt.
+# 0.2: độ chính xác context 0.27 → 0.33, Recall@10 không đổi (eval dev 23/11/2026); 0.3 làm Recall VJ giảm
+RAG_REL_THRESHOLD = float(get_env("RAG_REL_THRESHOLD", default="0.2"))
+# rerank chấm "<tiêu đề> > <mục>\n<nội dung>" thay vì chỉ nội dung (rag/retrieval.rerank_document): FAQ để câu hỏi trong
+# tên mục → chỉ nội dung thì rerank không thấy câu hỏi. Hit@1 dev 0.50 → 0.64. 0 = tắt (như trước 23/11/2026)
+RAG_RERANK_WITH_TITLE = get_env("RAG_RERANK_WITH_TITLE", default="1").strip() == "1"
+# model rerank (rag/embeddings.py): độ dài tối đa 1 cặp (câu hỏi + chunk, token; dài hơn bị cắt), nạp fp16 khi chạy
+# GPU (CPU luôn fp32), số cặp mỗi lô predict. 24/11/2026: chuỗi rerank kèm tiêu đề > 512 token = 4,6 % chunk chính sách;
+# 1024 → 512: eval dev mọi chỉ số giữ nguyên, rerank trung vị 0,98 → 0,86 s / câu, p90 1,73 → 1,52 s (fp16, batch 32)
+RAG_RERANK_MAX_LEN = int(get_env("RAG_RERANK_MAX_LEN", default="512"))
+RAG_RERANK_FP16 = get_env("RAG_RERANK_FP16", default="1").strip() == "1"
+RAG_RERANK_BATCH = int(get_env("RAG_RERANK_BATCH", default="32"))
+# khôi phục dấu câu hỏi chính sách gõ không dấu trước khi tìm (rag/retrieval.restore_accents): eval oracle dev 24/11/2026
+# — câu không dấu viết lại có dấu: Recall@10 0.08 → 0.75. Quá thời gian / lỗi → tìm bằng câu gốc (không chặn lượt chat)
+QUERY_ACCENT_MODEL = get_env("QUERY_ACCENT_MODEL", default="gpt-4.1-mini")
+QUERY_ACCENT_TIMEOUT = float(get_env("QUERY_ACCENT_TIMEOUT", default="3"))    # giây
 RAG_MAX_PER_URL = int(get_env("RAG_MAX_PER_URL", default="3"))           # 1 trang không chiếm hết top (fare-* dài)
 RAG_CONTEXT_MAX_TOKENS = int(get_env("RAG_CONTEXT_MAX_TOKENS", default="6000"))   # cắt context theo thứ tự rerank
 # 2 chunk giống nhau ≥ tỉ lệ này (sau chuẩn hoá khoảng trắng / dấu câu) → giữ 1 (vd trang fare-…-eco và …-eco-popup).
