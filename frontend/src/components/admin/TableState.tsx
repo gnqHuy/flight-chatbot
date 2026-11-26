@@ -17,7 +17,7 @@ export default function TableState({ colSpan, loading, error, rows, emptyText = 
   if (error) {
     return (
       <tr>
-        <td colSpan={colSpan} className="px-4 py-8 text-center text-[13px] text-red-600">
+        <td colSpan={colSpan} className="text-destructive px-4 py-8 text-center text-[13px]">
           <AlertTriangle size={15} className="mr-1.5 inline -translate-y-px" />
           {error}
         </td>
@@ -28,7 +28,7 @@ export default function TableState({ colSpan, loading, error, rows, emptyText = 
     return (
       <tr>
         <td colSpan={colSpan} className="px-4 py-8">
-          <div className="mx-auto h-4 w-48 animate-pulse rounded bg-slate-100" />
+          <div className="bg-muted mx-auto h-4 w-48 animate-pulse rounded" />
         </td>
       </tr>
     );
@@ -36,7 +36,7 @@ export default function TableState({ colSpan, loading, error, rows, emptyText = 
   if (!loading && !rows) {
     return (
       <tr>
-        <td colSpan={colSpan} className="px-4 py-10 text-center text-[13px] text-slate-400">
+        <td colSpan={colSpan} className="text-muted-foreground px-4 py-10 text-center text-[13px]">
           {emptyText}
         </td>
       </tr>

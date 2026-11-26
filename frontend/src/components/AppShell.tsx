@@ -11,14 +11,14 @@ import ChatSidebar from '@/components/ChatSidebar';
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '';
   if (pathname.startsWith('/admin') || pathname === '/login') {
-    return <div className="h-screen w-full overflow-hidden bg-slate-50">{children}</div>;
+    return <div className="bg-background text-foreground h-screen w-full overflow-hidden">{children}</div>;
   }
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-gray-100">
+    <div className="bg-background text-foreground flex h-screen w-full overflow-hidden">
       <div className="flex shrink-0">
         <ChatSidebar />
       </div>
-      <main className="h-full w-full flex-1 overflow-hidden">{children}</main>
+      <main className="h-full min-w-0 flex-1 overflow-hidden">{children}</main>
     </div>
   );
 }

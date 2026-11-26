@@ -67,8 +67,8 @@ export default function UrlDetailPage() {
 
   const data = trace.data;
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
-      <Link href="/admin/kb" className="inline-flex items-center gap-1 text-[13px] text-slate-500 hover:text-slate-800">
+    <div className="mx-auto max-w-[1200px] space-y-4 p-4 sm:p-6">
+      <Link href="/admin/kb" className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[13px] font-medium transition-colors">
         <ArrowLeft size={14} /> URL & hàng chờ
       </Link>
       <RunConflictNotice conflict={conflict} onClose={() => setConflict(null)} />
@@ -76,7 +76,7 @@ export default function UrlDetailPage() {
       <Notice text={trace.error} />
 
       {!data ? (
-        !trace.error && <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+        !trace.error && <div className="border-border bg-card h-48 animate-pulse rounded-2xl border" />
       ) : (
         <>
           <Header trace={data} />
@@ -154,7 +154,7 @@ function Header({ trace }: { trace: UrlTrace }) {
   return (
     <header className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-semibold text-slate-900">{url.title || url.url}</h1>
+        <h1 className="text-foreground text-lg font-semibold tracking-tight">{url.title || url.url}</h1>
         <StatusBadge value={staging?.status} styles={STAGING_STATUS_STYLE} empty="Chưa tải" />
         {staging?.skip_reason && <Tag>{reviewReasonLabel(staging.skip_reason)}</Tag>}
         {staging?.locked && (
@@ -164,10 +164,10 @@ function Header({ trace }: { trace: UrlTrace }) {
         )}
         {!url.is_active && <Tag tone="red">Đã tắt</Tag>}
       </div>
-      <a href={url.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12.5px] break-all text-primary hover:underline">
+      <a href={url.url} target="_blank" rel="noreferrer" className="text-primary inline-flex items-center gap-1 text-[12.5px] break-all hover:underline">
         {url.url} <ExternalLink size={12} />
       </a>
-      <p className="text-[12px] text-slate-500">
+      <p className="text-muted-foreground text-[12px] tabular-nums">
         #{url.id} · {url.airline} · {CATEGORY_LABELS[url.category] || url.category} · {url.kind}
         {staging?.updated_at ? ` · cập nhật ${fmtDateTime(String(staging.updated_at))}` : ''}
         {staging?.error_message ? ` · lỗi: ${String(staging.error_message).slice(0, 200)}` : ''}
@@ -192,12 +192,16 @@ function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, 
   const [stage, setStage] = useState<RerunStage>('format');
   const locked = !!trace.staging?.locked;
   return (
-    <section className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+    <section className="border-border bg-card flex flex-wrap items-center gap-2 rounded-2xl border p-3 shadow-sm">
       <AdminButton disabled={busy} onClick={onToggleActive}>
         <Power size={14} /> {trace.url.is_active ? 'Tắt' : 'Bật'}
       </AdminButton>
-      <span className="flex items-center gap-1">
-        <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]">
+      <span className="flex items-center gap-1.5">
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1.5 text-[13px] outline-none focus:ring-2"
+        >
           {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
             <option key={value} value={value}>
               {label}
@@ -208,8 +212,12 @@ function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, 
           Đổi category
         </AdminButton>
       </span>
-      <span className="flex items-center gap-1">
-        <select value={stage} onChange={(e) => setStage(e.target.value as RerunStage)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]">
+      <span className="flex items-center gap-1.5">
+        <select
+          value={stage}
+          onChange={(e) => setStage(e.target.value as RerunStage)}
+          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1.5 text-[13px] outline-none focus:ring-2"
+        >
           {RERUN_STAGES.map((value) => (
             <option key={value} value={value}>
               Từ: {STAGE_LABELS[value]}
@@ -241,9 +249,9 @@ function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, 
 
 function ReviewBox({ review }: { review: NonNullable<UrlTrace['review']> }) {
   return (
-    <section className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-4 text-[13px]">
-      <p className="font-semibold text-amber-900">Kiểm tra kết quả format</p>
-      <p className="text-amber-900">
+    <section className="border-accent/30 bg-accent/10 text-foreground space-y-2 rounded-2xl border p-4 text-[13px]">
+      <p className="text-accent font-semibold">Kiểm tra kết quả format</p>
+      <p className="tabular-nums">
         Vấn đề: {review.issues.length ? review.issues.join(', ') : 'không có'} · Độ dài gốc / sau format: {fmtInt(review.src_len)} /{' '}
         {fmtInt(review.out_len)}
         {review.length_ratio != null && ` (tỉ lệ ${review.length_ratio})`}
@@ -251,8 +259,8 @@ function ReviewBox({ review }: { review: NonNullable<UrlTrace['review']> }) {
       </p>
       {review.lost_lines.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-amber-900">{review.lost_lines.length} dòng gốc có vẻ bị LLM bỏ</summary>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[12px] text-slate-700">
+          <summary className="text-accent cursor-pointer font-medium">{review.lost_lines.length} dòng gốc có vẻ bị LLM bỏ</summary>
+          <ul className="text-foreground/85 mt-1.5 list-disc space-y-0.5 pl-5 text-[12px]">
             {review.lost_lines.map((line, index) => (
               <li key={index}>{line}</li>
             ))}
@@ -269,20 +277,20 @@ function RawTab({ raw }: { raw: UrlTrace['raw_html'] }) {
   if (!raw.html) return <EmptyBox text="Chưa có HTML gốc (chưa tải, hoặc text nhập tay)" />;
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-3 text-[12px] text-slate-500">
+      <div className="text-muted-foreground flex items-center gap-3 text-[12px] tabular-nums">
         <span>
           {fmtInt(raw.size)} byte{raw.truncated && ' — chỉ hiện ~200 KB đầu'}
         </span>
         <a href={raw.source_url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
           Mở trang gốc
         </a>
-        <button onClick={() => setRendered(!rendered)} className="ml-auto underline">
+        <button onClick={() => setRendered(!rendered)} className="hover:text-foreground ml-auto underline">
           {rendered ? 'Xem mã nguồn' : 'Xem dạng trang (không chạy script)'}
         </button>
       </div>
       {rendered ? (
         // sandbox rỗng: không chạy script, không gửi form, không điều hướng — HTML trang ngoài chỉ để xem
-        <iframe sandbox="" srcDoc={raw.html} title="HTML gốc" className="h-[70vh] w-full rounded-2xl border border-slate-200 bg-white" />
+        <iframe sandbox="" srcDoc={raw.html} title="HTML gốc" className="border-border bg-card h-[70vh] w-full rounded-2xl border" />
       ) : (
         <TextBlock text={raw.html} empty="" />
       )}
@@ -296,29 +304,38 @@ function ChunksTab({ chunks }: { chunks: KbChunkRow[] }) {
   const short = chunks.filter((chunk) => chunk.text.length < SHORT_CHUNK_CHARS).length;
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-3 text-[12px] text-slate-500">
+      <div className="text-muted-foreground flex items-center gap-3 text-[12px] tabular-nums">
         <span>
-          {chunks.length} chunk{short > 0 && <span className="text-amber-700"> · {short} chunk ngắn (&lt; {SHORT_CHUNK_CHARS} ký tự)</span>}
+          {chunks.length} chunk{short > 0 && <span className="text-accent font-medium"> · {short} chunk ngắn (&lt; {SHORT_CHUNK_CHARS} ký tự)</span>}
         </span>
-        <label className="ml-auto flex items-center gap-1">
-          <input type="checkbox" checked={showEmbed} onChange={() => setShowEmbed(!showEmbed)} /> Hiện embed_text
+        <label className="text-foreground ml-auto flex cursor-pointer items-center gap-1.5">
+          <input type="checkbox" checked={showEmbed} onChange={() => setShowEmbed(!showEmbed)} className="accent-primary" /> Hiện embed_text
         </label>
       </div>
       {chunks.map((chunk) => {
         const isShort = chunk.text.length < SHORT_CHUNK_CHARS;
         return (
-          <article key={chunk.id} className={`rounded-2xl border bg-white p-3 shadow-sm ${isShort ? 'border-amber-300' : 'border-slate-200'}`}>
-            <header className="mb-1 flex flex-wrap items-center gap-2 text-[12px]">
-              <span className="font-mono text-slate-400">#{chunk.chunk_index}</span>
-              <span className="font-medium text-slate-700">{chunk.section_path || '(không có mục)'}</span>
-              <span className="text-slate-500 tabular-nums">{fmtInt(chunk.text.length)} ký tự</span>
+          <article
+            key={chunk.id}
+            className={`bg-card rounded-2xl border p-3.5 shadow-sm ${isShort ? 'border-accent/40' : 'border-border'}`}
+          >
+            <header className="mb-1.5 flex flex-wrap items-center gap-2 text-[12px]">
+              <span className="text-muted-foreground font-mono tabular-nums">#{chunk.chunk_index}</span>
+              <span className="text-foreground font-semibold">{chunk.section_path || '(không có mục)'}</span>
+              <span className="text-muted-foreground tabular-nums">{fmtInt(chunk.text.length)} ký tự</span>
               {isShort && <Tag tone="amber">Ngắn</Tag>}
               {chunk.hidden && <Tag tone="red">Ẩn với chatbot</Tag>}
               {chunk.valid_until && <Tag>hạn {chunk.valid_until}</Tag>}
-              <span className="ml-auto text-slate-400">{chunk.indexed_at ? `nạp ${fmtDateTime(chunk.indexed_at)}` : 'chưa nạp Qdrant'}</span>
+              <span className="text-muted-foreground ml-auto tabular-nums">
+                {chunk.indexed_at ? `nạp ${fmtDateTime(chunk.indexed_at)}` : 'chưa nạp Qdrant'}
+              </span>
             </header>
-            <p className="text-[13px] whitespace-pre-wrap text-slate-800">{chunk.text}</p>
-            {showEmbed && <p className="mt-2 border-t border-slate-100 pt-2 text-[12px] whitespace-pre-wrap text-slate-500">{chunk.embed_text}</p>}
+            <p className="text-foreground text-[13px] whitespace-pre-wrap">{chunk.text}</p>
+            {showEmbed && (
+              <p className="border-border/60 text-muted-foreground mt-2 border-t pt-2 text-[12px] whitespace-pre-wrap">
+                {chunk.embed_text}
+              </p>
+            )}
           </article>
         );
       })}
@@ -329,17 +346,19 @@ function ChunksTab({ chunks }: { chunks: KbChunkRow[] }) {
 function EventsBox({ events }: { events: UrlTrace['events'] }) {
   if (!events.length) return null;
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h3 className="mb-2 text-[13px] font-semibold text-slate-700">Log nhắc tới URL này (mới nhất trước)</h3>
+    <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+      <h3 className="text-foreground mb-2 text-[13px] font-semibold">Log nhắc tới URL này (mới nhất trước)</h3>
       <ul className="space-y-1 text-[12px]">
         {events.map((event) => (
           <li key={event.id} className="flex gap-2">
-            <span className="shrink-0 text-slate-400">{fmtDateTime(event.ts)}</span>
-            <span className={`shrink-0 ${event.level === 'INFO' ? 'text-slate-500' : 'text-red-600'}`}>{event.level}</span>
-            <Link href={`/admin/pipeline/runs/${event.run_id}`} className="shrink-0 font-mono text-primary hover:underline">
+            <span className="text-muted-foreground shrink-0 tabular-nums">{fmtDateTime(event.ts)}</span>
+            <span className={`shrink-0 font-mono ${event.level === 'INFO' ? 'text-muted-foreground' : 'text-destructive font-semibold'}`}>
+              {event.level}
+            </span>
+            <Link href={`/admin/pipeline/runs/${event.run_id}`} className="text-primary shrink-0 font-mono hover:underline">
               {event.run_id.slice(0, 8)}
             </Link>
-            <span className="min-w-0 break-words text-slate-700">{event.message}</span>
+            <span className="text-foreground min-w-0 break-words">{event.message}</span>
           </li>
         ))}
       </ul>
@@ -351,8 +370,8 @@ function TextBlock({ text, empty }: { text: string | null; empty: string }) {
   if (!text) return <EmptyBox text={empty} />;
   return (
     <div>
-      <p className="mb-1 text-[12px] text-slate-500">{fmtInt(text.length)} ký tự</p>
-      <pre className="max-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-white p-4 text-[12.5px] leading-relaxed whitespace-pre-wrap text-slate-800">
+      <p className="text-muted-foreground mb-1 text-[12px] tabular-nums">{fmtInt(text.length)} ký tự</p>
+      <pre className="border-border bg-card text-foreground max-h-[70vh] overflow-auto rounded-2xl border p-4 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap">
         {text}
       </pre>
     </div>
@@ -360,5 +379,5 @@ function TextBlock({ text, empty }: { text: string | null; empty: string }) {
 }
 
 function EmptyBox({ text }: { text: string }) {
-  return <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-[13px] text-slate-400">{text}</p>;
+  return <p className="border-border bg-card text-muted-foreground rounded-2xl border border-dashed p-8 text-center text-[13px]">{text}</p>;
 }

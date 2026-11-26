@@ -4,6 +4,23 @@ import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import AppShell from '@/components/AppShell';
 
+import { Inter, Lora, Fira_Code } from 'next/font/google';
+
+const fontSans = Inter({
+  subsets: ['latin', 'vietnamese'],
+  variable: '--font-app-sans',
+});
+
+const fontSerif = Lora({
+  subsets: ['latin', 'vietnamese'],
+  variable: '--font-app-serif',
+});
+
+const fontMono = Fira_Code({
+  subsets: ['latin'],
+  variable: '--font-app-mono',
+});
+
 const geistSans = Geist({
   variable: '--font-geist-sans',
   subsets: ['latin'],
@@ -25,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="vi" className={`${fontSans.variable} ${fontSerif.variable} ${fontMono.variable}`}>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <AuthProvider>
           <AppShell>{children}</AppShell>

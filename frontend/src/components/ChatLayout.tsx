@@ -103,36 +103,40 @@ export default function ChatLayout({ conversationId }: Props) {
   };
 
   return (
-    <div className="flex bg-gray-100 h-screen w-full overflow-hidden text-gray-800 relative">
-      
-      {/* NÚT MỞ (Chỉ hiện khi Workspace đang đóng và đã có vé) */}
-      {/* {!isWorkspaceOpen && currentSearchId && (
+    <div className="bg-background text-foreground relative flex h-screen w-full overflow-hidden">
+      {/* NÚT MỞ DANH SÁCH VÉ (Chỉ hiện khi Workspace đang đóng và đã có vé) */}
+      {!isWorkspaceOpen && currentSearchId && (
         <button
+          type="button"
           onClick={() => setIsWorkspaceOpen(true)}
-          className="absolute top-[50%] right- -translate-y-1/2 -rotate-90 z-20 flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:-translate-x-0.5 hover:bg-blue-500 hover:shadow-blue-500/30 animate-in fade-in zoom-in duration-300"
+          className="border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted focus-visible:ring-ring absolute top-4 right-16 z-20 flex items-center gap-2 rounded-full border px-3.5 py-2 text-[13px] font-medium shadow-sm transition-colors focus-visible:ring-2 focus-visible:outline-none sm:top-5 sm:right-20"
         >
-          <Ticket size={18} />
-          <span>Xem danh sách vé</span>
+          <Ticket size={16} className="text-primary" />
+          <span className="hidden sm:inline">Danh sách vé</span>
         </button>
-      )} */}
+      )}
 
-      <div className={`absolute top-5 z-20 flex items-center gap-3${
-          isWorkspaceOpen ? ' right-20' : ' right-6'
-        }`}>
+      <div
+        className={`absolute top-4 z-20 flex items-center gap-2.5 sm:top-5 ${
+          isWorkspaceOpen ? 'right-16 sm:right-20' : 'right-4 sm:right-6'
+        }`}
+      >
         {/* NÚT MỞ GIỎ HÀNG (LUÔN HIỆN) */}
         <button
+          type="button"
           onClick={() => setIsCartOpen(true)}
           title="Xem vé đã lưu"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-rose-500 shadow-md transition-all hover:-translate-y-0.5 hover:bg-rose-50 hover:shadow-lg"
+          aria-label="Xem vé đã lưu"
+          className="border-border bg-card text-primary hover:border-primary/40 hover:bg-muted focus-visible:ring-ring flex h-9 w-9 items-center justify-center rounded-full border shadow-sm transition-colors focus-visible:ring-2 focus-visible:outline-none sm:h-10 sm:w-10"
         >
-          <Heart size={20} strokeWidth={2.5} />
+          <Heart size={18} strokeWidth={2.2} />
         </button>
       </div>
 
       {/* KHUNG CHAT (Bên trái) */}
       <div
-        className={`relative h-full transition-all duration-500 ease-in-out ${
-          isWorkspaceOpen ? 'z-10 w-[50%] border-r border-surface-border shadow-lg' : 'mx-auto w-full'
+        className={`relative h-full min-w-0 transition-all duration-300 ease-out ${
+          isWorkspaceOpen ? 'border-border z-10 w-full border-r lg:w-[50%]' : 'mx-auto w-full'
         }`}
       >
         <ChatWindow
@@ -144,44 +148,46 @@ export default function ChatLayout({ conversationId }: Props) {
         />
       </div>
 
-      {/* KHUNG WORKSPACE - DANH SÁCH VÉ (Bên phải) */}
+      {/* KHUNG WORKSPACE - DANH SÁCH VÉ (Bên phải; trên mobile mở dạng lớp phủ toàn khung, trên desktop chia 50%) */}
       <div
-        className={`flex h-full flex-col bg-surface-muted transition-all duration-500 ease-in-out ${
+        className={`bg-muted/50 flex h-full flex-col transition-all duration-300 ease-out ${
           isWorkspaceOpen
-            ? 'w-[50%] translate-x-0 opacity-100'
-            : 'w-0 translate-x-full overflow-hidden opacity-0'
+            ? 'fixed inset-0 z-30 w-full translate-x-0 opacity-100 lg:static lg:z-auto lg:w-[50%]'
+            : 'pointer-events-none w-0 translate-x-full overflow-hidden opacity-0'
         }`}
       >
         {isWorkspaceOpen && currentSearchId && (
-          <div className="animate-in fade-in flex h-full w-full flex-col p-6 duration-500">
-            
+          <div className="flex h-full w-full flex-col p-4 sm:p-6">
             {/* Header & Nút Đóng (X) */}
-            <div className="mb-2 shrink-0">
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-2xl font-bold tracking-tight text-slate-800">
+            <div className="mb-3 shrink-0">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-foreground text-lg font-semibold tracking-tight sm:text-xl">
                   Danh sách chuyến bay
                 </h2>
-                
+
                 {/* NÚT ĐÓNG (X) */}
                 <button
+                  type="button"
                   onClick={() => setIsWorkspaceOpen(false)}
-                  className="rounded-full bg-slate-200 p-2 text-slate-500 transition-colors hover:bg-slate-300 hover:text-slate-800"
+                  className="border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring rounded-full border p-2 transition-colors focus-visible:ring-2 focus-visible:outline-none"
                   title="Đóng danh sách vé"
+                  aria-label="Đóng danh sách vé"
                 >
-                  <X size={20} strokeWidth={2.5} />
+                  <X size={18} strokeWidth={2.2} />
                 </button>
               </div>
 
               {/* Tabs Hãng Bay */}
-              <div className="flex space-x-1 border-b border-surface-border">
+              <div className="border-border flex space-x-1 border-b">
                 {AIRLINE_TABS.map((tab) => (
                   <button
                     key={tab.id}
+                    type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`rounded-t-xl px-5 py-2.5 text-sm font-semibold transition-all ${
+                    className={`focus-visible:ring-ring rounded-t-xl px-4 py-2 text-[13px] font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none sm:px-5 sm:py-2.5 sm:text-sm ${
                       activeTab === tab.id
-                        ? 'border-b-2 border-primary bg-white text-primary shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]'
-                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
+                        ? 'border-primary bg-card text-primary border-b-2 shadow-2xs'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     }`}
                   >
                     {tab.label}
@@ -190,7 +196,7 @@ export default function ChatLayout({ conversationId }: Props) {
               </div>
             </div>
 
-            <div className="scrollbar-thin scrollbar-thumb-gray-300 flex-1 overflow-y-auto pr-2">
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
               <FlightListContainer
                 conversationId={conversationId}
                 searchId={currentSearchId}

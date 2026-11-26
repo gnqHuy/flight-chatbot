@@ -112,8 +112,10 @@ const FlightListContainer = ({
           key={chip.key}
           type="button"
           onClick={() => onChangeFilters?.(chip.toggle(panelState))}
-          className={`rounded-full border px-3 py-1 text-[13px] font-medium transition-colors ${
-            chip.active ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-primary/50'
+          className={`focus-visible:ring-ring rounded-full border px-3 py-1 text-[12.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+            chip.active
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
           }`}
         >
           {chip.label}
@@ -122,16 +124,16 @@ const FlightListContainer = ({
     </div>
   ) : null;
   const promoStrip = promos.length ? (
-    <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50">
+    <div className="border-border bg-secondary/70 mb-2 rounded-xl border">
       <button
         type="button"
         onClick={() => setPromosOpen(!promosOpen)}
-        className="flex w-full items-center justify-between px-3 py-2 text-sm font-medium text-amber-800"
+        className="text-secondary-foreground flex w-full items-center justify-between px-3.5 py-2 text-[13px] font-medium"
       >
         <span className="flex items-center gap-2">
-          <BadgePercent size={16} /> Có {promos.length} ưu đãi cho chặng này
+          <BadgePercent size={15} /> Có {promos.length} ưu đãi cho chặng này
         </span>
-        {promosOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        {promosOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </button>
       {promosOpen && (
         <div className="px-3 pb-3">
@@ -141,18 +143,20 @@ const FlightListContainer = ({
     </div>
   ) : null;
   const filterBar = filtersActive ? (
-    <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-sm text-indigo-700">
+    <div className="border-border bg-card text-foreground mb-2 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-[13px]">
       <span className="flex items-center gap-2">
-        <ListFilter size={16} strokeWidth={2.5} />
-        Đang áp bộ lọc của trợ lý{initialSort ? ` · sắp xếp ${SORT_LABELS[initialSort] ?? initialSort}` : ''}
+        <ListFilter size={15} className="text-primary" strokeWidth={2.2} />
+        <span>
+          Đang áp bộ lọc của trợ lý{initialSort ? ` · sắp xếp ${SORT_LABELS[initialSort] ?? initialSort}` : ''}
+        </span>
       </span>
       {onClearFilters && (
         <button
           type="button"
           onClick={onClearFilters}
-          className="flex items-center gap-1 rounded-lg px-2 py-1 font-medium hover:bg-indigo-100"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium transition-colors"
         >
-          <X size={14} strokeWidth={2.5} /> Bỏ lọc
+          <X size={13} strokeWidth={2.2} /> Bỏ lọc
         </button>
       )}
     </div>
@@ -227,21 +231,20 @@ const FlightListContainer = ({
 
   if (loading) {
     return (
-      <div className="flex h-full flex-col items-center justify-center space-y-4">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-blue-200 border-t-blue-600"></div>
-        <p className="animate-pulse text-sm font-medium text-slate-500">
-          Đang tải chuyến bay...
-        </p>
+      <div className="space-y-3 py-2">
+        {Array.from({ length: 4 }).map((_, idx) => (
+          <div key={idx} className="border-border bg-card h-36 animate-pulse rounded-2xl border p-5" />
+        ))}
       </div>
     );
   }
 
   if (isExpired) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <div className="max-w-md rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
-          <p className="text-lg font-bold text-amber-800">⏳ Phiên tìm kiếm đã hết hạn</p>
-          <p className="mt-2 text-sm text-amber-700">
+      <div className="flex h-full items-center justify-center p-4">
+        <div className="border-border bg-card max-w-md rounded-2xl border p-6 text-center shadow-sm">
+          <p className="text-foreground text-base font-semibold">Phiên tìm kiếm đã hết hạn</p>
+          <p className="text-muted-foreground mt-1.5 text-[13px]">
             Giá vé có thể đã thay đổi. Vui lòng yêu cầu AI tìm kiếm lại.
           </p>
         </div>
@@ -255,11 +258,10 @@ const FlightListContainer = ({
         {promoStrip}
         {chipRow}
         {filterBar}
-        <div className="flex flex-1 items-center justify-center text-center">
-          <div className="rounded-2xl border border-slate-100 bg-white p-8 shadow-sm">
-            <span className="text-4xl">📭</span>
-            <p className="mt-4 font-semibold text-slate-700">Không có chuyến bay</p>
-            <p className="mt-1 text-sm text-slate-500">
+        <div className="flex flex-1 items-center justify-center p-4 text-center">
+          <div className="border-border bg-card max-w-sm rounded-2xl border border-dashed p-8">
+            <p className="text-foreground text-[14px] font-semibold">Không có chuyến bay</p>
+            <p className="text-muted-foreground mt-1 text-[13px]">
               {filtersActive
                 ? 'Không có vé của hãng này khớp bộ lọc hiện tại.'
                 : 'Hãng bay này không có vé phù hợp với yêu cầu của bạn.'}
@@ -271,7 +273,7 @@ const FlightListContainer = ({
   }
 
   return (
-    <div className="relative flex flex-col gap-2 pb-24">
+    <div className="relative flex flex-col gap-2.5 pb-24">
       {promoStrip}
       {chipRow}
       {filterBar}
@@ -282,25 +284,25 @@ const FlightListContainer = ({
         return (
           <div
             key={flightId}
-            className={`flex items-center gap-3 rounded-xl border p-2 transition-all duration-200 ${
+            className={`flex items-center gap-2.5 rounded-2xl border p-1.5 transition-colors ${
               isSelected
-                ? 'border-blue-400 bg-blue-50 shadow-sm'
-                : 'border-transparent bg-transparent hover:bg-slate-50'
+                ? 'border-primary bg-primary/5'
+                : 'border-transparent bg-transparent'
             }`}
           >
             <div
-              className="flex h-full cursor-pointer items-center justify-center pl-2"
+              className="flex h-full cursor-pointer items-center justify-center pl-1.5"
               onClick={() => toggleFlightSelection(flightId)}
             >
               <input
                 type="checkbox"
-                className="pointer-events-none h-5 w-5 cursor-pointer rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                className="accent-primary pointer-events-none h-4 w-4 cursor-pointer rounded"
                 checked={isSelected}
                 readOnly
               />
             </div>
 
-            <div className="w-full flex-1 overflow-hidden">
+            <div className="w-full min-w-0 flex-1 overflow-hidden">
               <FlightOfferCard flight={flight} passengers={passengers} onAskAI={onAskAI} />
             </div>
           </div>
@@ -308,18 +310,17 @@ const FlightListContainer = ({
       })}
 
       {selectedFlights.length > 0 && (
-        <div className="animate-fade-in-up fixed bottom-4 left-1/2 z-50 flex w-max -translate-x-1/2 items-center gap-4 sm:gap-5 rounded-2xl bg-[#1e293b] px-4 sm:px-5 py-3 shadow-2xl ring-1 ring-white/10">
-          
-          <div className="flex items-center gap-3">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white shadow-sm">
+        <div className="border-sidebar-border bg-sidebar text-sidebar-foreground fixed bottom-4 left-1/2 z-50 flex w-max max-w-[95vw] -translate-x-1/2 items-center gap-3 rounded-2xl border px-3.5 py-2.5 shadow-xl sm:gap-4 sm:px-5 sm:py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-sidebar-primary text-sidebar-primary-foreground flex h-7 w-7 items-center justify-center rounded-lg text-[13px] font-bold tabular-nums">
               {selectedFlights.length}
             </span>
-            <span className="whitespace-nowrap text-sm font-medium text-slate-200">
+            <span className="text-sidebar-foreground/90 text-[13px] font-medium whitespace-nowrap">
               vé được chọn
             </span>
           </div>
 
-          <div className="h-6 w-px bg-slate-700"></div>
+          <div className="bg-sidebar-border h-5 w-px" />
 
           <button
             type="button"
@@ -327,9 +328,9 @@ const FlightListContainer = ({
               e.preventDefault();
               handleSave();
             }}
-            className="group flex items-center gap-2 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-700 hover:text-white"
+            className="text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors"
           >
-            <Heart size={18} strokeWidth={2.5} className="transition-transform group-hover:scale-110" />
+            <Heart size={16} strokeWidth={2.2} />
             <span className="hidden sm:inline">Lưu vé</span>
           </button>
 
@@ -340,18 +341,14 @@ const FlightListContainer = ({
               handleCompare();
             }}
             disabled={isComparing}
-            className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-bold text-white shadow-md transition-all duration-200 ${
-              isComparing 
-                ? 'cursor-not-allowed bg-slate-600' 
-                : 'bg-blue-600 hover:-translate-y-0.5 hover:bg-blue-500 hover:shadow-blue-500/30'
-            }`}
+            className="bg-sidebar-primary text-sidebar-primary-foreground hover:bg-accent flex items-center gap-1.5 rounded-xl px-4 py-2 text-[13px] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isComparing ? (
-              <Loader2 size={18} className="animate-spin" />
+              <Loader2 size={16} className="animate-spin" />
             ) : (
-              <Scale size={18} strokeWidth={2.5} />
+              <Scale size={16} strokeWidth={2.2} />
             )}
-            <span>{isComparing ? 'Đang gửi...' : 'Phân tích so sánh'}</span>
+            <span>{isComparing ? 'Đang gửi…' : 'Phân tích so sánh'}</span>
           </button>
         </div>
       )}

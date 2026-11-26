@@ -17,29 +17,47 @@ const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
 const Field = ({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) => (
   <label className="block space-y-1">
-    <span className="text-[12px] font-medium text-slate-600">{label}</span>
+    <span className="text-muted-foreground text-[12px] font-medium">{label}</span>
     {children}
-    {hint && <span className="block text-[11px] text-slate-400">{hint}</span>}
+    {hint && <span className="text-muted-foreground/80 block text-[11px]">{hint}</span>}
   </label>
 );
-const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] outline-none focus:border-primary';
+const input =
+  'border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 w-full rounded-xl border px-3 py-2 text-[13px] shadow-2xs outline-none focus:ring-2';
 
 /** Dữ liệu ưu/nhược điểm hãng — chatbot dùng khi khách so sánh các hãng. */
 export default function AirlinesPage() {
   const [items, setItems] = useState<Airline[]>([]);
+  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<{ id: number | null; form: Form } | null>(null);
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const load = () => adminAPI.airlines().then(setItems).catch((e) => setMsg(errorText(e)));
-  useEffect(() => { load(); }, []);
+  const load = () => {
+    setLoading(true);
+    adminAPI
+      .airlines()
+      .then(setItems)
+      .catch((e) => setMsg(errorText(e)))
+      .finally(() => setLoading(false));
+  };
+  useEffect(() => {
+    load();
+  }, []);
 
   const save = async () => {
     if (!editing) return;
     const f = editing.form;
     const body = {
-      code: f.code, name: f.name, website_url: f.website_url, hotline: f.hotline || null, logo_url: f.logo_url || null,
-      description: f.description || null, baggage_basic_info: f.baggage_basic_info || null, pros: lines(f.pros), cons: lines(f.cons),
+      code: f.code,
+      name: f.name,
+      website_url: f.website_url,
+      hotline: f.hotline || null,
+      logo_url: f.logo_url || null,
+      description: f.description || null,
+      baggage_basic_info: f.baggage_basic_info || null,
+      pros: lines(f.pros),
+      cons: lines(f.cons),
     };
     setSaving(true);
     try {
@@ -68,75 +86,184 @@ export default function AirlinesPage() {
   const setF = (k: keyof Form, v: string) => editing && setEditing({ ...editing, form: { ...editing.form, [k]: v } });
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+    <div className="mx-auto max-w-[1200px] space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Hãng bay</h1>
-          <p className="text-[13px] text-slate-500">Ưu/nhược điểm và thông tin chung — chatbot dùng khi khách so sánh các hãng</p>
+          <h1 className="text-foreground text-xl font-semibold tracking-tight">Hãng bay</h1>
+          <p className="text-muted-foreground mt-0.5 text-[13px]">
+            Ưu/nhược điểm và thông tin chung — chatbot dùng khi khách so sánh các hãng
+          </p>
         </div>
-        <button onClick={() => setEditing({ id: null, form: EMPTY })}
-                className="flex items-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-[13px] font-semibold text-white">
+        <button
+          onClick={() => setEditing({ id: null, form: EMPTY })}
+          className="bg-primary text-primary-foreground hover:bg-accent focus-visible:ring-ring flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-semibold shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        >
           <Plus size={15} /> Thêm hãng
         </button>
       </header>
 
-      {msg && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-[13px] text-red-700">{msg}</div>}
+      {msg && (
+        <div className="border-destructive/30 bg-destructive/10 text-destructive rounded-xl border px-4 py-2.5 text-[13px]">
+          {msg}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {loading &&
+          !items.length &&
+          Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="border-border bg-card h-56 animate-pulse rounded-2xl border p-4 shadow-sm" />
+          ))}
         {items.map((a) => (
-          <article key={a.id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <article key={a.id} className="border-border bg-card text-card-foreground flex flex-col rounded-2xl border p-4 shadow-sm">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="rounded-lg px-2 py-1 text-[12px] font-bold text-white" style={{ background: AIRLINE_COLORS[a.code] || '#64748b' }}>{a.code}</span>
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="text-primary-foreground rounded-lg px-2 py-1 text-[12px] font-bold tracking-wide"
+                  style={{ background: AIRLINE_COLORS[a.code] || 'var(--muted-foreground)' }}
+                >
+                  {a.code}
+                </span>
                 <div>
-                  <h2 className="text-[15px] font-semibold text-slate-900">{a.name}</h2>
-                  <a href={a.website_url} target="_blank" rel="noopener noreferrer" className="text-[12px] text-slate-500 hover:text-primary">{a.website_url}</a>
+                  <h2 className="text-foreground text-[15px] font-semibold">{a.name}</h2>
+                  <a
+                    href={a.website_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-muted-foreground hover:text-primary text-[12px] transition-colors"
+                  >
+                    {a.website_url}
+                  </a>
                 </div>
               </div>
               <div className="flex gap-1">
-                <button onClick={() => setEditing({ id: a.id, form: toForm(a) })} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" title="Sửa"><Pencil size={15} /></button>
-                <button onClick={() => remove(a)} className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600" title="Xoá"><Trash2 size={15} /></button>
+                <button
+                  onClick={() => setEditing({ id: a.id, form: toForm(a) })}
+                  className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring rounded-lg p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                  title="Sửa"
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
+                  onClick={() => remove(a)}
+                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-ring rounded-lg p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                  title="Xoá"
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
             </div>
-            {a.description && <p className="mt-3 text-[13px] text-slate-600">{a.description}</p>}
+            {a.description && <p className="text-foreground/90 mt-3 text-[13px]">{a.description}</p>}
             <div className="mt-3 grid grid-cols-2 gap-3 text-[12px]">
               <div>
-                <p className="mb-1 font-semibold text-emerald-700">Ưu điểm</p>
-                <ul className="list-disc space-y-0.5 pl-4 text-slate-600">{(a.pros || []).map((p) => <li key={p}>{p}</li>)}</ul>
+                <p className="text-primary mb-1 font-semibold">Ưu điểm</p>
+                <ul className="text-foreground/85 list-disc space-y-0.5 pl-4">
+                  {(a.pros || []).map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
               </div>
               <div>
-                <p className="mb-1 font-semibold text-red-700">Nhược điểm</p>
-                <ul className="list-disc space-y-0.5 pl-4 text-slate-600">{(a.cons || []).map((c) => <li key={c}>{c}</li>)}</ul>
+                <p className="text-destructive mb-1 font-semibold">Nhược điểm</p>
+                <ul className="text-foreground/85 list-disc space-y-0.5 pl-4">
+                  {(a.cons || []).map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
               </div>
             </div>
-            {a.baggage_basic_info && <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-[12px] text-slate-600"><b>Hành lý:</b> {a.baggage_basic_info}</p>}
-            {a.hotline && <p className="mt-2 text-[12px] text-slate-500">Hotline: {a.hotline}</p>}
+            {a.baggage_basic_info && (
+              <p className="bg-muted text-foreground mt-3 rounded-xl px-3 py-2 text-[12px]">
+                <b>Hành lý:</b> {a.baggage_basic_info}
+              </p>
+            )}
+            {a.hotline && <p className="text-muted-foreground mt-2 text-[12px] tabular-nums">Hotline: {a.hotline}</p>}
           </article>
         ))}
-        {!items.length && <p className="text-[13px] text-slate-400">Chưa có hãng nào.</p>}
+        {!loading && !items.length && (
+          <p className="border-border bg-card text-muted-foreground col-span-full rounded-2xl border border-dashed p-10 text-center text-[13px]">
+            Chưa có hãng nào.
+          </p>
+        )}
       </div>
 
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4" onClick={() => setEditing(null)}>
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="bg-foreground/30 fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-[1px]"
+          onClick={() => setEditing(null)}
+        >
+          <div
+            className="border-border bg-card text-card-foreground max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-[16px] font-semibold">{editing.id == null ? 'Thêm hãng bay' : `Sửa ${editing.form.name}`}</h2>
-              <button onClick={() => setEditing(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
+              <h2 className="text-foreground text-[16px] font-semibold">
+                {editing.id == null ? 'Thêm hãng bay' : `Sửa ${editing.form.name}`}
+              </h2>
+              <button
+                onClick={() => setEditing(null)}
+                className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg p-1 transition-colors"
+              >
+                <X size={18} />
+              </button>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Mã hãng *"><input className={input} value={editing.form.code} onChange={(e) => setF('code', e.target.value.toUpperCase())} placeholder="VN" /></Field>
-              <Field label="Tên hãng *"><input className={input} value={editing.form.name} onChange={(e) => setF('name', e.target.value)} /></Field>
-              <Field label="Website *"><input className={input} value={editing.form.website_url} onChange={(e) => setF('website_url', e.target.value)} /></Field>
-              <Field label="Hotline"><input className={input} value={editing.form.hotline || ''} onChange={(e) => setF('hotline', e.target.value)} /></Field>
-              <div className="col-span-2"><Field label="Mô tả"><textarea rows={2} className={input} value={editing.form.description || ''} onChange={(e) => setF('description', e.target.value)} /></Field></div>
-              <Field label="Ưu điểm" hint="Mỗi dòng một ý"><textarea rows={5} className={input} value={editing.form.pros} onChange={(e) => setF('pros', e.target.value)} /></Field>
-              <Field label="Nhược điểm" hint="Mỗi dòng một ý"><textarea rows={5} className={input} value={editing.form.cons} onChange={(e) => setF('cons', e.target.value)} /></Field>
-              <div className="col-span-2"><Field label="Hành lý cơ bản"><textarea rows={2} className={input} value={editing.form.baggage_basic_info || ''} onChange={(e) => setF('baggage_basic_info', e.target.value)} /></Field></div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Mã hãng *">
+                <input
+                  className={input}
+                  value={editing.form.code}
+                  onChange={(e) => setF('code', e.target.value.toUpperCase())}
+                  placeholder="VN"
+                />
+              </Field>
+              <Field label="Tên hãng *">
+                <input className={input} value={editing.form.name} onChange={(e) => setF('name', e.target.value)} />
+              </Field>
+              <Field label="Website *">
+                <input className={input} value={editing.form.website_url} onChange={(e) => setF('website_url', e.target.value)} />
+              </Field>
+              <Field label="Hotline">
+                <input className={input} value={editing.form.hotline || ''} onChange={(e) => setF('hotline', e.target.value)} />
+              </Field>
+              <div className="sm:col-span-2">
+                <Field label="Mô tả">
+                  <textarea
+                    rows={2}
+                    className={input}
+                    value={editing.form.description || ''}
+                    onChange={(e) => setF('description', e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field label="Ưu điểm" hint="Mỗi dòng một ý">
+                <textarea rows={5} className={input} value={editing.form.pros} onChange={(e) => setF('pros', e.target.value)} />
+              </Field>
+              <Field label="Nhược điểm" hint="Mỗi dòng một ý">
+                <textarea rows={5} className={input} value={editing.form.cons} onChange={(e) => setF('cons', e.target.value)} />
+              </Field>
+              <div className="sm:col-span-2">
+                <Field label="Hành lý cơ bản">
+                  <textarea
+                    rows={2}
+                    className={input}
+                    value={editing.form.baggage_basic_info || ''}
+                    onChange={(e) => setF('baggage_basic_info', e.target.value)}
+                  />
+                </Field>
+              </div>
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <button onClick={() => setEditing(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-[13px]">Huỷ</button>
-              <button onClick={save} disabled={saving || !editing.form.code || !editing.form.name || !editing.form.website_url}
-                      className="rounded-xl bg-primary px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-50">
+              <button
+                onClick={() => setEditing(null)}
+                className="border-border bg-card text-foreground hover:bg-muted focus-visible:ring-ring rounded-xl border px-4 py-2 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              >
+                Huỷ
+              </button>
+              <button
+                onClick={save}
+                disabled={saving || !editing.form.code || !editing.form.name || !editing.form.website_url}
+                className="bg-primary text-primary-foreground hover:bg-accent focus-visible:ring-ring rounded-xl px-4 py-2 text-[13px] font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50"
+              >
                 {saving ? 'Đang lưu…' : 'Lưu'}
               </button>
             </div>

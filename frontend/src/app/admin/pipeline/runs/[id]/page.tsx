@@ -73,20 +73,20 @@ export default function RunDetailPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
-      <Link href="/admin/pipeline" className="inline-flex items-center gap-1 text-[13px] text-slate-500 hover:text-slate-800">
+    <div className="mx-auto max-w-[1200px] space-y-4 p-4 sm:p-6">
+      <Link href="/admin/pipeline" className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[13px] font-medium transition-colors">
         <ArrowLeft size={14} /> Pipeline
       </Link>
       <Notice text={error} />
 
       {!run ? (
-        !error && <div className="h-40 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+        !error && <div className="border-border bg-card h-40 animate-pulse rounded-2xl border" />
       ) : (
         <>
           <header className="flex flex-wrap items-center gap-3">
-            <h1 className="font-mono text-lg font-semibold text-slate-900">{run.id.slice(0, 8)}</h1>
+            <h1 className="text-foreground font-mono text-lg font-semibold">{run.id.slice(0, 8)}</h1>
             <StatusBadge value={run.status} styles={RUN_STATUS_STYLE} />
-            <span className="text-[13px] text-slate-600">{describeRun(run)}</span>
+            <span className="text-muted-foreground text-[13px]">{describeRun(run)}</span>
             {active && (
               <AdminButton variant="danger" className="ml-auto" disabled={run.cancel_requested} onClick={cancel}>
                 <XCircle size={14} /> {run.cancel_requested ? 'Đã yêu cầu huỷ…' : 'Huỷ'}
@@ -95,7 +95,7 @@ export default function RunDetailPage() {
           </header>
 
           {run.status === 'running' && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
               <ProgressBar progress={run.progress} />
             </div>
           )}
@@ -106,7 +106,7 @@ export default function RunDetailPage() {
           </div>
 
           {run.error_message && (
-            <pre className="max-h-64 overflow-auto rounded-2xl border border-red-200 bg-red-50 p-4 text-[12px] whitespace-pre-wrap text-red-800">
+            <pre className="border-destructive/30 bg-destructive/10 text-destructive max-h-64 overflow-auto rounded-2xl border p-4 font-mono text-[12px] whitespace-pre-wrap">
               {run.error_message}
             </pre>
           )}
@@ -138,13 +138,13 @@ function InfoCard({ run }: { run: RunDetail }) {
     );
   }
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h3 className="mb-2 text-[13px] font-semibold text-slate-700">Thông tin</h3>
+    <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+      <h3 className="text-foreground mb-2 text-[13px] font-semibold">Thông tin</h3>
       <dl className="grid grid-cols-[160px_1fr] gap-y-1.5 text-[13px]">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
-            <dt className="text-slate-500">{label}</dt>
-            <dd className="min-w-0 break-words text-slate-800">{value}</dd>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="text-foreground min-w-0 break-words tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>
@@ -156,22 +156,22 @@ function InfoCard({ run }: { run: RunDetail }) {
 function StageStats({ stats }: { stats: RunDetail['stage_stats'] }) {
   const stages = Object.entries(stats || {});
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h3 className="mb-2 text-[13px] font-semibold text-slate-700">Kết quả từng bước</h3>
+    <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+      <h3 className="text-foreground mb-2 text-[13px] font-semibold">Kết quả từng bước</h3>
       {!stages.length ? (
-        <p className="text-[13px] text-slate-400">Chưa có bước nào xong</p>
+        <p className="text-muted-foreground text-[13px]">Chưa có bước nào xong</p>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {stages.map(([stage, values]) =>
             stage === 'promo' ? (
               <PromoStats key={stage} reports={values as Record<string, Record<string, unknown>>} />
             ) : (
               <div key={stage}>
-                <p className="text-[12px] font-medium text-slate-600">{STAGE_LABELS[stage] || stage}</p>
+                <p className="text-muted-foreground text-[12px] font-medium">{STAGE_LABELS[stage] || stage}</p>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {Object.entries(values || {}).map(([key, value]) => (
-                    <span key={key} className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] text-slate-700">
-                      {key}: <b className="tabular-nums">{typeof value === 'number' ? fmtInt(value) : JSON.stringify(value)}</b>
+                    <span key={key} className="bg-muted text-foreground rounded-md px-2 py-0.5 text-[12px]">
+                      {key}: <b className="font-mono tabular-nums">{typeof value === 'number' ? fmtInt(value) : JSON.stringify(value)}</b>
                     </span>
                   ))}
                 </div>
@@ -188,29 +188,29 @@ function StageStats({ stats }: { stats: RunDetail['stage_stats'] }) {
 function PromoStats({ reports }: { reports: Record<string, Record<string, unknown>> }) {
   return (
     <div>
-      <p className="text-[12px] font-medium text-slate-600">{STAGE_LABELS.promo}</p>
+      <p className="text-muted-foreground text-[12px] font-medium">{STAGE_LABELS.promo}</p>
       {Object.entries(reports || {}).map(([code, report]) => {
         const excluded = (report.excluded || {}) as Record<string, number>;
         const errors = (report.errors || []) as string[];
         return (
-          <div key={code} className="pt-1">
+          <div key={code} className="pt-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <b className="text-[12px] text-slate-700">{code}</b>
+              <b className="text-foreground text-[12px]">{code}</b>
               {Object.entries(PROMO_METRIC_LABELS).map(([key, label]) =>
                 typeof report[key] === 'number' ? (
-                  <span key={key} className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] text-slate-700">
-                    {label}: <b className="tabular-nums">{fmtInt(report[key] as number)}</b>
+                  <span key={key} className="bg-muted text-foreground rounded-md px-2 py-0.5 text-[12px]">
+                    {label}: <b className="font-mono tabular-nums">{fmtInt(report[key] as number)}</b>
                   </span>
                 ) : null,
               )}
             </div>
             {Object.keys(excluded).length > 0 && (
-              <p className="pt-1 text-[12px] text-slate-500">
+              <p className="text-muted-foreground pt-1 text-[12px] tabular-nums">
                 Loại: {Object.entries(excluded).map(([reason, count]) => `${reason} ${count}`).join(' · ')}
               </p>
             )}
             {errors.map((error) => (
-              <p key={error} className="pt-1 text-[12px] text-amber-700">
+              <p key={error} className="text-accent pt-1 text-[12px]">
                 Trang danh sách lỗi (không tắt bài nào): {error}
               </p>
             ))}

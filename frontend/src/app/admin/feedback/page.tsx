@@ -40,35 +40,53 @@ export default function FeedbackPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+    <div className="mx-auto max-w-[1200px] space-y-5 p-4 sm:p-6">
       <header>
-        <h1 className="text-xl font-semibold text-slate-900">Feedback</h1>
-        <p className="text-[13px] text-slate-500">
+        <h1 className="text-foreground text-xl font-semibold tracking-tight">Feedback</h1>
+        <p className="text-muted-foreground mt-0.5 text-[13px]">
           Đánh giá của người dùng cho từng câu trả lời. Câu trả lời sai → chuyển thành test case để bộ đánh giá bắt được lần sau.
         </p>
       </header>
 
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <select value={rating} onChange={(e) => resetPage(setRating)(Number(e.target.value))} className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm">
+        <select
+          value={rating}
+          onChange={(e) => resetPage(setRating)(Number(e.target.value))}
+          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 shadow-sm outline-none focus:ring-2"
+        >
           {RATINGS.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
           ))}
         </select>
-        <select value={airline} onChange={(e) => resetPage(setAirline)(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm">
+        <select
+          value={airline}
+          onChange={(e) => resetPage(setAirline)(e.target.value)}
+          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 shadow-sm outline-none focus:ring-2"
+        >
           <option value="">Mọi hãng</option>
           {PIPELINE_AIRLINES.map((code) => (
             <option key={code}>{code}</option>
           ))}
         </select>
-        <label className="flex items-center gap-1 text-slate-500">
+        <label className="text-muted-foreground flex items-center gap-1.5">
           Từ
-          <input type="date" value={dateFrom} onChange={(e) => resetPage(setDateFrom)(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-2 py-1 text-slate-700 shadow-sm" />
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => resetPage(setDateFrom)(e.target.value)}
+            className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 shadow-sm outline-none focus:ring-2"
+          />
         </label>
-        <label className="flex items-center gap-1 text-slate-500">
+        <label className="text-muted-foreground flex items-center gap-1.5">
           đến
-          <input type="date" value={dateTo} onChange={(e) => resetPage(setDateTo)(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-2 py-1 text-slate-700 shadow-sm" />
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => resetPage(setDateTo)(e.target.value)}
+            className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 shadow-sm outline-none focus:ring-2"
+          />
         </label>
       </div>
 
@@ -76,9 +94,11 @@ export default function FeedbackPage() {
       <Notice text={feedback.error} />
 
       <div className="space-y-3">
-        {feedback.loading && !feedback.data && <div className="h-32 animate-pulse rounded-2xl border border-slate-200 bg-white" />}
+        {feedback.loading && !feedback.data && (
+          <div className="border-border bg-card h-32 animate-pulse rounded-2xl border" />
+        )}
         {feedback.data && !feedback.data.items.length && (
-          <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-[13px] text-slate-400">
+          <p className="border-border bg-card text-muted-foreground rounded-2xl border border-dashed p-10 text-center text-[13px]">
             Không có feedback nào khớp bộ lọc
           </p>
         )}
@@ -87,7 +107,7 @@ export default function FeedbackPage() {
         ))}
       </div>
       {feedback.data && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="border-border bg-card overflow-hidden rounded-2xl border">
           <Pager page={page} size={PAGE_SIZE} total={feedback.data.total} onPage={setPage} unit="feedback" />
         </div>
       )}
@@ -108,10 +128,14 @@ export default function FeedbackPage() {
 
 function FeedbackCard({ row, onConvert }: { row: FeedbackRow; onConvert: () => void }) {
   return (
-    <article className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <header className="flex flex-wrap items-center gap-2 text-[12px] text-slate-500">
-        {row.rating < 0 ? <ThumbsDown size={14} className="text-red-600" /> : <ThumbsUp size={14} className="text-emerald-600" />}
-        <span>{fmtDateTime(row.created_at)}</span>
+    <article className="border-border bg-card text-card-foreground space-y-2.5 rounded-2xl border p-4 shadow-sm">
+      <header className="text-muted-foreground flex flex-wrap items-center gap-2 text-[12px]">
+        {row.rating < 0 ? (
+          <ThumbsDown size={14} className="text-destructive" />
+        ) : (
+          <ThumbsUp size={14} className="text-primary" />
+        )}
+        <span className="tabular-nums">{fmtDateTime(row.created_at)}</span>
         <span>· {row.user_email || 'ẩn danh'}</span>
         {row.airlines.map((code) => (
           <Tag key={code}>{code}</Tag>
@@ -125,7 +149,10 @@ function FeedbackCard({ row, onConvert }: { row: FeedbackRow; onConvert: () => v
         {row.converted.intent && <Tag tone="amber">Đã có case intent</Tag>}
         <span className="ml-auto flex gap-2">
           {row.turn_id && row.conversation_id && (
-            <Link href={`/admin/conversations/${row.conversation_id}?turn=${row.turn_id}`} className="inline-flex items-center gap-1 text-primary hover:underline">
+            <Link
+              href={`/admin/conversations/${row.conversation_id}?turn=${row.turn_id}`}
+              className="text-primary inline-flex items-center gap-1 font-medium hover:underline"
+            >
               <MessageCircleMore size={13} /> Xem lượt chat & trace
             </Link>
           )}
@@ -133,13 +160,17 @@ function FeedbackCard({ row, onConvert }: { row: FeedbackRow; onConvert: () => v
       </header>
       {row.question ? (
         <>
-          <p className="text-[14px] font-medium text-slate-900">{row.question}</p>
-          <p className="line-clamp-4 text-[13px] whitespace-pre-wrap text-slate-600">{row.answer}</p>
+          <p className="text-foreground text-[14px] font-semibold">{row.question}</p>
+          <p className="text-foreground/85 line-clamp-4 text-[13px] whitespace-pre-wrap">{row.answer}</p>
         </>
       ) : (
-        <p className="text-[13px] text-slate-400">Lượt chat này không có trace (tin nhắn cũ) — không xem / chuyển được.</p>
+        <p className="text-muted-foreground text-[13px]">Lượt chat này không có trace (tin nhắn cũ) — không xem / chuyển được.</p>
       )}
-      {row.comment && <p className="rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-800">“{row.comment}”</p>}
+      {row.comment && (
+        <p className="border-destructive/20 bg-destructive/10 text-destructive rounded-xl border px-3 py-2 text-[13px]">
+          “{row.comment}”
+        </p>
+      )}
       {row.question && (
         <div className="flex justify-end">
           <AdminButton onClick={onConvert} disabled={row.converted.intent}>

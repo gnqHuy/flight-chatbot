@@ -39,20 +39,20 @@ const FlightOfferCard: React.FC<Props> = ({ flight, passengers, onAskAI }) => {
   const allFlightNumbers = flight.itineraries?.map((it) => it.flightNumber).join(' và ') || '';
 
   return (
-    <div className="group relative flex w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-lg sm:flex-row">
+    <div className="border-border bg-card text-card-foreground hover:border-primary/40 group relative flex w-full flex-col overflow-hidden rounded-2xl border shadow-2xs transition-colors sm:flex-row">
       {/* CỘT TRÁI: CHI TIẾT CHUYẾN BAY */}
-      <div className="flex flex-1 flex-col justify-center p-5 sm:p-6">
-        <div className="flex flex-col gap-6">
+      <div className="flex flex-1 flex-col justify-center p-4 sm:p-5">
+        <div className="flex flex-col gap-5">
           {flight.itineraries?.map((itinerary, index) => {
             const segments = itinerary.segmentDetails || [];
             const layovers = segments.filter((seg) => seg.layoverTime);
             const hasCodeshare = segments.some((seg) => seg.isCodeshare);
 
             return (
-              <div key={index} className="flex flex-col relative">
+              <div key={index} className="relative flex flex-col">
                 {/* Hiển thị nhãn Chiều đi / Chiều về nếu là khứ hồi */}
                 {flight.itineraries.length > 1 && (
-                  <span className="mb-3 flex items-center gap-1.5 text-[11px] font-bold tracking-widest text-blue-600/80 uppercase">
+                  <span className="text-primary mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase">
                     {index === 0 ? <Plane className="h-3 w-3 -rotate-45" /> : <Plane className="h-3 w-3 rotate-45" />}
                     {index === 0 ? 'Chiều đi' : 'Chiều về'}
                   </span>
@@ -60,46 +60,50 @@ const FlightOfferCard: React.FC<Props> = ({ flight, passengers, onAskAI }) => {
 
                 <div className="flex flex-row items-center justify-between gap-2">
                   {/* Nơi đi */}
-                  <div className="flex w-15 flex-col items-start sm:w-20">
-                    <p className="text-2xl font-bold tracking-tight text-slate-900">
+                  <div className="flex w-16 flex-col items-start sm:w-20">
+                    <p className="text-foreground text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
                       {formatTime(itinerary.departure.at)}
                     </p>
-                    <p className="mt-0.5 text-sm font-semibold text-slate-500">
+                    <p className="text-muted-foreground mt-0.5 font-mono text-[12.5px] font-semibold">
                       {itinerary.departure.iata}
                     </p>
                   </div>
 
                   {/* Thông tin đường bay */}
-                  <div className="flex flex-1 flex-col items-center px-2">
-                    <div className="mb-1.5 flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                  <div className="flex min-w-0 flex-1 flex-col items-center px-2">
+                    <div className="text-muted-foreground mb-1 flex items-center gap-1 text-[11px] font-medium tabular-nums">
                       <Clock className="h-3 w-3" />
                       {formatDuration(itinerary.duration)}
                     </div>
 
                     {/* Timeline */}
-                    <div className="relative flex w-full items-center py-2">
-                      <div className="h-[2px] w-full rounded-full bg-slate-200 group-hover:bg-blue-100 transition-colors"></div>
-                      <div className="absolute left-1/2 flex -translate-x-1/2 items-center justify-center bg-white px-2">
-                        <Plane className="h-4 w-4 text-blue-400 group-hover:text-blue-500 transition-colors" />
+                    <div className="relative flex w-full items-center py-1.5">
+                      <div className="bg-border group-hover:bg-primary/25 h-[1.5px] w-full rounded-full transition-colors" />
+                      <div className="bg-card absolute left-1/2 flex -translate-x-1/2 items-center justify-center px-2">
+                        <Plane className="text-primary/70 group-hover:text-primary h-3.5 w-3.5 transition-colors" />
                       </div>
                     </div>
 
-                    <span className="mt-1 text-center text-[11px] font-semibold text-slate-500">
-                      {itinerary.stops === 0 ? 'Bay thẳng' : <span className="text-amber-500">{`${itinerary.stops} điểm dừng`}</span>}
+                    <span className="text-muted-foreground mt-1 text-center text-[11px] font-medium">
+                      {itinerary.stops === 0 ? (
+                        'Bay thẳng'
+                      ) : (
+                        <span className="text-accent font-semibold">{`${itinerary.stops} điểm dừng`}</span>
+                      )}
                     </span>
 
                     {/* Badge Flight Number */}
-                    <span className="mt-2 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold tracking-wider text-slate-600">
+                    <span className="bg-muted text-secondary-foreground mt-1.5 rounded-md px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider">
                       {itinerary.flightNumber}
                     </span>
 
                     {/* THỜI GIAN NỐI CHUYẾN */}
                     {layovers.length > 0 && (
-                      <div className="mt-2 flex flex-wrap justify-center gap-1">
+                      <div className="mt-1.5 flex flex-wrap justify-center gap-1">
                         {layovers.map((layover, idx) => (
                           <span
                             key={idx}
-                            className="flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+                            className="border-border bg-secondary text-secondary-foreground flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
                           >
                             <Clock className="h-2.5 w-2.5" /> Dừng {layover.layoverTime} tại {layover.arrival.iata}
                           </span>
@@ -111,7 +115,7 @@ const FlightOfferCard: React.FC<Props> = ({ flight, passengers, onAskAI }) => {
                     {hasCodeshare && (
                       <div className="mt-1.5 flex justify-center">
                         <span
-                          className="flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600"
+                          className="border-border bg-muted text-muted-foreground flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium"
                           title="Chuyến bay được khai thác bởi hãng hàng không đối tác"
                         >
                           <AlertCircle className="h-2.5 w-2.5" /> Bay liên danh
@@ -121,11 +125,11 @@ const FlightOfferCard: React.FC<Props> = ({ flight, passengers, onAskAI }) => {
                   </div>
 
                   {/* Nơi đến */}
-                  <div className="flex w-15 flex-col items-end sm:w-20">
-                    <p className="text-2xl font-bold tracking-tight text-slate-900">
+                  <div className="flex w-16 flex-col items-end sm:w-20">
+                    <p className="text-foreground text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
                       {formatTime(itinerary.arrival.at)}
                     </p>
-                    <p className="mt-0.5 text-sm font-semibold text-slate-500">
+                    <p className="text-muted-foreground mt-0.5 font-mono text-[12.5px] font-semibold">
                       {itinerary.arrival.iata}
                     </p>
                   </div>
@@ -136,57 +140,48 @@ const FlightOfferCard: React.FC<Props> = ({ flight, passengers, onAskAI }) => {
         </div>
 
         {/* Thông tin Hành lý */}
-        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
-          <div className="flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[12px] font-medium text-slate-600 border border-slate-100">
-            <Briefcase className="h-3.5 w-3.5 text-slate-600" />
-            <span>Xách tay: <span className="font-semibold text-slate-700">{flight.cabinBaggage || 'Không rõ'}</span></span>
+        <div className="border-border/60 mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
+          <div className="border-border bg-muted/60 text-muted-foreground flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px]">
+            <Briefcase className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Xách tay: <span className="text-foreground font-semibold">{flight.cabinBaggage || 'Không rõ'}</span>
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[12px] font-medium text-slate-600 border border-slate-100">
-            <BaggageClaim className="h-3.5 w-3.5 text-slate-600" />
-            <span>Ký gửi: <span className="font-semibold text-slate-700">{flight.checkedBaggage || 'Không có'}</span></span>
+          <div className="border-border bg-muted/60 text-muted-foreground flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px]">
+            <BaggageClaim className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Ký gửi: <span className="text-foreground font-semibold">{flight.checkedBaggage || 'Không có'}</span>
+            </span>
           </div>
         </div>
       </div>
 
       {/* CỘT PHẢI: GIÁ TIỀN & ACTION */}
-      <div className="flex flex-col items-center justify-center bg-slate-50/50 p-5 sm:w-64 border-t sm:border-t-0 sm:border-l border-slate-100">
-        <div className="mb-2 flex flex-col items-center text-center">
-          <span className="text-[14px] font-bold tracking-widest text-black uppercase">
+      <div className="border-border/60 bg-muted/35 flex flex-col items-center justify-center border-t p-4 sm:w-60 sm:border-t-0 sm:border-l sm:p-5">
+        <div className="mb-1.5 flex flex-col items-center text-center">
+          <span className="text-foreground text-[12.5px] font-bold tracking-wider uppercase">
             {flight.cabin || 'Phổ thông'}
           </span>
           {flight.fareOption && (
-            <span className="mt-0.5 inline-block rounded-full bg-blue-100/50 px-2 py-0.5 text-[12px] font-semibold text-blue-600">
+            <span className="bg-secondary text-secondary-foreground mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11.5px] font-medium">
               Gói {flight.fareOption}
             </span>
           )}
         </div>
 
         {/* giá/người là số chính (bộ lọc max_price cũng so với giá/người); tổng ở dòng phụ khi > 1 khách */}
-        <p className="text-2xl font-extrabold text-rose-500 tracking-tight">
+        <p className="text-primary text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
           {formatPrice(pricePerPerson(flight.price, passengerCount), flight.currency)}
-          <span className="ml-1 text-sm font-semibold text-slate-500">/người</span>
+          <span className="text-muted-foreground ml-1 text-[12.5px] font-medium">/người</span>
         </p>
         {passengerCount > 1 && (
-          <p className="mt-0.5 text-[12px] font-medium text-slate-500">
+          <p className="text-muted-foreground mt-0.5 text-[11.5px] tabular-nums">
             Tổng {formatPrice(flight.price, flight.currency)} cho {passengerCount} khách
           </p>
         )}
 
-        {/* TÁCH THUẾ PHÍ CHI TIẾT */}
-        {/* {(flight.basePrice > 0 || flight.taxAndFees > 0) && (
-          <div className="mt-3 w-full space-y-1.5 rounded-lg bg-white p-2.5 text-[12px] font-medium text-slate-500 shadow-sm border border-slate-100">
-            <div className="flex justify-between items-center">
-              <span>Giá vé cơ bản</span>
-              <span className="text-slate-700">{formatPrice(flight.basePrice, flight.currency)}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span>Thuế & Phí</span>
-              <span className="text-slate-700">{formatPrice(flight.taxAndFees, flight.currency)}</span>
-            </div>
-          </div>
-        )} */}
-
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             onAskAI(
@@ -195,9 +190,9 @@ const FlightOfferCard: React.FC<Props> = ({ flight, passengers, onAskAI }) => {
               }).`
             );
           }}
-          className="group/btn mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 px-4 py-3 text-sm font-bold text-blue-700 transition-all duration-300 hover:from-blue-600 hover:to-indigo-600 hover:text-white hover:shadow-md hover:shadow-blue-200"
+          className="border-primary/30 bg-card text-primary hover:bg-primary hover:text-primary-foreground focus-visible:ring-ring mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-[13px] font-semibold shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
-          <Sparkles className="h-4 w-4 text-blue-500 group-hover/btn:text-white transition-colors" />
+          <Sparkles className="h-3.5 w-3.5 shrink-0" />
           Hỏi AI chuyến này
         </button>
       </div>

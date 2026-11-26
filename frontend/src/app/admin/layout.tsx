@@ -45,18 +45,18 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   if (isLoading || !user) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
+      <div className="bg-background flex h-full items-center justify-center">
+        <div className="border-primary h-8 w-8 animate-spin rounded-full border-b-2" />
       </div>
     );
   }
 
   if (user.role !== 'admin') {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-        <ShieldAlert size={36} className="text-slate-400" />
-        <h1 className="text-lg font-semibold text-slate-800">Bạn không có quyền vào trang quản trị</h1>
-        <Link href="/" className="text-sm font-medium text-primary hover:underline">
+      <div className="bg-background flex h-full flex-col items-center justify-center gap-3 text-center">
+        <ShieldAlert size={36} className="text-muted-foreground" />
+        <h1 className="text-foreground text-lg font-semibold">Bạn không có quyền vào trang quản trị</h1>
+        <Link href="/" className="text-primary text-sm font-medium hover:underline">
           Quay lại trang chat
         </Link>
       </div>
@@ -64,40 +64,42 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
-        <div className="px-5 pt-5 pb-4">
-          <p className="text-[11px] font-semibold tracking-widest text-slate-400 uppercase">Flight Chatbot</p>
-          <p className="text-[17px] font-semibold text-slate-900">Quản trị</p>
+    <div className="bg-background text-foreground flex h-full">
+      <aside className="border-sidebar-border bg-sidebar text-sidebar-foreground flex w-60 shrink-0 flex-col border-r">
+        <div className="border-sidebar-border border-b px-5 pt-5 pb-4">
+          <p className="text-sidebar-foreground text-[17px] font-semibold tracking-tight">Flight Chatbot · Quản trị</p>
         </div>
-        <nav className="flex flex-1 flex-col gap-1 px-3">
+        <nav className="flex flex-1 flex-col gap-1 px-3 py-3">
           {NAV.map(({ href, label, icon: Icon, exact }) => {
             const active = exact ? pathname === href : pathname.startsWith(href);
             return (
               <Link
                 key={href}
                 href={href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] font-medium transition-colors ${
-                  active ? 'bg-primary/10 text-primary' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                aria-current={active ? 'page' : undefined}
+                className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[14px] transition-colors ${
+                  active
+                    ? 'bg-sidebar-primary text-sidebar-primary-foreground ring-sidebar-ring/40 font-semibold shadow-sm ring-1'
+                    : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground font-medium'
                 }`}
               >
-                <Icon size={17} />
+                <Icon size={17} className="shrink-0" />
                 {label}
               </Link>
             );
           })}
         </nav>
-        <div className="border-t border-slate-100 p-3">
+        <div className="border-sidebar-border border-t p-3">
           <Link
             href="/"
-            className="flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-500 hover:bg-slate-100"
+            className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors"
           >
             <ArrowLeft size={15} /> Về trang chat
           </Link>
-          <p className="truncate px-3 pt-1 text-[11px] text-slate-400">{user.email}</p>
+          <p className="text-sidebar-foreground/60 truncate px-3 pt-1 text-[11px]">{user.email}</p>
         </div>
       </aside>
-      <div className="h-full min-w-0 flex-1 overflow-y-auto">
+      <div className="bg-background h-full min-w-0 flex-1 overflow-y-auto">
         {children}
       </div>
     </div>

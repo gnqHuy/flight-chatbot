@@ -49,7 +49,7 @@ export default function ManualTextModal({ open, urlId, initialText, onClose, onS
       onClose={onClose}
       footer={
         <>
-          <span className="mr-auto self-center text-[12px] text-slate-500">{fmtInt(text.length)} ký tự</span>
+          <span className="text-muted-foreground mr-auto self-center text-[12px] tabular-nums">{fmtInt(text.length)} ký tự</span>
           <AdminButton onClick={() => setPreview(!preview)}>{preview ? 'Sửa' : 'Xem trước'}</AdminButton>
           <AdminButton onClick={onClose}>Huỷ</AdminButton>
           <AdminButton variant="primary" disabled={!text.trim() || saving} onClick={save}>
@@ -60,18 +60,19 @@ export default function ManualTextModal({ open, urlId, initialText, onClose, onS
     >
       <div className="flex h-full flex-col gap-3">
         <Notice text={error} />
-        <p className="text-[12px] text-slate-500">
-          Viết dạng markdown: <code># Tiêu đề</code>, <code>## Mục</code>, gạch đầu dòng. Bước format (LLM) sẽ chia section từ text này.
+        <p className="text-muted-foreground text-[12px]">
+          Viết dạng markdown: <code className="bg-muted text-foreground rounded px-1 font-mono"># Tiêu đề</code>,{' '}
+          <code className="bg-muted text-foreground rounded px-1 font-mono">## Mục</code>, gạch đầu dòng. Bước format (LLM) sẽ chia section từ text này.
         </p>
         {preview ? (
-          <div className="min-h-[60vh] rounded-xl border border-slate-200 p-4 text-[13px]">
+          <div className="border-border bg-card min-h-[60vh] rounded-xl border p-4 text-[13px]">
             <MarkdownRenderer content={text} />
           </div>
         ) : (
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="min-h-[60vh] w-full flex-1 rounded-xl border border-slate-200 p-3 font-mono text-[12.5px] leading-relaxed outline-none focus:border-primary"
+            className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 min-h-[60vh] w-full flex-1 rounded-xl border p-3 font-mono text-[12.5px] leading-relaxed outline-none focus:ring-2"
           />
         )}
       </div>

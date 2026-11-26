@@ -18,15 +18,15 @@ export default function FilterBar({ showAirline = true }: { showAirline?: boolea
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+      <div className="border-border bg-card flex rounded-xl border p-0.5 shadow-sm">
         {PRESETS.map((p) => (
           <button
             key={p.days}
             onClick={() => set(presetRange(p.days))}
             className={`rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors ${
               activeDays === p.days || (!period.from && p.days === 7)
-                ? 'bg-primary text-white'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             }`}
           >
             {p.label}
@@ -37,22 +37,22 @@ export default function FilterBar({ showAirline = true }: { showAirline?: boolea
         type="date"
         value={period.from || ''}
         onChange={(e) => set({ from: e.target.value })}
-        className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[13px] text-slate-700 shadow-sm"
+        className="border-border bg-card text-foreground focus:border-primary rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none"
         aria-label="Từ ngày"
       />
-      <span className="text-slate-400">→</span>
+      <span className="text-muted-foreground">→</span>
       <input
         type="date"
         value={period.to || ''}
         onChange={(e) => set({ to: e.target.value })}
-        className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[13px] text-slate-700 shadow-sm"
+        className="border-border bg-card text-foreground focus:border-primary rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none"
         aria-label="Đến ngày"
       />
       {showAirline && (
         <select
           value={period.airline || ''}
           onChange={(e) => set({ airline: e.target.value || undefined })}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[13px] text-slate-700 shadow-sm"
+          className="border-border bg-card text-foreground focus:border-primary rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none"
           aria-label="Hãng"
         >
           <option value="">Tất cả hãng</option>

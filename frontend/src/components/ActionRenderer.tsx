@@ -49,7 +49,7 @@ const RENDERERS: Record<string, (props: RendererProps) => React.ReactNode> = {
   },
   error: ({ action }) => {
     const payload = (action as ActionOf<'error'>).payload;
-    return payload?.msg ? <div className="mt-1 ml-12 text-sm font-medium text-red-500">{payload.msg}</div> : null;
+    return payload?.msg ? <div className="text-destructive mt-1 ml-0 text-sm font-medium sm:ml-11">{payload.msg}</div> : null;
   },
   require_location: ({ action, onSubmit }) => (
     <Indented>
@@ -94,7 +94,7 @@ const ActionRenderer: React.FC<Props> = ({ action, onViewFlightList, onSubmit })
 };
 
 function Indented({ children }: { children: React.ReactNode }) {
-  return <div className="mb-3 ml-12 max-w-[85%]">{children}</div>;
+  return <div className="mb-3 ml-0 max-w-full sm:ml-11 sm:max-w-[85%]">{children}</div>;
 }
 
 function ViewListButton({
@@ -109,16 +109,17 @@ function ViewListButton({
   children: React.ReactNode;
 }) {
   const tones = {
-    blue: 'border-blue-100 text-blue-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 [&_svg]:text-blue-500',
-    indigo: 'border-indigo-100 text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 [&_svg]:text-indigo-500',
+    blue: 'border-border bg-card text-primary hover:border-primary/40 hover:bg-muted/70 [&_svg]:text-primary',
+    indigo: 'border-border bg-secondary/60 text-secondary-foreground hover:border-primary/40 hover:bg-secondary [&_svg]:text-primary',
   };
   return (
-    <div className="ml-12">
+    <div className="ml-0 sm:ml-11">
       <button
+        type="button"
         onClick={onClick}
-        className={`group relative flex w-fit items-center gap-2.5 overflow-hidden rounded-xl border bg-white px-4 py-2.5 text-sm font-semibold shadow-sm transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-md ${tones[tone]}`}
+        className={`focus-visible:ring-ring group relative flex w-fit items-center gap-2 rounded-xl border px-3.5 py-2 text-[13px] font-semibold shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none ${tones[tone]}`}
       >
-        <span className="transition-transform duration-300 group-hover:scale-110">{icon}</span>
+        <span>{icon}</span>
         <span>{children}</span>
       </button>
     </div>

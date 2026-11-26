@@ -7,9 +7,9 @@ const STATUS_ORDER = [NOT_FETCHED, 'FETCHED', 'EXTRACTED', 'FORMATTED', 'NEEDS_R
 
 /** Bảng category × trạng thái (cùng số liệu với lệnh `report` của CLI) — chỉ URL đang bật. */
 export default function KbReportTable({ report, loading, error }: { report: KbReport | undefined; loading: boolean; error?: string }) {
-  if (error) return <p className="rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">{error}</p>;
+  if (error) return <p className="border-destructive/30 bg-destructive/10 text-destructive rounded-2xl border p-4 text-[13px]">{error}</p>;
   if (!report) {
-    return <div className={`h-40 rounded-2xl border border-slate-200 bg-white ${loading ? 'animate-pulse' : ''}`} />;
+    return <div className={`border-border bg-card h-40 rounded-2xl border ${loading ? 'animate-pulse' : ''}`} />;
   }
   const counts = new Map<string, Map<string, number>>();
   for (const row of report.rows) {
@@ -25,23 +25,23 @@ export default function KbReportTable({ report, loading, error }: { report: KbRe
 
   return (
     <div className="space-y-2">
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-border bg-card overflow-x-auto rounded-2xl border shadow-sm">
         <table className="w-full text-[12.5px]">
-          <thead className="bg-slate-50 text-[11.5px] text-slate-500">
+          <thead className="border-border bg-muted/60 text-muted-foreground border-b text-[11.5px] uppercase tracking-wider">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Category</th>
+              <th className="px-3.5 py-2.5 text-left font-semibold">Category</th>
               {statuses.map((status) => (
-                <th key={status} className="px-3 py-2 text-right font-medium whitespace-nowrap">
+                <th key={status} className="px-3.5 py-2.5 text-right font-semibold whitespace-nowrap">
                   {STAGING_STATUS_STYLE[status]?.label || status}
                 </th>
               ))}
-              <th className="px-3 py-2 text-right font-medium">Tổng</th>
+              <th className="px-3.5 py-2.5 text-right font-semibold">Tổng</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-border/50 divide-y">
             {!categories.length && (
               <tr>
-                <td colSpan={statuses.length + 2} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={statuses.length + 2} className="text-muted-foreground px-4 py-8 text-center">
                   Chưa có URL nào đang bật
                 </td>
               </tr>
@@ -49,23 +49,33 @@ export default function KbReportTable({ report, loading, error }: { report: KbRe
             {categories.map((category) => {
               const byStatus = counts.get(category)!;
               return (
-                <tr key={category}>
-                  <td className="px-3 py-2 font-medium text-slate-700">{CATEGORY_LABELS[category] || category}</td>
+                <tr key={category} className="hover:bg-muted/40 transition-colors">
+                  <td className="text-foreground px-3.5 py-2.5 font-medium">{CATEGORY_LABELS[category] || category}</td>
                   {statuses.map((status) => (
-                    <td key={status} className={`px-3 py-2 text-right tabular-nums ${byStatus.get(status) ? '' : 'text-slate-300'}`}>
+                    <td
+                      key={status}
+                      className={`px-3.5 py-2.5 text-right font-mono tabular-nums ${
+                        byStatus.get(status) ? 'text-foreground' : 'text-muted-foreground/40'
+                      }`}
+                    >
                       {fmtInt(byStatus.get(status) || 0)}
                     </td>
                   ))}
-                  <td className="px-3 py-2 text-right font-semibold tabular-nums">{fmtInt(total(byStatus))}</td>
+                  <td className="text-foreground px-3.5 py-2.5 text-right font-mono font-semibold tabular-nums">
+                    {fmtInt(total(byStatus))}
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <p className="text-[12px] text-slate-500">
-        Chunk: {fmtInt(report.n_chunks)} (đã nạp Qdrant {fmtInt(report.n_indexed)}) · Token LLM đã dùng: {fmtInt(report.tokens)} ·
-        Cần xem lại: {fmtInt(report.needs_review.length)} · Lỗi: {fmtInt(report.errors.length)}
+      <p className="text-muted-foreground text-[12px] tabular-nums">
+        Chunk: <b className="text-foreground">{fmtInt(report.n_chunks)}</b> (đã nạp Qdrant{' '}
+        <b className="text-foreground">{fmtInt(report.n_indexed)}</b>) · Token LLM đã dùng:{' '}
+        <b className="text-foreground">{fmtInt(report.tokens)}</b> · Cần xem lại:{' '}
+        <b className="text-foreground">{fmtInt(report.needs_review.length)}</b> · Lỗi:{' '}
+        <b className="text-foreground">{fmtInt(report.errors.length)}</b>
       </p>
     </div>
   );

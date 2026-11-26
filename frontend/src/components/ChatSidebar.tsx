@@ -138,74 +138,65 @@ const ChatSidebar = ({ onToggle }: Props) => {
 
   return (
     <aside
-      className={`
-        m-5 flex flex-col overflow-hidden rounded-2xl bg-white
-        transition-[width,box-shadow] duration-300 ease-out
-        ${isSidebarOpen ? 'w-72' : 'w-20 items-center shadow-none'}
-      `}
+      className={`border-border bg-card m-2 flex flex-col overflow-hidden rounded-2xl border shadow-xs transition-[width,box-shadow] duration-300 ease-out sm:m-4 ${
+        isSidebarOpen ? 'w-64 sm:w-72' : 'w-14 items-center shadow-none sm:w-20'
+      }`}
     >
       <div
-        className={`
-          flex items-center p-4
-          transition-all duration-300 ease-out
-          ${isSidebarOpen ? 'justify-between' : 'justify-center'}
-        `}
+        className={`flex items-center p-3.5 transition-all duration-300 ease-out sm:p-4 ${
+          isSidebarOpen ? 'justify-between' : 'justify-center'
+        }`}
       >
         <span
-          className={`
-            overflow-hidden whitespace-nowrap text-lg font-bold tracking-widest text-slate-900 uppercase
-            transition-all duration-300 ease-out
-            ${isSidebarOpen ? 'max-w-48 translate-x-0 opacity-100' : 'max-w-0 -translate-x-3 opacity-0'}
-          `}
+          className={`text-foreground overflow-hidden text-base font-bold tracking-wider whitespace-nowrap uppercase transition-all duration-300 ease-out sm:text-lg ${
+            isSidebarOpen ? 'max-w-48 translate-x-0 opacity-100' : 'max-w-0 -translate-x-3 opacity-0'
+          }`}
         >
           Flight Chatbot
         </span>
 
         <button
+          type="button"
           onClick={toggleSidebar}
-          className="rounded-lg p-2 text-slate-500 transition-colors duration-200 hover:bg-slate-100"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring rounded-lg p-2 transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none"
           title={isSidebarOpen ? 'Đóng menu' : 'Mở menu'}
+          aria-label={isSidebarOpen ? 'Đóng menu' : 'Mở menu'}
         >
-          {isSidebarOpen ? <PanelLeft size={20} /> : <Menu size={20} />}
+          {isSidebarOpen ? <PanelLeft size={19} /> : <Menu size={19} />}
         </button>
       </div>
 
       <button
+        type="button"
         onClick={handleNewChat}
         disabled={isLoading}
-        className={`
-          m-4  items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-3
-          text-sm font-medium text-gray-700 shadow-sm
-          transition-all duration-300 ease-out
-          hover:bg-gray-100 hover:text-primary
-          disabled:cursor-not-allowed disabled:opacity-70
-          ${!isSidebarOpen ? 'h-12 w-12 justify-center px-0 block' : 'flex'}
-        `}
+        className={`border-border bg-card text-foreground hover:bg-muted hover:text-primary focus-visible:ring-ring mx-3 mb-3 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[13.5px] font-medium shadow-2xs transition-all duration-200 ease-out focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70 sm:mx-4 ${
+          !isSidebarOpen ? 'flex h-11 w-11 justify-center px-0' : 'flex'
+        }`}
       >
         {isLoading ? (
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="border-primary h-4 w-4 animate-spin rounded-full border-2 border-t-transparent" />
         ) : (
-          <SquarePen size={21} />
+          <SquarePen size={18} />
         )}
 
         <span
-          className={`
-            overflow-hidden whitespace-nowrap transition-all duration-300 ease-out
-            ${isSidebarOpen ? 'max-w-28 translate-x-0 opacity-100' : 'max-w-0 -translate-x-2 opacity-0'}
-          `}
+          className={`overflow-hidden whitespace-nowrap transition-all duration-200 ease-out ${
+            isSidebarOpen ? 'max-w-28 translate-x-0 opacity-100' : 'max-w-0 -translate-x-2 opacity-0'
+          }`}
         >
-          New chat
+          Cuộc trò chuyện mới
         </span>
       </button>
 
-      <div className="flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto">
         {isSidebarOpen ? (
           <div className="animate-[fadeIn_.25s_ease-out]">
-            <div className="mx-4 mb-4 flex items-center justify-between border-b border-surface-border pb-3">
-              <span className="text-xs font-medium text-slate-500">Your conversations</span>
+            <div className="border-border/60 mx-4 mb-2.5 flex items-center justify-between border-b pb-2.5">
+              <span className="text-muted-foreground text-[11.5px] font-medium">Lịch sử trò chuyện</span>
             </div>
 
-            <div className="scrollbar-thin scrollbar-thumb-slate-200 flex flex-col gap-1 px-3">
+            <div className="flex flex-col gap-1 px-2.5 sm:px-3">
               {conversationList.map((conversation) => {
                 const isActive = currentId === conversation.id;
                 const isEditing = editingId === conversation.id;
@@ -213,27 +204,23 @@ const ChatSidebar = ({ onToggle }: Props) => {
                 return (
                   <div
                     key={conversation.id}
-                    className={`
-                      group relative flex w-full items-center justify-between rounded-full p-3 text-sm
-                      transition-[background-color,color,border-radius,box-shadow] duration-300 ease-out
-                      ${
-                        isActive
-                          ? 'rounded-r-none bg-primary/5 pr-0 text-primary'
-                          : 'bg-transparent text-slate-800 hover:bg-slate-100'
-                      }
-                    `}
+                    className={`group relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13.5px] transition-colors duration-200 ${
+                      isActive
+                        ? 'bg-secondary text-secondary-foreground font-medium'
+                        : 'text-foreground/85 hover:bg-muted/60 hover:text-foreground bg-transparent'
+                    }`}
                   >
                     <button
+                      type="button"
                       onClick={() => handleSelectChat(conversation.id)}
-                      className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden text-left"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden text-left"
                       title={conversation.title}
                     >
                       <MessageSquare
                         size={15}
-                        className={`
-                          shrink-0 transition-colors duration-300
-                          ${isActive ? 'text-primary' : 'text-slate-600'}
-                        `}
+                        className={`shrink-0 transition-colors ${
+                          isActive ? 'text-primary' : 'text-muted-foreground'
+                        }`}
                       />
 
                       {isEditing ? (
@@ -245,75 +232,46 @@ const ChatSidebar = ({ onToggle }: Props) => {
                           onKeyDown={(e) => handleKeyDown(e, conversation.id)}
                           onClick={(e) => e.stopPropagation()}
                           onBlur={() => handleSaveEdit(undefined, conversation.id)}
-                          className="w-[55%] bg-transparent outline-none border-b border-primary/50 text-slate-900"
+                          className="border-primary/60 text-foreground w-full border-b bg-transparent pr-2 outline-none"
                         />
                       ) : (
-                        <span
-                          className={`
-                            truncate transition-all duration-300
-                            ${isActive ? 'font-medium' : 'font-normal'}
-                          `}
-                        >
-                          {conversation.title || 'New Conversation'}
-                        </span>
+                        <span className="truncate">{conversation.title || 'New Conversation'}</span>
                       )}
                     </button>
 
                     <div
-                      className={`
-                        absolute -right-1 z-10 flex h-11 items-center gap-3 rounded-l-full
-                        bg-primary/10 p-4 pr-7
-                        transition-[opacity,transform] duration-300 ease-out
-                        ${
-                          isActive
-                            ? 'translate-x-0 opacity-100'
-                            : 'pointer-events-none translate-x-4 opacity-0'
-                        }
-                      `}
+                      className={`ml-2 flex shrink-0 items-center gap-1.5 transition-opacity duration-150 ${
+                        isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      }`}
                     >
-                      <button
-                        onClick={(e) => handleDeleteChat(e, conversation.id)}
-                        className="text-primary transition-colors hover:text-red-500"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-
                       {isEditing ? (
                         <button
+                          type="button"
                           onClick={(e) => handleSaveEdit(e, conversation.id)}
-                          className="text-primary transition-colors hover:text-green-600"
+                          className="text-primary hover:bg-card rounded p-1 transition-colors"
+                          title="Lưu tên"
                         >
-                          <Check size={15} />
+                          <Check size={14} />
                         </button>
                       ) : (
                         <button
+                          type="button"
                           onClick={(e) => handleStartEdit(e, conversation.id, conversation.title)}
-                          className="text-primary transition-colors hover:text-slate-600"
+                          className="text-muted-foreground hover:text-foreground hover:bg-card rounded p-1 transition-colors"
+                          title="Đổi tên"
                         >
-                          <Edit size={15} />
+                          <Edit size={14} />
                         </button>
                       )}
 
-                      <svg
-                        viewBox="20 0 80 300"
-                        className="pointer-events-none absolute -right-2.5 top-1/2 h-28 -translate-y-1/2 overflow-visible"
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteChat(e, conversation.id)}
+                        className="text-muted-foreground hover:text-destructive hover:bg-card rounded p-1 transition-colors"
+                        title="Xoá"
                       >
-                        <g transform="rotate(-90 150 150)">
-                          <path
-                            d="
-                              M0 100
-                              C110 100 90 20 150 20
-                              C210 20 190 100 300 100
-                              L300 100
-                              L0 100
-                              Z
-                            "
-                            fill="#f3f4f6"
-                          />
-
-                          <circle className='shadow-lg' cx="150" cy="60" r="14" fill="#3333FF" />
-                        </g>
-                      </svg>
+                        <Trash2 size={14} />
+                      </button>
                     </div>
                   </div>
                 );
@@ -321,11 +279,11 @@ const ChatSidebar = ({ onToggle }: Props) => {
             </div>
           </div>
         ) : (
-          <div className="my-2 w-full border-t border-surface-border" />
+          <div className="border-border/60 my-2 w-full border-t" />
         )}
       </div>
 
-      <div className="mx-4 mt-auto border-t border-surface-border py-4">
+      <div className="border-border/60 mx-3 mt-auto border-t py-3.5 sm:mx-4">
         <UserMenu collapsed={!isSidebarOpen} />
       </div>
     </aside>

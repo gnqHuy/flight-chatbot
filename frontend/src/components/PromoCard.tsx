@@ -23,8 +23,12 @@ export type PromoCardData = {
   url?: string | null;
 };
 
-const AIRLINE_ACCENT: Record<string, string> = { VN: '#0e7490', VJ: '#dc2626', QH: '#15803d' };
-const DEFAULT_ACCENT = '#1a3bf7';
+const AIRLINE_ACCENT: Record<string, string> = {
+  VN: 'var(--chart-2)',
+  VJ: 'var(--chart-1)',
+  QH: 'var(--chart-4)',
+};
+const DEFAULT_ACCENT = 'var(--primary)';
 // khuyết bán nguyệt bán kính 6px, cách nhau 16px dọc 2 mép trái / phải → mép răng cưa của voucher
 const SCALLOPED_EDGES =
   'radial-gradient(circle at 0 8px, transparent 6px, #000 6.5px) left / 51% 16px repeat-y, ' +
@@ -57,19 +61,20 @@ function Voucher({ promo, accent }: { promo: PromoCardData; accent: string }) {
   };
   return (
     <div className="flex max-w-md overflow-hidden rounded-xl drop-shadow-sm" style={{ WebkitMask: SCALLOPED_EDGES, mask: SCALLOPED_EDGES }}>
-      <div className="flex w-24 shrink-0 flex-col items-center justify-center gap-1 px-2 py-4 text-white" style={{ background: accent }}>
+      <div className="text-primary-foreground flex w-24 shrink-0 flex-col items-center justify-center gap-1 px-2 py-4" style={{ background: accent }}>
         <span className="text-[11px] font-semibold tracking-widest opacity-80">{promo.airline}</span>
         <span className="text-center text-[15px] leading-tight font-bold">{promo.discount || 'Ưu đãi'}</span>
       </div>
-      <div className="min-w-0 flex-1 border-l-2 border-dashed border-white bg-white px-4 py-3" style={{ borderLeftColor: `${accent}55` }}>
+      <div className="border-border bg-card min-w-0 flex-1 border-l-2 border-dashed px-4 py-3">
         <Body promo={promo} />
         <div className="mt-2 flex items-center gap-2">
           <code className="rounded-md border border-dashed px-2 py-1 font-mono text-[13px] font-bold tracking-wider" style={{ borderColor: accent, color: accent }}>
             {promo.code}
           </code>
           <button
+            type="button"
             onClick={copy}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium text-white"
+            className="text-primary-foreground inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium"
             style={{ background: accent }}
           >
             {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Đã chép' : 'Copy'}
@@ -82,9 +87,9 @@ function Voucher({ promo, accent }: { promo: PromoCardData; accent: string }) {
 
 function PlainCard({ promo, accent }: { promo: PromoCardData; accent: string }) {
   return (
-    <div className="max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-sm" style={{ borderTop: `3px solid ${accent}` }}>
+    <div className="border-border bg-card max-w-md rounded-xl border p-4 shadow-2xs" style={{ borderTop: `3px solid ${accent}` }}>
       <div className="mb-1 flex items-center gap-2">
-        <span className="rounded px-1.5 py-0.5 text-[10.5px] font-bold text-white" style={{ background: accent }}>
+        <span className="text-primary-foreground rounded px-1.5 py-0.5 text-[10.5px] font-bold" style={{ background: accent }}>
           {promo.airline}
         </span>
         {promo.discount && (
@@ -99,7 +104,7 @@ function PlainCard({ promo, accent }: { promo: PromoCardData; accent: string }) 
           href={promo.url}
           target="_blank"
           rel="noreferrer"
-          className="mt-2 inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[12px] font-medium hover:bg-slate-50"
+          className="hover:bg-muted mt-2 inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors"
           style={{ borderColor: accent, color: accent }}
         >
           Xem trên website hãng <ExternalLink size={12} />
@@ -115,8 +120,8 @@ function Body({ promo }: { promo: PromoCardData }) {
   const routes = (promo.routes || []).map((route) => `${route.from || '?'}→${route.to || '?'}`).join(', ');
   return (
     <div className="space-y-1">
-      <p className="text-[14px] leading-snug font-semibold text-slate-900">{promo.name || 'Chưa có tên'}</p>
-      <div className="space-y-0.5 text-[12px] text-slate-600">
+      <p className="text-foreground text-[14px] leading-snug font-semibold">{promo.name || 'Chưa có tên'}</p>
+      <div className="text-muted-foreground space-y-0.5 text-[12px] tabular-nums">
         {booking && (
           <p className="flex items-center gap-1">
             <CalendarDays size={12} /> Đặt vé: {booking}
@@ -128,7 +133,7 @@ function Body({ promo }: { promo: PromoCardData }) {
           </p>
         )}
         {routes && <p>Chặng: {routes}</p>}
-        {promo.conditions && <p className="line-clamp-2 text-slate-500">{promo.conditions}</p>}
+        {promo.conditions && <p className="text-muted-foreground/85 line-clamp-2">{promo.conditions}</p>}
       </div>
     </div>
   );

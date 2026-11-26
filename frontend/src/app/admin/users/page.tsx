@@ -43,109 +43,183 @@ export default function UsersPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+    <div className="mx-auto max-w-[1200px] space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Người dùng & Phân quyền</h1>
-          <p className="text-[13px] text-slate-500">Hai vai trò: người dùng (chỉ chat) và quản trị viên (vào được trang này)</p>
+          <h1 className="text-foreground text-xl font-semibold tracking-tight">Người dùng & Phân quyền</h1>
+          <p className="text-muted-foreground mt-0.5 text-[13px]">
+            Hai vai trò: người dùng (chỉ chat) và quản trị viên (vào được trang này)
+          </p>
         </div>
-        <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+        <div className="border-border bg-card flex rounded-xl border p-0.5 shadow-sm">
           {(['users', 'audit'] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)}
-                    className={`rounded-lg px-3 py-1.5 text-[13px] font-medium ${tab === t ? 'bg-primary text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`focus-visible:ring-ring rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                tab === t
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
               {t === 'users' ? 'Người dùng' : 'Nhật ký thao tác'}
             </button>
           ))}
         </div>
       </header>
 
-      {msg && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-[13px] text-red-700">{msg}</div>}
+      {msg && (
+        <div className="border-destructive/30 bg-destructive/10 text-destructive rounded-xl border px-4 py-2.5 text-[13px]">
+          {msg}
+        </div>
+      )}
 
       {tab === 'users' ? (
         <>
-          <form onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}
-                className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-sm">
-            <Search size={15} className="text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo email hoặc tên…" className="w-72 text-[13px] outline-none" />
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setQuery(q.trim());
+            }}
+            className="border-border bg-card focus-within:border-primary flex w-fit items-center gap-2 rounded-xl border px-3 py-1.5 shadow-sm transition-colors"
+          >
+            <Search size={15} className="text-muted-foreground" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Tìm theo email hoặc tên…"
+              className="text-foreground placeholder:text-muted-foreground w-72 bg-transparent text-[13px] outline-none"
+            />
           </form>
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <table className="w-full text-left text-[13px]">
-              <thead className="bg-slate-50 text-[12px] text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">Người dùng</th>
-                  <th className="px-4 py-2.5 font-medium">Vai trò</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Hội thoại</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Lượt chat</th>
-                  <th className="px-4 py-2.5 font-medium">Hoạt động cuối</th>
-                  <th className="px-4 py-2.5 font-medium">Tạo lúc</th>
-                  <th className="px-4 py-2.5 font-medium">Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {users?.items.map((u) => {
-                  const isMe = u.id === me?.id;
-                  return (
-                    <tr key={u.id} className={u.is_active ? '' : 'bg-slate-50 text-slate-400'}>
-                      <td className="px-4 py-2.5">
-                        <p className="font-medium text-slate-800">{u.full_name || '—'}{isMe && <span className="ml-1 text-[11px] text-slate-400">(bạn)</span>}</p>
-                        <p className="text-[12px] text-slate-500">{u.email}</p>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <select value={u.role} disabled={isMe} onChange={(e) => patch(u, { role: e.target.value as 'user' | 'admin' })}
-                                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[12px] disabled:opacity-60">
-                          <option value="user">Người dùng</option>
-                          <option value="admin">Quản trị viên</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(u.conversations)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(u.turns)}</td>
-                      <td className="px-4 py-2.5 text-slate-500">{fmtDateTime(u.last_active_at)}</td>
-                      <td className="px-4 py-2.5 text-slate-500">{fmtDateTime(u.created_at)}</td>
-                      <td className="px-4 py-2.5">
-                        <button disabled={isMe} onClick={() => patch(u, { is_active: !u.is_active })}
-                                className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium disabled:opacity-50 ${
-                                  u.is_active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'
-                                }`}>
-                          {u.is_active ? 'Hoạt động' : 'Đã khoá'}
-                        </button>
+          <div className="border-border bg-card overflow-hidden rounded-2xl border shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead className="border-border bg-muted/60 text-muted-foreground border-b text-[11.5px] uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">Người dùng</th>
+                    <th className="px-4 py-2.5 font-semibold">Vai trò</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Hội thoại</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Lượt chat</th>
+                    <th className="px-4 py-2.5 font-semibold">Hoạt động cuối</th>
+                    <th className="px-4 py-2.5 font-semibold">Tạo lúc</th>
+                    <th className="px-4 py-2.5 font-semibold">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-border/50 divide-y">
+                  {!users && (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8">
+                        <div className="bg-muted mx-auto h-4 w-48 animate-pulse rounded" />
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <p className="border-t border-slate-100 px-4 py-2.5 text-[12px] text-slate-500">{users ? `${users.total} người dùng` : 'Đang tải…'}</p>
+                  )}
+                  {users && !users.items.length && (
+                    <tr>
+                      <td colSpan={7} className="text-muted-foreground px-4 py-10 text-center text-[13px]">
+                        Không có người dùng nào khớp bộ lọc
+                      </td>
+                    </tr>
+                  )}
+                  {users?.items.map((u) => {
+                    const isMe = u.id === me?.id;
+                    return (
+                      <tr
+                        key={u.id}
+                        className={`transition-colors ${u.is_active ? 'hover:bg-muted/50' : 'bg-muted/40 text-muted-foreground'}`}
+                      >
+                        <td className="px-4 py-2.5">
+                          <p className="text-foreground font-medium">
+                            {u.full_name || '—'}
+                            {isMe && <span className="text-muted-foreground ml-1 text-[11px]">(bạn)</span>}
+                          </p>
+                          <p className="text-muted-foreground text-[12px]">{u.email}</p>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <select
+                            value={u.role}
+                            disabled={isMe}
+                            onChange={(e) => patch(u, { role: e.target.value as 'user' | 'admin' })}
+                            className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1 text-[12px] outline-none focus:ring-2 disabled:opacity-60"
+                          >
+                            <option value="user">Người dùng</option>
+                            <option value="admin">Quản trị viên</option>
+                          </select>
+                        </td>
+                        <td className="text-foreground px-4 py-2.5 text-right font-mono text-[12.5px] tabular-nums">
+                          {fmtInt(u.conversations)}
+                        </td>
+                        <td className="text-foreground px-4 py-2.5 text-right font-mono text-[12.5px] tabular-nums">
+                          {fmtInt(u.turns)}
+                        </td>
+                        <td className="text-muted-foreground px-4 py-2.5 tabular-nums">{fmtDateTime(u.last_active_at)}</td>
+                        <td className="text-muted-foreground px-4 py-2.5 tabular-nums">{fmtDateTime(u.created_at)}</td>
+                        <td className="px-4 py-2.5">
+                          <button
+                            disabled={isMe}
+                            onClick={() => patch(u, { is_active: !u.is_active })}
+                            className={`focus-visible:ring-ring rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50 ${
+                              u.is_active
+                                ? 'border-primary/30 bg-secondary text-secondary-foreground'
+                                : 'border-destructive/30 bg-destructive/10 text-destructive'
+                            }`}
+                          >
+                            {u.is_active ? 'Hoạt động' : 'Đã khoá'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="border-border/60 text-muted-foreground border-t px-4 py-2.5 text-[12px] tabular-nums">
+              {users ? `${users.total} người dùng` : 'Đang tải…'}
+            </p>
           </div>
         </>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full text-left text-[13px]">
-            <thead className="bg-slate-50 text-[12px] text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Thời gian</th>
-                <th className="px-4 py-2.5 font-medium">Ai</th>
-                <th className="px-4 py-2.5 font-medium">Thao tác</th>
-                <th className="px-4 py-2.5 font-medium">Đối tượng</th>
-                <th className="px-4 py-2.5 font-medium">Chi tiết</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {audit?.items.map((a) => (
-                <tr key={a.id}>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">{fmtDateTime(a.created_at)}</td>
-                  <td className="px-4 py-2.5 text-slate-700">{a.user_email}</td>
-                  <td className="px-4 py-2.5 font-medium text-slate-800">{ACTION_LABELS[a.action] || a.action}</td>
-                  <td className="max-w-[220px] truncate px-4 py-2.5 font-mono text-[11px] text-slate-500">{a.target || '—'}</td>
-                  <td className="max-w-[320px] truncate px-4 py-2.5 text-[12px] text-slate-500">
-                    {Object.keys(a.detail || {}).length ? JSON.stringify(a.detail) : '—'}
-                  </td>
+        <div className="border-border bg-card overflow-hidden rounded-2xl border shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-border bg-muted/60 text-muted-foreground border-b text-[11.5px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold">Thời gian</th>
+                  <th className="px-4 py-2.5 font-semibold">Ai</th>
+                  <th className="px-4 py-2.5 font-semibold">Thao tác</th>
+                  <th className="px-4 py-2.5 font-semibold">Đối tượng</th>
+                  <th className="px-4 py-2.5 font-semibold">Chi tiết</th>
                 </tr>
-              ))}
-              {audit && !audit.items.length && (
-                <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-400">Chưa có thao tác nào</td></tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-border/50 divide-y">
+                {!audit && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8">
+                      <div className="bg-muted mx-auto h-4 w-48 animate-pulse rounded" />
+                    </td>
+                  </tr>
+                )}
+                {audit?.items.map((a) => (
+                  <tr key={a.id} className="hover:bg-muted/50 transition-colors">
+                    <td className="text-muted-foreground px-4 py-2.5 whitespace-nowrap tabular-nums">{fmtDateTime(a.created_at)}</td>
+                    <td className="text-foreground/90 px-4 py-2.5">{a.user_email}</td>
+                    <td className="text-foreground px-4 py-2.5 font-medium">{ACTION_LABELS[a.action] || a.action}</td>
+                    <td className="text-muted-foreground max-w-[220px] truncate px-4 py-2.5 font-mono text-[11px]">{a.target || '—'}</td>
+                    <td className="text-muted-foreground max-w-[320px] truncate px-4 py-2.5 font-mono text-[12px]">
+                      {Object.keys(a.detail || {}).length ? JSON.stringify(a.detail) : '—'}
+                    </td>
+                  </tr>
+                ))}
+                {audit && !audit.items.length && (
+                  <tr>
+                    <td colSpan={5} className="text-muted-foreground px-4 py-10 text-center">
+                      Chưa có thao tác nào
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

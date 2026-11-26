@@ -1,46 +1,219 @@
-@import 'tailwindcss';
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* === Theme tokens (tweakcn) === */
+  --background: #fdf8f9;
+  --foreground: #3d0a0d;
+  --card: #ffffff;
+  --card-foreground: #3d0a0d;
+  --popover: #ffffff;
+  --popover-foreground: #3d0a0d;
+  --primary: #800020;
+  --primary-foreground: #ffffff;
+  --secondary: #f4e7ea;
+  --secondary-foreground: #800020;
+  --muted: #f4e7ea;
+  --muted-foreground: #7c5c5f;
+  --accent: #9a1b32;
+  --accent-foreground: #ffffff;
+  --destructive: #be123c;
+  --destructive-foreground: #ffffff;
+  --border: #e5d1d4;
+  --input: #e5d1d4;
+  --ring: #800020;
+  --chart-1: #800020;
+  --chart-2: #9a1b32;
+  --chart-3: #be123c;
+  --chart-4: #d44a63;
+  --chart-5: #ea869a;
+  --sidebar: #3d0a0d;
+  --sidebar-foreground: #fdf8f9;
+  --sidebar-primary: #800020;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #591116;
+  --sidebar-accent-foreground: #fdf8f9;
+  --sidebar-border: #591116;
+  --sidebar-ring: #800020;
 
+  --font-sans: var(--font-app-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-app-serif), Georgia, serif;
+  --font-mono: var(--font-app-mono), ui-monospace, monospace;
+  --radius: 0.75rem;
+  --tracking-normal: -0.015em;
+  --spacing: 0.25rem;
+
+  --shadow-x: 0px;
+  --shadow-y: 3px;
+  --shadow-blur: 4px;
+  --shadow-spread: 0.5px;
+  --shadow-opacity: 0.2;
+  --shadow-color: #3d0a0d;
+  --shadow-2xs: 0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.1);
+  --shadow-xs: 0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.1);
+  --shadow-sm:
+    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
+    0px 1px 2px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
+  --shadow:
+    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
+    0px 1px 2px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
+  --shadow-md:
+    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
+    0px 2px 4px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
+  --shadow-lg:
+    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
+    0px 4px 6px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
+  --shadow-xl:
+    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
+    0px 8px 10px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
+  --shadow-2xl: 0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.5);
+
+  /* === Legacy spacing tokens (giữ để không vỡ component cũ) === */
   --pd-sm: 0.25rem;
   --pd-md: 0.5rem;
   --pd-lg: 1rem;
   --pd-xl: 1.5rem;
-
   --gap-sm: 4px;
   --gap-md: 8px;
   --gap-lg: 16px;
-
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 16px;
-
-  --color-primary: #1d4ed8;
-  --color-secondary: #64748b;
   --color-light: #f8fafc;
   --color-dark: #1e293b;
+}
+
+.dark {
+  --background: #0f0203;
+  --foreground: #fceef0;
+  --card: #1a0507;
+  --card-foreground: #fceef0;
+  --popover: #1a0507;
+  --popover-foreground: #fceef0;
+  --primary: #e63946;
+  --primary-foreground: #ffffff;
+  --secondary: #3d0a0d;
+  --secondary-foreground: #ffdce0;
+  --muted: #2a0a0d;
+  --muted-foreground: #d4a1a6;
+  --accent: #cd182a;
+  --accent-foreground: #ffffff;
+  --destructive: #ff4d6d;
+  --destructive-foreground: #ffffff;
+  --border: #2b0d10;
+  --input: #4a151b;
+  --ring: #ff2e44;
+  --chart-1: #e63946;
+  --chart-2: #ff8fa3;
+  --chart-3: #800020;
+  --chart-4: #ffb3c1;
+  --chart-5: #591116;
+  --sidebar: #0a0102;
+  --sidebar-foreground: #fceef0;
+  --sidebar-primary: #e63946;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1a0507;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1a0507;
+  --sidebar-ring: #e63946;
+
+  --shadow-color: #000000;
+  --shadow-2xs: 0px 3px 4px 0.5px hsl(0 0% 0% / 0.1);
+  --shadow-xs: 0px 3px 4px 0.5px hsl(0 0% 0% / 0.1);
+  --shadow-sm:
+    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
+    0px 1px 2px -0.5px hsl(0 0% 0% / 0.2);
+  --shadow:
+    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
+    0px 1px 2px -0.5px hsl(0 0% 0% / 0.2);
+  --shadow-md:
+    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
+    0px 2px 4px -0.5px hsl(0 0% 0% / 0.2);
+  --shadow-lg:
+    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
+    0px 4px 6px -0.5px hsl(0 0% 0% / 0.2);
+  --shadow-xl:
+    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
+    0px 8px 10px -0.5px hsl(0 0% 0% / 0.2);
+  --shadow-2xl: 0px 3px 4px 0.5px hsl(0 0% 0% / 0.5);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Legacy aliases (đồng bộ sang theme mới để code cũ không lệch màu xanh/xám) */
+  --color-primary-hover: var(--accent);
+  --color-surface-muted: var(--muted);
+  --color-surface-border: var(--border);
+  --color-brand-purple: #4c1d95;
+  --color-brand-pink: #9d174d;
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-serif: var(--font-serif);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow: var(--shadow);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+  --shadow-2xl: var(--shadow-2xl);
+
+  --tracking-tighter: calc(var(--tracking-normal) - 0.05em);
+  --tracking-tight: calc(var(--tracking-normal) - 0.025em);
+  --tracking-normal: var(--tracking-normal);
+  --tracking-wide: calc(var(--tracking-normal) + 0.025em);
+  --tracking-wider: calc(var(--tracking-normal) + 0.05em);
+  --tracking-widest: calc(var(--tracking-normal) + 0.1em);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    @apply bg-background text-foreground font-sans;
+    letter-spacing: var(--tracking-normal);
+  }
 }
 
 ::-webkit-scrollbar {
@@ -49,34 +222,20 @@ body {
   height: 0;
 }
 
-* {
-  -ms-overflow-style: none; /* IE and Edge */
-  scrollbar-width: none; /* Firefox */
-}
-
-/* ========================================== */
-
-@theme {
-  --color-primary: #1a3bf7;
-  --color-primary-hover: #142fe0;
-
-  --color-brand-purple: #4c1d95; /* Tím thẫm */
-  --color-brand-pink: #9d174d; /* Hồng mận */
-
-  --color-surface-muted: #f8fafc;
-  --color-surface-border: #f1f5f9;
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
 
-/* bảng markdown (components/ui/markdownTable.tsx): app ẩn mọi thanh cuộn (ở trên) → bảng rộng trên màn hình hẹp không
-   có dấu hiệu cuộn ngang được. Hiện lại thanh cuộn ngang mảnh cho riêng khung bảng. */
+/* Bảng markdown (components/ui/markdownTable.tsx): hiện lại thanh cuộn ngang mảnh */
 .md-table-scroll {
   -ms-overflow-style: auto;
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--border) transparent;
 }
 
 .md-table-scroll::-webkit-scrollbar {
@@ -85,13 +244,8 @@ body {
 }
 
 .md-table-scroll::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--border);
   border-radius: 3px;
-}
-
-.scrollbar-hide {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
 }
 
 @keyframes fadeIn {

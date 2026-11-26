@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, MessageSquareOff, RotateCcw } from 'lucide-react';
 import { adminAPI, errorText } from '@/services/adminAPI';
 import type { AdminConversationDetail, ReplayResult, TurnDetail } from '@/types/Admin';
 import FilterDiff from '@/components/admin/FilterDiff';
@@ -22,7 +22,7 @@ const Badge = ({ outcome }: { outcome?: string | null }) =>
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="space-y-2">
-    <h4 className="text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{title}</h4>
+    <h4 className="text-muted-foreground text-[11.5px] font-semibold tracking-wider uppercase">{title}</h4>
     {children}
   </section>
 );
@@ -34,12 +34,16 @@ function TracePanel({ turnId, onNavigate }: { turnId: string; onNavigate: (id: s
   const [replaying, setReplaying] = useState(false);
   const [msg, setMsg] = useState('');
 
-  useEffect(() => {
+  const loadTurn = useCallback(() => {
     setTurn(undefined);
     setReplay(undefined);
     setMsg('');
     adminAPI.turn(turnId, reveal).then(setTurn).catch((e) => setMsg(errorText(e)));
   }, [turnId, reveal]);
+
+  useEffect(() => {
+    loadTurn();
+  }, [loadTurn]);
 
   const doReplay = async () => {
     setReplaying(true);
@@ -53,51 +57,117 @@ function TracePanel({ turnId, onNavigate }: { turnId: string; onNavigate: (id: s
     }
   };
 
-  if (!turn) return <div className="p-6 text-[13px] text-slate-400">{msg || 'Đang tải trace…'}</div>;
+  if (!turn && msg) {
+    return (
+      <div className="p-5">
+        <div className="border-destructive/30 bg-destructive/10 text-destructive flex items-center justify-between gap-3 rounded-xl border p-3.5 text-[12.5px]">
+          <span>{msg}</span>
+          <button
+            type="button"
+            onClick={loadTurn}
+            className="bg-destructive text-destructive-foreground shrink-0 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold"
+          >
+            Thử lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!turn) {
+    return (
+      <div className="space-y-5 p-5">
+        <div className="flex items-center justify-between">
+          <div className="space-y-1.5">
+            <div className="bg-muted h-5 w-40 animate-pulse rounded" />
+            <div className="bg-muted h-3.5 w-28 animate-pulse rounded" />
+          </div>
+          <div className="flex gap-1">
+            <div className="bg-muted h-8 w-8 animate-pulse rounded-lg" />
+            <div className="bg-muted h-8 w-8 animate-pulse rounded-lg" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="bg-muted/70 h-14 animate-pulse rounded-xl" />
+          ))}
+        </div>
+        <div className="bg-muted/60 h-16 animate-pulse rounded-xl" />
+        <div className="bg-muted/60 h-28 animate-pulse rounded-xl" />
+        <div className="bg-muted/60 h-32 animate-pulse rounded-xl" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5 p-5">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="text-[15px] font-semibold text-slate-900">Trace lượt chat</h3>
+            <h3 className="text-foreground text-[15px] font-semibold">Trace lượt chat</h3>
             <Badge outcome={turn.outcome} />
           </div>
-          <p className="text-[12px] text-slate-500">{fmtDateTime(turn.created_at)}</p>
+          <p className="text-muted-foreground mt-0.5 text-[12px] tabular-nums">{fmtDateTime(turn.created_at)}</p>
         </div>
         <div className="flex items-center gap-1">
-          <button disabled={!turn.prev_turn_id} onClick={() => turn.prev_turn_id && onNavigate(turn.prev_turn_id)}
-                  className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-30" title="Lượt trước"><ChevronLeft size={15} /></button>
-          <button disabled={!turn.next_turn_id} onClick={() => turn.next_turn_id && onNavigate(turn.next_turn_id)}
-                  className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-30" title="Lượt sau"><ChevronRight size={15} /></button>
+          <button
+            type="button"
+            disabled={!turn.prev_turn_id}
+            onClick={() => turn.prev_turn_id && onNavigate(turn.prev_turn_id)}
+            className="border-border bg-card text-foreground hover:bg-muted rounded-lg border p-1.5 transition-colors disabled:opacity-30"
+            title="Lượt trước"
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <button
+            type="button"
+            disabled={!turn.next_turn_id}
+            onClick={() => turn.next_turn_id && onNavigate(turn.next_turn_id)}
+            className="border-border bg-card text-foreground hover:bg-muted rounded-lg border p-1.5 transition-colors disabled:opacity-30"
+            title="Lượt sau"
+          >
+            <ChevronRight size={15} />
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-2 text-center">
+      <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
         {[
           ['Thời gian', fmtMs(turn.latency_ms)],
           ['Token vào', fmtInt(turn.tokens_in)],
           ['Token ra', fmtInt(turn.tokens_out)],
           ['Chi phí', fmtUsd(turn.cost_usd)],
         ].map(([l, v]) => (
-          <div key={l} className="rounded-xl bg-slate-50 px-2 py-2">
-            <p className="text-[11px] text-slate-500">{l}</p>
-            <p className="text-[14px] font-semibold text-slate-800 tabular-nums">{v}</p>
+          <div key={l} className="bg-muted/70 rounded-xl px-2.5 py-2">
+            <p className="text-muted-foreground text-[11px] font-medium">{l}</p>
+            <p className="text-foreground mt-0.5 font-mono text-[14px] font-semibold tabular-nums">{v}</p>
           </div>
         ))}
       </div>
 
-      {turn.error && <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">{turn.error}</div>}
+      {turn.error && (
+        <div className="border-destructive/30 bg-destructive/10 text-destructive rounded-xl border px-3 py-2 text-[12px]">
+          {turn.error}
+        </div>
+      )}
 
       <Section title="Câu hỏi">
-        <p className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-800">{turn.user_message}</p>
+        <p className="bg-muted/60 text-foreground rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed">
+          {turn.user_message}
+        </p>
       </Section>
 
       <Section title="Ý định và bộ lọc">
         <div className="flex flex-wrap gap-1.5">
-          {turn.intents.length ? turn.intents.map((i) => (
-            <span key={i} className="rounded-lg bg-primary/10 px-2 py-0.5 text-[12px] font-medium text-primary">{INTENT_LABELS[i] || i}</span>
-          )) : <span className="text-[12px] text-slate-400">Không có</span>}
+          {turn.intents.length ? (
+            turn.intents.map((i) => (
+              <span key={i} className="bg-primary/10 text-primary rounded-lg px-2 py-0.5 text-[12px] font-semibold">
+                {INTENT_LABELS[i] || i}
+              </span>
+            ))
+          ) : (
+            <span className="text-muted-foreground text-[12px]">Không có</span>
+          )}
         </div>
         <FilterDiff before={turn.filters_before} after={turn.filters_after} />
       </Section>
@@ -111,50 +181,69 @@ function TracePanel({ turnId, onNavigate }: { turnId: string; onNavigate: (id: s
       </Section>
 
       <Section title="Câu trả lời">
-        <div className="rounded-xl border border-slate-100 px-3 py-2 text-[13px] text-slate-800">
+        <div className="border-border bg-card text-card-foreground rounded-xl border px-3.5 py-2.5 text-[13px]">
           <MarkdownRenderer content={turn.response_text} />
         </div>
       </Section>
 
-      <details className="rounded-xl border border-slate-100 px-3 py-2">
-        <summary className="cursor-pointer text-[12px] font-semibold text-slate-600">Context đưa vào LLM ({fmtInt(turn.final_context.length)} ký tự)</summary>
-        <pre className="mt-2 max-h-80 overflow-auto text-[11px] whitespace-pre-wrap text-slate-600">{turn.final_context || '—'}</pre>
+      <details className="border-border bg-muted/40 rounded-xl border px-3.5 py-2.5">
+        <summary className="text-foreground cursor-pointer text-[12px] font-semibold">
+          Context đưa vào LLM (<span className="tabular-nums">{fmtInt(turn.final_context.length)}</span> ký tự)
+        </summary>
+        <pre className="text-muted-foreground mt-2 max-h-80 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
+          {turn.final_context || '—'}
+        </pre>
       </details>
 
       <Section title="Phản hồi của người dùng">
         {turn.feedback ? (
-          <p className="text-[13px] text-slate-700">
+          <p className="text-foreground text-[13px] font-medium">
             {turn.feedback.rating > 0 ? '👍 Hữu ích' : '👎 Chưa tốt'}
-            {turn.feedback.comment && <span className="text-slate-500"> — “{turn.feedback.comment}”</span>}
+            {turn.feedback.comment && <span className="text-muted-foreground font-normal"> — “{turn.feedback.comment}”</span>}
           </p>
-        ) : <p className="text-[12px] text-slate-400">Chưa đánh giá</p>}
+        ) : (
+          <p className="text-muted-foreground text-[12px]">Chưa đánh giá</p>
+        )}
       </Section>
 
-      <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-        <button onClick={() => setReveal((r) => !r)}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-[12px] font-medium text-slate-600 hover:bg-slate-50">
+      <div className="border-border/60 flex flex-wrap gap-2 border-t pt-4">
+        <button
+          type="button"
+          onClick={() => setReveal((r) => !r)}
+          className="border-border bg-card text-foreground hover:bg-muted flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] font-medium transition-colors"
+        >
           {reveal ? <EyeOff size={14} /> : <Eye size={14} />}
           {reveal ? 'Che dữ liệu cá nhân' : 'Hiện dữ liệu cá nhân (ghi nhật ký)'}
         </button>
-        <button onClick={doReplay} disabled={replaying}
-                className="flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-60">
+        <button
+          type="button"
+          onClick={doReplay}
+          disabled={replaying}
+          className="bg-primary text-primary-foreground hover:bg-accent flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-semibold transition-colors disabled:opacity-60"
+        >
           <RotateCcw size={14} className={replaying ? 'animate-spin' : ''} />
           {replaying ? 'Đang chạy lại…' : 'Chạy lại với code hiện tại'}
         </button>
       </div>
-      {msg && <p className="text-[12px] text-red-600">{msg}</p>}
+      {msg && <p className="text-destructive text-[12px]">{msg}</p>}
 
       {replay && (
-        <Section title={`So sánh với lần chạy lại${replay.replays_left_today != null ? ` · còn ${replay.replays_left_today} lần hôm nay` : ''}`}>
-          <div className="grid grid-cols-2 gap-3 text-[12px]">
+        <Section
+          title={`So sánh với lần chạy lại${replay.replays_left_today != null ? ` · còn ${replay.replays_left_today} lần hôm nay` : ''}`}
+        >
+          <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2">
             {(['original', 'replay'] as const).map((side) => (
-              <div key={side} className="space-y-2 rounded-xl border border-slate-200 p-3">
+              <div key={side} className="border-border bg-card space-y-2 rounded-xl border p-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-700">{side === 'original' ? 'Lúc đó' : 'Bây giờ'}</span>
+                  <span className="text-foreground font-semibold">{side === 'original' ? 'Lúc đó' : 'Bây giờ'}</span>
                   <Badge outcome={replay[side].outcome} />
                 </div>
-                <p className="text-slate-500">{fmtMs(replay[side].latency_ms)} · {fmtUsd(replay[side].cost_usd)}</p>
-                <div className="max-h-60 overflow-auto text-slate-800"><MarkdownRenderer content={replay[side].response_text} /></div>
+                <p className="text-muted-foreground font-mono text-[11.5px] tabular-nums">
+                  {fmtMs(replay[side].latency_ms)} · {fmtUsd(replay[side].cost_usd)}
+                </p>
+                <div className="text-foreground max-h-60 overflow-auto">
+                  <MarkdownRenderer content={replay[side].response_text} />
+                </div>
               </div>
             ))}
           </div>
@@ -171,68 +260,149 @@ function ConversationDetail() {
   const [error, setError] = useState('');
   const turnId = params.get('turn');
 
-  useEffect(() => {
-    adminAPI.conversation(id).then((d) => {
-      setData(d);
-      if (!params.get('turn')) {
-        const first = d.messages.find((m) => m.turn_id);
-        if (first?.turn_id) set({ turn: first.turn_id });
-      }
-    }).catch((e) => setError(errorText(e)));
+  const load = useCallback(() => {
+    setError('');
+    setData(undefined);
+    adminAPI
+      .conversation(id)
+      .then((d) => {
+        setData(d);
+        if (!params.get('turn')) {
+          const first = d.messages.find((m) => m.turn_id);
+          if (first?.turn_id) set({ turn: first.turn_id });
+        }
+      })
+      .catch((e) => setError(errorText(e)));
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const openTurn = useCallback((t: string) => set({ turn: t }), [set]);
 
-  if (error) return <div className="p-6 text-[13px] text-red-600">{error}</div>;
-  if (!data) return <div className="p-6 text-[13px] text-slate-400">Đang tải…</div>;
-
-  return (
-    <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col border-r border-slate-200">
-        <div className="border-b border-slate-200 bg-white px-6 py-4">
-          <Link href="/admin/conversations" className="mb-1 flex items-center gap-1 text-[12px] text-slate-500 hover:text-primary">
-            <ArrowLeft size={13} /> Danh sách hội thoại
-          </Link>
-          <h1 className="truncate text-[16px] font-semibold text-slate-900">{data.title}</h1>
-          <p className="text-[12px] text-slate-500">{data.user_email || 'Ẩn danh'} · tạo {fmtDateTime(data.created_at)}</p>
-        </div>
-        <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50 px-6 py-5">
-          {data.messages.map((m) => {
-            const isUser = m.role === 'user';
-            const selected = m.turn_id && m.turn_id === turnId;
-            return (
-              <div key={m.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
-                <button
-                  type="button"
-                  disabled={!m.turn_id}
-                  onClick={() => m.turn_id && openTurn(m.turn_id)}
-                  className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-left text-[13px] ${
-                    isUser ? 'bg-primary text-white' : 'border bg-white text-slate-800'
-                  } ${selected ? 'ring-2 ring-primary ring-offset-2' : ''} ${m.turn_id ? 'cursor-pointer hover:border-primary/40' : 'cursor-default'}`}
-                >
-                  {isUser ? <p className="whitespace-pre-wrap">{m.content}</p> : <MarkdownRenderer content={m.content} />}
-                  {!isUser && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
-                      {m.turn_id ? (
-                        <>
-                          <Badge outcome={m.outcome} />
-                          <span>{fmtMs(m.latency_ms)}</span>
-                          <span>{fmtUsd(m.cost_usd)}</span>
-                          {(m.intents || []).map((i) => <span key={i}>{INTENT_LABELS[i] || i}</span>)}
-                        </>
-                      ) : <span>Không có trace (trước khi bật trang admin)</span>}
-                      {m.feedback_rating != null && <span>{m.feedback_rating > 0 ? '👍' : '👎'}</span>}
-                    </div>
-                  )}
-                </button>
-              </div>
-            );
-          })}
+  if (error) {
+    return (
+      <div className="p-6">
+        <div className="border-destructive/30 bg-destructive/10 text-destructive flex max-w-xl items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[13px]">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={load}
+            className="bg-destructive text-destructive-foreground shrink-0 rounded-lg px-3 py-1 text-[12px] font-semibold"
+          >
+            Thử lại
+          </button>
         </div>
       </div>
-      <aside className="w-[520px] shrink-0 overflow-y-auto bg-white">
-        {turnId ? <TracePanel turnId={turnId} onNavigate={openTurn} /> : (
-          <div className="p-6 text-[13px] text-slate-400">Bấm vào một câu trả lời của bot để xem trace.</div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="flex h-full min-h-0 flex-col lg:flex-row">
+        <div className="border-border flex min-w-0 flex-1 flex-col border-b lg:border-r lg:border-b-0">
+          <div className="border-border bg-card space-y-2 border-b px-6 py-4">
+            <div className="bg-muted h-3.5 w-32 animate-pulse rounded" />
+            <div className="bg-muted h-5 w-64 animate-pulse rounded" />
+            <div className="bg-muted h-3.5 w-48 animate-pulse rounded" />
+          </div>
+          <div className="bg-background flex-1 space-y-4 p-6">
+            <div className="bg-muted ml-auto h-12 w-2/3 animate-pulse rounded-2xl" />
+            <div className="bg-muted h-24 w-3/4 animate-pulse rounded-2xl" />
+            <div className="bg-muted ml-auto h-10 w-1/2 animate-pulse rounded-2xl" />
+            <div className="bg-muted h-28 w-4/5 animate-pulse rounded-2xl" />
+          </div>
+        </div>
+        <aside className="bg-card w-full shrink-0 p-5 lg:w-[520px]">
+          <div className="bg-muted h-6 w-40 animate-pulse rounded" />
+          <div className="mt-4 grid grid-cols-4 gap-2">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="bg-muted/70 h-14 animate-pulse rounded-xl" />
+            ))}
+          </div>
+        </aside>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col lg:flex-row">
+      <div className="border-border flex min-w-0 flex-1 flex-col border-b lg:border-r lg:border-b-0">
+        <div className="border-border bg-card border-b px-6 py-4">
+          <Link
+            href="/admin/conversations"
+            className="text-muted-foreground hover:text-primary mb-1 inline-flex items-center gap-1 text-[12px] font-medium transition-colors"
+          >
+            <ArrowLeft size={13} /> Danh sách hội thoại
+          </Link>
+          <h1 className="text-foreground truncate text-[16px] font-semibold tracking-tight">{data.title || 'Không tiêu đề'}</h1>
+          <p className="text-muted-foreground mt-0.5 text-[12px] tabular-nums">
+            {data.user_email || 'Ẩn danh'} · tạo {fmtDateTime(data.created_at)}
+          </p>
+        </div>
+        <div className="bg-background flex-1 space-y-3 overflow-y-auto px-4 py-5 sm:px-6">
+          {!data.messages.length ? (
+            <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 py-12 text-center">
+              <MessageSquareOff size={28} className="opacity-60" />
+              <p className="text-foreground text-[14px] font-medium">Hội thoại này chưa có tin nhắn nào</p>
+            </div>
+          ) : (
+            data.messages.map((m) => {
+              const isUser = m.role === 'user';
+              const selected = Boolean(m.turn_id && m.turn_id === turnId);
+              return (
+                <div key={m.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+                  <button
+                    type="button"
+                    disabled={!m.turn_id}
+                    onClick={() => m.turn_id && openTurn(m.turn_id)}
+                    className={`max-w-[85%] rounded-2xl px-4 py-3 text-left text-[13px] transition-all sm:max-w-[80%] ${
+                      isUser
+                        ? 'bg-primary text-primary-foreground shadow-2xs'
+                        : selected
+                          ? 'border-primary bg-card text-card-foreground ring-primary/25 border-2 shadow-md ring-2'
+                          : 'border-border bg-card text-card-foreground hover:border-primary/40 hover:bg-muted/30 border shadow-2xs'
+                    } ${m.turn_id ? 'cursor-pointer' : 'cursor-default'}`}
+                  >
+                    {isUser ? (
+                      <p className="leading-relaxed whitespace-pre-wrap">{m.content}</p>
+                    ) : (
+                      <MarkdownRenderer content={m.content} />
+                    )}
+                    {!isUser && (
+                      <div className="border-border/60 text-muted-foreground mt-2.5 flex flex-wrap items-center gap-2 border-t pt-2 text-[11px] tabular-nums">
+                        {m.turn_id ? (
+                          <>
+                            <Badge outcome={m.outcome} />
+                            <span className="font-mono">{fmtMs(m.latency_ms)}</span>
+                            <span className="font-mono">{fmtUsd(m.cost_usd)}</span>
+                            {(m.intents || []).map((i) => (
+                              <span key={i} className="bg-muted text-foreground rounded px-1.5 py-0.5 font-medium">
+                                {INTENT_LABELS[i] || i}
+                              </span>
+                            ))}
+                          </>
+                        ) : (
+                          <span>Không có trace (trước khi bật trang admin)</span>
+                        )}
+                        {m.feedback_rating != null && <span>{m.feedback_rating > 0 ? '👍' : '👎'}</span>}
+                      </div>
+                    )}
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+      <aside className="bg-card w-full shrink-0 overflow-y-auto lg:w-[520px]">
+        {turnId ? (
+          <TracePanel turnId={turnId} onNavigate={openTurn} />
+        ) : (
+          <div className="text-muted-foreground flex h-full items-center justify-center p-6 text-center text-[13px]">
+            Bấm vào một câu trả lời của bot ở khung bên trái để xem trace chi tiết.
+          </div>
         )}
       </aside>
     </div>

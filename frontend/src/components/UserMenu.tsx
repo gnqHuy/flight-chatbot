@@ -11,15 +11,15 @@ type UserMenuProps = {
 export default function UserMenu({ collapsed = false }: UserMenuProps) {
   const { user, logout, isLoading } = useAuth();
 
-  if (isLoading) return <div className="h-10 w-20 animate-pulse rounded bg-slate-200"></div>;
+  if (isLoading) return <div className="bg-muted h-10 w-20 animate-pulse rounded-xl" />;
 
   if (collapsed) {
     return (
       <div
-        className="flex cursor-pointer justify-center rounded-xl p-2 hover:bg-slate-200"
+        className="hover:bg-muted flex cursor-pointer justify-center rounded-xl p-1.5 transition-colors"
         title={user?.full_name}
       >
-        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-[11px] font-bold uppercase text-white shadow-sm">
+        <div className="bg-primary text-primary-foreground flex h-9 w-9 items-center justify-center rounded-full text-[11px] font-bold uppercase shadow-2xs">
           {user?.full_name?.[0] || 'U'}
         </div>
       </div>
@@ -30,7 +30,7 @@ export default function UserMenu({ collapsed = false }: UserMenuProps) {
     return (
       <Link
         href="/login"
-        className="flex w-full justify-center rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover"
+        className="bg-primary text-primary-foreground hover:bg-accent flex w-full justify-center rounded-xl px-4 py-2.5 text-sm font-medium shadow-2xs transition-colors"
       >
         Đăng nhập
       </Link>
@@ -38,44 +38,31 @@ export default function UserMenu({ collapsed = false }: UserMenuProps) {
   }
 
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-[12px] font-bold uppercase text-white shadow-sm">
+    <div className="flex items-center gap-2.5">
+      <div className="bg-primary text-primary-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-bold uppercase shadow-2xs">
         {user.full_name ? user.full_name[0] : 'U'}
       </div>
-      <div className="flex-1 overflow-hidden">
-        <p className="truncate text-[13px] font-semibold text-slate-800">{user.full_name || 'Người dùng'}</p>
-        <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+      <div className="min-w-0 flex-1 overflow-hidden">
+        <p className="text-foreground truncate text-[13px] font-semibold">{user.full_name || 'Người dùng'}</p>
+        <p className="text-muted-foreground truncate text-[11px]">{user.email}</p>
       </div>
       {user.role === 'admin' && (
         <Link
           href="/admin"
           title="Trang quản trị"
-          className="flex items-center rounded-xl border border-slate-200 bg-white/70 p-2 text-slate-600 shadow-sm transition-all hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
+          className="border-border bg-card text-muted-foreground hover:border-primary/30 hover:bg-secondary hover:text-primary flex items-center rounded-xl border p-2 shadow-2xs transition-colors"
         >
           <Shield size={14} />
         </Link>
       )}
       <button
+        type="button"
         onClick={logout}
         title="Đăng xuất"
-        className="
-          flex items-center gap-1.5
-          rounded-xl
-          border border-slate-200
-          bg-white/70
-          px-3 py-2
-          text-[12px] font-semibold text-slate-600
-          shadow-sm
-          backdrop-blur
-          transition-all
-          hover:border-brand-pink/30
-          hover:bg-brand-pink/10
-          hover:text-brand-pink
-          active:scale-95
-        "
+        className="border-border bg-card text-muted-foreground hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[12px] font-medium shadow-2xs transition-colors"
       >
         <LogOut size={14} />
-        <span>Log out</span>
+        <span className="hidden sm:inline">Thoát</span>
       </button>
     </div>
   );

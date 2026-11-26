@@ -21,34 +21,37 @@ export default function UrlTable({
   footer?: React.ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="border-border bg-card overflow-hidden rounded-2xl border shadow-sm">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-[13px]">
-          <thead className="bg-slate-50 text-[12px] text-slate-500">
+          <thead className="border-border bg-muted/60 text-muted-foreground border-b text-[11.5px] uppercase tracking-wider">
             <tr>
-              <th className="px-4 py-2.5 font-medium">URL</th>
-              <th className="px-4 py-2.5 font-medium">Hãng</th>
-              <th className="px-4 py-2.5 font-medium">Category</th>
-              <th className="px-4 py-2.5 font-medium">Trạng thái</th>
-              <th className="px-4 py-2.5 text-right font-medium">Ký tự</th>
-              <th className="px-4 py-2.5 text-right font-medium">Chunk</th>
-              <th className="px-4 py-2.5 font-medium">Cập nhật</th>
+              <th className="px-4 py-2.5 font-semibold">URL</th>
+              <th className="px-4 py-2.5 font-semibold">Hãng</th>
+              <th className="px-4 py-2.5 font-semibold">Category</th>
+              <th className="px-4 py-2.5 font-semibold">Trạng thái</th>
+              <th className="px-4 py-2.5 text-right font-semibold">Ký tự</th>
+              <th className="px-4 py-2.5 text-right font-semibold">Chunk</th>
+              <th className="px-4 py-2.5 font-semibold">Cập nhật</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-border/50 divide-y">
             <TableState colSpan={COLUMNS} loading={loading} error={error} rows={rows?.length} emptyText={emptyText} />
             {rows?.map((row) => (
-              <tr key={row.id} className={row.is_active ? 'hover:bg-slate-50' : 'bg-slate-50 text-slate-400'}>
+              <tr
+                key={row.id}
+                className={`transition-colors ${row.is_active ? 'hover:bg-muted/50' : 'bg-muted/40 text-muted-foreground'}`}
+              >
                 <td className="max-w-[460px] px-4 py-2.5">
-                  <Link href={`/admin/kb/urls/${row.id}`} className="block truncate font-medium text-primary hover:underline" title={row.url}>
+                  <Link href={`/admin/kb/urls/${row.id}`} className="text-primary block truncate font-medium hover:underline" title={row.url}>
                     {row.title || row.url}
                   </Link>
-                  <p className="truncate text-[11.5px] text-slate-400" title={row.url}>
+                  <p className="text-muted-foreground truncate text-[11.5px]" title={row.url}>
                     {row.url}
                   </p>
                 </td>
-                <td className="px-4 py-2.5">{row.airline}</td>
-                <td className="px-4 py-2.5 whitespace-nowrap">{CATEGORY_LABELS[row.category] || row.category}</td>
+                <td className="text-foreground px-4 py-2.5 font-medium">{row.airline}</td>
+                <td className="text-foreground/90 px-4 py-2.5 whitespace-nowrap">{CATEGORY_LABELS[row.category] || row.category}</td>
                 <td className="px-4 py-2.5">
                   <div className="flex flex-wrap items-center gap-1">
                     <StatusBadge value={row.status} styles={STAGING_STATUS_STYLE} empty="Chưa tải" />
@@ -58,9 +61,9 @@ export default function UrlTable({
                     {!row.is_active && <Tag>Đã tắt</Tag>}
                   </div>
                 </td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(row.text_len)}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(row.n_chunks)}</td>
-                <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">{fmtDateTime(row.updated_at)}</td>
+                <td className="text-foreground px-4 py-2.5 text-right font-mono text-[12.5px] tabular-nums">{fmtInt(row.text_len)}</td>
+                <td className="text-foreground px-4 py-2.5 text-right font-mono text-[12.5px] tabular-nums">{fmtInt(row.n_chunks)}</td>
+                <td className="text-muted-foreground px-4 py-2.5 whitespace-nowrap tabular-nums">{fmtDateTime(row.updated_at)}</td>
               </tr>
             ))}
           </tbody>

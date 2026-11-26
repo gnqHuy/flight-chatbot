@@ -59,10 +59,10 @@ export default function PlaygroundPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-4 p-6">
+    <div className="mx-auto max-w-[1280px] space-y-5 p-4 sm:p-6">
       <header>
-        <h1 className="text-xl font-semibold text-slate-900">Thử truy vấn</h1>
-        <p className="text-[13px] text-slate-500">
+        <h1 className="text-foreground text-xl font-semibold tracking-tight">Thử truy vấn</h1>
+        <p className="text-muted-foreground mt-0.5 text-[13px]">
           Chạy đúng phần truy xuất của chatbot (hybrid → rerank → chọn chunk) với câu hỏi bất kỳ. Câu hỏi đi thẳng vào truy xuất —
           không qua bước tách ý định, nên hãng / phạm vi chọn ở đây thay cho phần chatbot tự đoán.
         </p>
@@ -73,33 +73,33 @@ export default function PlaygroundPage() {
           e.preventDefault();
           run(false);
         }}
-        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+        className="border-border bg-card space-y-3.5 rounded-2xl border p-4 shadow-sm"
       >
         <div className="flex gap-2">
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="vd: Hành lý xách tay của Vietjet được bao nhiêu kg?"
-            className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-primary"
+            className="border-border bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-ring/20 flex-1 rounded-xl border px-3.5 py-2 text-[14px] shadow-2xs outline-none focus:ring-2"
           />
           <AdminButton type="submit" variant="primary" disabled={!query.trim() || loading !== null}>
             <Search size={14} /> {loading === 'search' ? 'Đang tìm…' : 'Tìm'}
           </AdminButton>
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-slate-700">
+        <div className="text-foreground flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
           <span className="flex items-center gap-2">
-            <span className="text-[12px] text-slate-500">Hãng:</span>
+            <span className="text-muted-foreground text-[12px] font-medium">Hãng:</span>
             {PIPELINE_AIRLINES.map((code) => (
-              <label key={code} className="flex items-center gap-1">
+              <label key={code} className="flex cursor-pointer items-center gap-1">
                 <input type="checkbox" checked={airlines.includes(code)} onChange={() => setAirlines(toggle(airlines, code))} className="accent-primary" />
                 {code}
               </label>
             ))}
           </span>
           <span className="flex items-center gap-2">
-            <span className="text-[12px] text-slate-500">Luồng:</span>
+            <span className="text-muted-foreground text-[12px] font-medium">Luồng:</span>
             {(['policy', 'promotion'] as Mode[]).map((value) => (
-              <label key={value} className="flex items-center gap-1">
+              <label key={value} className="flex cursor-pointer items-center gap-1">
                 <input type="radio" checked={mode === value} onChange={() => setMode(value)} className="accent-primary" />
                 {value === 'policy' ? 'Chính sách' : 'Khuyến mãi'}
               </label>
@@ -107,8 +107,12 @@ export default function PlaygroundPage() {
           </span>
           {mode === 'policy' && (
             <label className="flex items-center gap-1.5">
-              <span className="text-[12px] text-slate-500">Phạm vi:</span>
-              <select value={scope} onChange={(e) => setScope(e.target.value as PlaygroundScope)} className="rounded-lg border border-slate-200 px-2 py-1 text-[13px]">
+              <span className="text-muted-foreground text-[12px] font-medium">Phạm vi:</span>
+              <select
+                value={scope}
+                onChange={(e) => setScope(e.target.value as PlaygroundScope)}
+                className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1 text-[13px] outline-none focus:ring-2"
+              >
                 {Object.entries(SCOPE_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
@@ -118,7 +122,7 @@ export default function PlaygroundPage() {
             </label>
           )}
           <label className="flex items-center gap-1.5">
-            <span className="text-[12px] text-slate-500">top_k:</span>
+            <span className="text-muted-foreground text-[12px] font-medium">top_k:</span>
             <input
               type="number"
               min={1}
@@ -126,15 +130,15 @@ export default function PlaygroundPage() {
               value={topK}
               onChange={(e) => setTopK(e.target.value)}
               placeholder={mode === 'policy' ? '6' : '5'}
-              className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-[13px]"
+              className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 w-16 rounded-xl border px-2.5 py-1 text-[13px] tabular-nums outline-none focus:ring-2"
             />
           </label>
         </div>
         {mode === 'policy' && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-slate-700">
-            <span className="text-[12px] text-slate-500">Category (không chọn = như chatbot):</span>
+          <div className="text-foreground flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
+            <span className="text-muted-foreground text-[12px] font-medium">Category (không chọn = như chatbot):</span>
             {POLICY_CATEGORIES.map((category) => (
-              <label key={category} className="flex items-center gap-1">
+              <label key={category} className="flex cursor-pointer items-center gap-1">
                 <input type="checkbox" checked={categories.includes(category)} onChange={() => setCategories(toggle(categories, category))} className="accent-primary" />
                 {CATEGORY_LABELS[category]}
               </label>
@@ -145,15 +149,21 @@ export default function PlaygroundPage() {
 
       <Notice text={error} onClose={() => setError('')} />
 
-      {loading === 'search' && !result && <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />}
+      {loading === 'search' && !result && <div className="border-border bg-card h-48 animate-pulse rounded-2xl border" />}
 
       {result && (
         <>
-          <div className="flex flex-wrap items-center gap-3 text-[12.5px] text-slate-600">
-            <span className={`font-semibold ${result.status === 'ok' ? 'text-emerald-700' : result.status === 'error' ? 'text-red-600' : 'text-amber-700'}`}>
+          <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-[12.5px] tabular-nums">
+            <span
+              className={`font-semibold ${
+                result.status === 'ok' ? 'text-primary' : result.status === 'error' ? 'text-destructive' : 'text-accent'
+              }`}
+            >
               {STATUS_TEXT[result.status]}
             </span>
-            <span>{result.candidates.length} ứng viên · {result.candidates.filter((c) => c.used).length} được dùng</span>
+            <span>
+              {result.candidates.length} ứng viên · {result.candidates.filter((c) => c.used).length} được dùng
+            </span>
             <span>Phạm vi lọc: {result.scope || 'không'}</span>
             <span>Truy xuất: {fmtMs(result.retrieval_ms)}</span>
             <span className="ml-auto flex gap-2">
@@ -166,26 +176,30 @@ export default function PlaygroundPage() {
           <CandidateTable candidates={result.candidates} />
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h3 className="mb-2 text-[13px] font-semibold text-slate-700">Context gửi LLM ({fmtInt(result.context.length)} ký tự)</h3>
-              <pre className="max-h-[520px] overflow-auto rounded-xl bg-slate-50 p-3 text-[12px] leading-relaxed whitespace-pre-wrap text-slate-800">
+            <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+              <h3 className="text-foreground mb-2 text-[13px] font-semibold">
+                Context gửi LLM (<span className="tabular-nums">{fmtInt(result.context.length)}</span> ký tự)
+              </h3>
+              <pre className="bg-muted/60 text-foreground max-h-[520px] overflow-auto rounded-xl p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap">
                 {result.context}
               </pre>
             </section>
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h3 className="mb-2 text-[13px] font-semibold text-slate-700">Câu trả lời</h3>
+            <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+              <h3 className="text-foreground mb-2 text-[13px] font-semibold">Câu trả lời</h3>
               {result.answer ? (
                 <>
                   <div className="text-[13.5px]">
                     <MarkdownRenderer content={result.answer.text} />
                   </div>
-                  <p className="mt-3 border-t border-slate-100 pt-2 text-[12px] text-slate-500">
+                  <p className="border-border/60 text-muted-foreground mt-3 border-t pt-2 font-mono text-[12px] tabular-nums">
                     {result.answer.model} · {fmtInt(result.answer.tokens_in)} token vào / {fmtInt(result.answer.tokens_out)} ra ·{' '}
                     {fmtUsd(result.answer.cost_usd)} · {fmtMs(result.answer.latency_ms)}
                   </p>
                 </>
               ) : (
-                <p className="text-[13px] text-slate-400">Bấm “Xem câu trả lời” để LLM của chatbot soạn trả lời trên đúng context này.</p>
+                <p className="text-muted-foreground text-[13px]">
+                  Bấm “Xem câu trả lời” để LLM của chatbot soạn trả lời trên đúng context này.
+                </p>
               )}
             </section>
           </div>

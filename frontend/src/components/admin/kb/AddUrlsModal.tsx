@@ -49,18 +49,26 @@ export default function AddUrlsModal({ open, onClose, onAdded }: { open: boolean
     >
       <div className="space-y-3">
         <Notice text={error} />
-        <div className="flex gap-3">
-          <label className="text-[12px] text-slate-500">
+        <div className="flex flex-wrap gap-3">
+          <label className="text-muted-foreground text-[12px] font-medium">
             Hãng
-            <select value={airline} onChange={(e) => setAirline(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]">
+            <select
+              value={airline}
+              onChange={(e) => setAirline(e.target.value)}
+              className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 mt-1 block rounded-xl border px-3 py-1.5 text-[13px] shadow-2xs outline-none focus:ring-2"
+            >
               {PIPELINE_AIRLINES.map((code) => (
                 <option key={code}>{code}</option>
               ))}
             </select>
           </label>
-          <label className="text-[12px] text-slate-500">
+          <label className="text-muted-foreground text-[12px] font-medium">
             Category
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]">
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 mt-1 block rounded-xl border px-3 py-1.5 text-[13px] shadow-2xs outline-none focus:ring-2"
+            >
               {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -74,10 +82,11 @@ export default function AddUrlsModal({ open, onClose, onAdded }: { open: boolean
           onChange={(e) => setText(e.target.value)}
           rows={10}
           placeholder={'https://www.vietnamairlines.com/vn/vi/...\nhttps://...'}
-          className="w-full rounded-xl border border-slate-200 p-3 font-mono text-[12px] outline-none focus:border-primary"
+          className="border-border bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-ring/20 w-full rounded-xl border p-3 font-mono text-[12px] shadow-2xs outline-none focus:ring-2"
         />
-        <p className="text-[12px] text-slate-500">
-          {urls.length} URL{invalid.length > 0 && <span className="text-red-600"> · {invalid.length} dòng không bắt đầu bằng http(s)://</span>}
+        <p className="text-muted-foreground text-[12px] tabular-nums">
+          {urls.length} URL
+          {invalid.length > 0 && <span className="text-destructive"> · {invalid.length} dòng không bắt đầu bằng http(s)://</span>}
           {category === 'exclude' && ' · category Loại bỏ: URL thêm vào ở trạng thái tắt'}
         </p>
       </div>

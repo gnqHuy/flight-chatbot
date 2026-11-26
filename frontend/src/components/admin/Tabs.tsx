@@ -11,18 +11,23 @@ export default function Tabs<T extends string>({
   onChange: (key: T) => void;
 }) {
   return (
-    <div className="flex w-fit flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+    <div className="border-border bg-card flex w-fit flex-wrap rounded-xl border p-0.5 shadow-sm">
       {tabs.map((tab) => (
         <button
           key={tab.key}
+          type="button"
           onClick={() => onChange(tab.key)}
-          className={`rounded-lg px-3 py-1.5 text-[13px] font-medium ${
-            value === tab.key ? 'bg-primary text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`focus-visible:ring-ring rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+            value === tab.key
+              ? 'bg-primary text-primary-foreground'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
           }`}
         >
           {tab.label}
           {tab.count != null && (
-            <span className={`ml-1.5 text-[11px] ${value === tab.key ? 'text-white/80' : 'text-slate-400'}`}>{tab.count}</span>
+            <span className={`ml-1.5 text-[11px] tabular-nums ${value === tab.key ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+              {tab.count}
+            </span>
           )}
         </button>
       ))}

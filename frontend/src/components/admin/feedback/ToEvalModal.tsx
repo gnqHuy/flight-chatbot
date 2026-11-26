@@ -57,9 +57,9 @@ export default function ToEvalModal({ feedback, onClose, onSaved }: Props) {
     >
       <div className="space-y-3 text-[13px]">
         <Notice text={error} />
-        <p className="rounded-lg bg-slate-50 p-2 text-slate-700">{feedback.question}</p>
+        <p className="bg-muted text-foreground rounded-xl p-3">{feedback.question}</p>
         <label className="block">
-          <span className="text-[12px] text-slate-500">
+          <span className="text-muted-foreground text-[12px]">
             Kết quả tách ĐÚNG (định dạng golden: intent viết thường search_flight / policy_question / promo_search… , entities như
             golden_dataset_100.json). Gợi ý sẵn = intent bot đã nhận ra — sửa lại cho đúng.
           </span>
@@ -68,9 +68,11 @@ export default function ToEvalModal({ feedback, onClose, onSaved }: Props) {
             onChange={(e) => setExtraction(e.target.value)}
             rows={14}
             spellCheck={false}
-            className={`mt-1 w-full rounded-lg border p-2 font-mono text-[12px] ${jsonError ? 'border-red-300' : 'border-slate-200'}`}
+            className={`bg-card text-foreground focus:border-primary focus:ring-ring/20 mt-1.5 w-full rounded-xl border p-3 font-mono text-[12px] outline-none focus:ring-2 ${
+              jsonError ? 'border-destructive' : 'border-border'
+            }`}
           />
-          {jsonError && <span className="text-[12px] text-red-600">JSON sai: {jsonError}</span>}
+          {jsonError && <span className="text-destructive mt-1 block text-[12px]">JSON sai: {jsonError}</span>}
         </label>
       </div>
     </Modal>

@@ -51,10 +51,13 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
   };
 
   return (
-    <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="border-border bg-card space-y-3.5 rounded-2xl border p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <h2 className="text-[14px] font-semibold text-slate-800">Chạy pipeline</h2>
-        <AdminButton onClick={() => setConfirming('promo')} title="Đọc trang danh sách khuyến mãi → thêm/tắt bài → tải lại, chỉ chuẩn hoá bài mới / đổi nội dung">
+        <h2 className="text-card-foreground text-[14px] font-semibold">Chạy pipeline</h2>
+        <AdminButton
+          onClick={() => setConfirming('promo')}
+          title="Đọc trang danh sách khuyến mãi → thêm/tắt bài → tải lại, chỉ chuẩn hoá bài mới / đổi nội dung"
+        >
           <TagIcon size={14} /> Đồng bộ khuyến mãi
         </AdminButton>
       </div>
@@ -62,7 +65,7 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
       <Field label="Bước (chạy theo thứ tự)">
         {PIPELINE_STAGES.map((stage, index) => (
           <Check key={stage} checked={stages.includes(stage)} onChange={() => setStages(toggle(stages, stage))}>
-            <span className="text-slate-400">{index + 1}.</span> {STAGE_LABELS[stage]}
+            <span className="text-muted-foreground tabular-nums">{index + 1}.</span> {STAGE_LABELS[stage]}
           </Check>
         ))}
       </Field>
@@ -111,29 +114,31 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
         <dl className="grid grid-cols-[140px_1fr] gap-y-2 text-[13px]">
           {confirming === 'promo' ? (
             <>
-              <dt className="text-slate-500">Luồng</dt>
-              <dd>
+              <dt className="text-muted-foreground">Luồng</dt>
+              <dd className="text-foreground">
                 Đọc trang danh sách khuyến mãi → thêm / tắt bài → tải lại → trích, so nội dung → chỉ bài mới / đổi mới
                 chuẩn hoá → chunk → index → tắt bài hết hạn
               </dd>
             </>
           ) : (
             <>
-              <dt className="text-slate-500">Bước</dt>
-              <dd>{orderedStages.map((stage) => STAGE_LABELS[stage]).join(' → ')}</dd>
-              <dt className="text-slate-500">Category</dt>
-              <dd>{categories.length ? categories.map((category) => CATEGORY_LABELS[category]).join(', ') : 'mặc định'}</dd>
-              <dt className="text-slate-500">force / include_review</dt>
-              <dd>
+              <dt className="text-muted-foreground">Bước</dt>
+              <dd className="text-foreground">{orderedStages.map((stage) => STAGE_LABELS[stage]).join(' → ')}</dd>
+              <dt className="text-muted-foreground">Category</dt>
+              <dd className="text-foreground">
+                {categories.length ? categories.map((category) => CATEGORY_LABELS[category]).join(', ') : 'mặc định'}
+              </dd>
+              <dt className="text-muted-foreground">force / include_review</dt>
+              <dd className="text-foreground">
                 {force ? 'có' : 'không'} / {includeReview ? 'có' : 'không'}
               </dd>
             </>
           )}
-          <dt className="text-slate-500">Hãng</dt>
-          <dd>{airlines.length ? airlines.join(', ') : PIPELINE_AIRLINES.join(', ')}</dd>
+          <dt className="text-muted-foreground">Hãng</dt>
+          <dd className="text-foreground">{airlines.length ? airlines.join(', ') : PIPELINE_AIRLINES.join(', ')}</dd>
         </dl>
         {(stages.includes('format') || confirming === 'promo') && (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+          <p className="border-accent/25 bg-accent/10 text-accent mt-3 rounded-xl border px-3 py-2 text-[12px]">
             {confirming === 'promo'
               ? 'Bước format gọi LLM (tốn token) chỉ cho bài khuyến mãi mới hoặc đổi nội dung.'
               : `Bước format gọi LLM (tốn token) cho mọi trang chưa chuẩn hoá${force ? ' — có force: làm lại cả trang đã xong' : ''}.`}
@@ -147,7 +152,7 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <p className="text-[12px] font-medium text-slate-500">{label}</p>
+      <p className="text-muted-foreground text-[12px] font-medium">{label}</p>
       <div className="flex flex-wrap gap-x-4 gap-y-1.5">{children}</div>
     </div>
   );
@@ -155,7 +160,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function Check({ checked, onChange, children }: { checked: boolean; onChange: () => void; children: React.ReactNode }) {
   return (
-    <label className="flex cursor-pointer items-center gap-1.5 text-[13px] text-slate-700">
+    <label className="text-foreground flex cursor-pointer items-center gap-1.5 text-[13px]">
       <input type="checkbox" checked={checked} onChange={onChange} className="accent-primary" />
       {children}
     </label>

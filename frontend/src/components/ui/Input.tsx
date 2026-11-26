@@ -9,22 +9,23 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, id, icon, onIconClick, className = '', ...props }, ref) => {
     return (
-      <div className={`relative space-y-2 ${className}`}>
-        <label htmlFor={id} className="block text-[12px] font-medium tracking-wide text-gray-700">
+      <div className={`relative space-y-1.5 ${className}`}>
+        <label htmlFor={id} className="text-foreground block text-[12.5px] font-medium">
           {label}
         </label>
         <div className="relative">
           <input
             id={id}
             ref={ref}
-            className="border-surface-border bg-surface-muted focus:border-primary focus:ring-primary block w-full rounded-xl border px-4 py-3 text-sm text-gray-900 transition-all outline-none placeholder:text-gray-400 focus:ring-1"
+            className="border-input bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-ring/20 block w-full rounded-xl border px-3.5 py-2.5 text-[16px] shadow-2xs transition-colors outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 sm:text-[14px]"
             {...props}
           />
           {icon && (
             <button
               type="button"
               onClick={onIconClick}
-              className="absolute top-1/2 right-4 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 focus:outline-none"
+              aria-label="Hiện hoặc ẩn mật khẩu"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute top-1/2 right-3 -translate-y-1/2 rounded-lg p-1 transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
               {icon}
             </button>

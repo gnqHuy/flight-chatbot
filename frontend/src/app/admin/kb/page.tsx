@@ -32,13 +32,15 @@ export default function KbPage() {
   const review = useAsync(adminAPI.reviewQueue);
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+    <div className="mx-auto max-w-[1200px] space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">URL & hàng chờ xem lại</h1>
-          <p className="text-[13px] text-slate-500">Trang web đã crawl của các hãng, trạng thái từng bước pipeline và các trang cần người xem.</p>
+          <h1 className="text-foreground text-xl font-semibold tracking-tight">URL & hàng chờ xem lại</h1>
+          <p className="text-muted-foreground mt-0.5 text-[13px]">
+            Trang web đã crawl của các hãng, trạng thái từng bước pipeline và các trang cần người xem.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Tabs
             tabs={[
               { key: 'review', label: 'Cần xem lại', count: review.data?.total },
@@ -75,14 +77,17 @@ function ReviewTab({ groups, loading, error }: { groups: ReviewGroup[] | undefin
         {groups?.map((group) => (
           <button
             key={group.reason}
+            type="button"
             onClick={() => setSelected(group.reason)}
-            className={`rounded-2xl border p-3 text-left shadow-sm transition-colors ${
-              current?.reason === group.reason ? 'border-primary bg-primary/5' : 'border-slate-200 bg-white hover:bg-slate-50'
+            className={`focus-visible:ring-ring rounded-2xl border p-3.5 text-left shadow-sm transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+              current?.reason === group.reason
+                ? 'border-primary bg-primary/10'
+                : 'border-border bg-card hover:bg-muted/50'
             }`}
           >
-            <p className="text-[22px] font-semibold text-slate-900 tabular-nums">{fmtInt(group.count)}</p>
-            <p className="text-[12px] text-slate-600">{reviewReasonLabel(group.reason)}</p>
-            <p className="font-mono text-[10.5px] text-slate-400">{group.reason}</p>
+            <p className="text-foreground text-[22px] font-semibold tabular-nums">{fmtInt(group.count)}</p>
+            <p className="text-foreground/85 text-[12px] font-medium">{reviewReasonLabel(group.reason)}</p>
+            <p className="text-muted-foreground font-mono text-[10.5px]">{group.reason}</p>
           </button>
         ))}
       </div>
@@ -90,10 +95,10 @@ function ReviewTab({ groups, loading, error }: { groups: ReviewGroup[] | undefin
         rows={current?.items}
         loading={loading}
         error={error}
-        emptyText="Không có trang nào cần xem lại 🎉"
+        emptyText="Không có trang nào cần xem lại"
         footer={
           current && current.count > current.items.length ? (
-            <p className="border-t border-slate-100 px-4 py-2.5 text-[12px] text-slate-500">
+            <p className="border-border/60 text-muted-foreground border-t px-4 py-2.5 text-[12px] tabular-nums">
               Hiện {current.items.length}/{current.count} — xem đủ ở tab Tất cả URL với bộ lọc tương ứng.
             </p>
           ) : null
@@ -132,10 +137,15 @@ function AllUrlsTab() {
             e.preventDefault();
             setFilter('q', search.trim());
           }}
-          className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-sm"
+          className="border-border bg-card focus-within:border-primary flex items-center gap-2 rounded-xl border px-3 py-1.5 shadow-sm transition-colors"
         >
-          <Search size={15} className="text-slate-400" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm trong URL / tiêu đề…" className="w-64 text-[13px] outline-none" />
+          <Search size={15} className="text-muted-foreground" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm trong URL / tiêu đề…"
+            className="text-foreground placeholder:text-muted-foreground w-64 bg-transparent text-[13px] outline-none"
+          />
         </form>
         <Select value={filters.airline} onChange={(v) => setFilter('airline', v)} label="Hãng" options={PIPELINE_AIRLINES.map((code) => [code, code])} />
         <Select value={filters.category} onChange={(v) => setFilter('category', v)} label="Category" options={Object.entries(CATEGORY_LABELS)} />
@@ -150,12 +160,13 @@ function AllUrlsTab() {
         <Select value={filters.locked} onChange={(v) => setFilter('locked', v)} label="Khoá" options={[['true', 'Đã khoá'], ['false', 'Chưa khoá']]} />
         {JSON.stringify(filters) !== JSON.stringify(NO_FILTERS) && (
           <button
+            type="button"
             onClick={() => {
               setFilters(NO_FILTERS);
               setSearch('');
               setPage(1);
             }}
-            className="text-[12px] text-slate-500 underline"
+            className="text-muted-foreground hover:text-foreground text-[12px] underline"
           >
             Bỏ lọc
           </button>
@@ -187,7 +198,9 @@ function Select({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`rounded-xl border bg-white px-2.5 py-1.5 text-[13px] shadow-sm ${value ? 'border-primary text-primary' : 'border-slate-200 text-slate-600'}`}
+      className={`bg-card focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none focus:ring-2 ${
+        value ? 'border-primary text-primary font-medium' : 'border-border text-foreground'
+      }`}
     >
       <option value="">{label}: tất cả</option>
       {options.map(([key, text]) => (

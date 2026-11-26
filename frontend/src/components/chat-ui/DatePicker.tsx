@@ -24,8 +24,8 @@ export default function DatePicker({ action, onSubmit }: Props) {
   if (action.submitted) {
     const sent = String(action.values?.date || '');
     return (
-      <p className="text-[13px] text-slate-500">
-        Đã chọn {SENT_LABEL[field].toLowerCase()}: <b className="text-slate-700">{displayDate(sent)}</b>
+      <p className="text-muted-foreground text-[13px]">
+        Đã chọn {SENT_LABEL[field].toLowerCase()}: <b className="text-foreground tabular-nums">{displayDate(sent)}</b>
       </p>
     );
   }
@@ -45,24 +45,24 @@ export default function DatePicker({ action, onSubmit }: Props) {
   const canGoBack = shown.year * 12 + shown.month > minMonth.year * 12 + minMonth.month;
 
   return (
-    <div className="w-full max-w-xs rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-      <p className="flex items-center gap-2 text-[13px] font-medium text-slate-700">
-        <CalendarDays size={15} /> {TITLE[field]}
+    <div className="border-border bg-card w-full max-w-xs rounded-xl border p-3.5 shadow-2xs">
+      <p className="text-foreground flex items-center gap-2 text-[13px] font-medium">
+        <CalendarDays size={15} className="text-primary" /> {TITLE[field]}
       </p>
       <div className="mt-2 flex items-center justify-between">
         <MonthButton label="Tháng trước" disabled={!canGoBack} onClick={() => setShown(addMonths(shown, -1))}>
           <ChevronLeft size={16} />
         </MonthButton>
-        <span className="text-[14px] font-semibold text-slate-700">
+        <span className="text-foreground text-[13.5px] font-semibold tabular-nums">
           Tháng {shown.month + 1}/{shown.year}
         </span>
         <MonthButton label="Tháng sau" onClick={() => setShown(addMonths(shown, 1))}>
           <ChevronRight size={16} />
         </MonthButton>
       </div>
-      <div className="mt-2 grid grid-cols-7 gap-1 text-center">
+      <div className="mt-2 grid grid-cols-7 gap-1 text-center tabular-nums">
         {WEEKDAYS.map((weekday) => (
-          <span key={weekday} className="py-1 text-[11px] font-medium text-slate-400">
+          <span key={weekday} className="text-muted-foreground py-1 text-[11px] font-medium">
             {weekday}
           </span>
         ))}
@@ -70,10 +70,11 @@ export default function DatePicker({ action, onSubmit }: Props) {
           date ? (
             <button
               key={date}
+              type="button"
               disabled={date < minDate || sending !== null}
               onClick={() => choose(date)}
-              className={`rounded-lg py-1.5 text-[13px] transition-colors hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:bg-transparent disabled:text-slate-300 ${
-                sending === date ? 'bg-primary text-white' : 'text-slate-700'
+              className={`hover:bg-primary hover:text-primary-foreground disabled:text-muted-foreground/35 rounded-lg py-1.5 text-[13px] transition-colors disabled:cursor-not-allowed disabled:bg-transparent ${
+                sending === date ? 'bg-primary text-primary-foreground' : 'text-foreground'
               }`}
             >
               {Number(date.slice(8))}
@@ -83,7 +84,7 @@ export default function DatePicker({ action, onSubmit }: Props) {
           ),
         )}
       </div>
-      {error && <p className="mt-1 text-[12px] text-red-600">{error}</p>}
+      {error && <p className="text-destructive mt-1.5 text-[12px]">{error}</p>}
     </div>
   );
 }
@@ -101,10 +102,11 @@ function MonthButton({
 }) {
   return (
     <button
+      type="button"
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-30"
+      className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg p-1 transition-colors disabled:cursor-not-allowed disabled:opacity-30"
     >
       {children}
     </button>

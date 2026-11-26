@@ -51,11 +51,11 @@ export default function PromotionsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+    <div className="mx-auto max-w-[1200px] space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Khuyến mãi</h1>
-          <p className="text-[13px] text-slate-500">
+          <h1 className="text-foreground text-xl font-semibold tracking-tight">Khuyến mãi</h1>
+          <p className="text-muted-foreground mt-0.5 text-[13px]">
             Trích từ trang khuyến mãi của hãng. Sửa tay được giữ khi đồng bộ lại; khuyến mãi ẩn không xuất hiện trong chatbot.
           </p>
         </div>
@@ -68,12 +68,21 @@ export default function PromotionsPage() {
             e.preventDefault();
             setQ(search.trim());
           }}
-          className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-sm"
+          className="border-border bg-card focus-within:border-primary flex items-center gap-2 rounded-xl border px-3 py-1.5 shadow-sm transition-colors"
         >
-          <Search size={15} className="text-slate-400" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm tên, mã, URL…" className="w-64 text-[13px] outline-none" />
+          <Search size={15} className="text-muted-foreground" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm tên, mã, URL…"
+            className="text-foreground placeholder:text-muted-foreground w-64 bg-transparent text-[13px] outline-none"
+          />
         </form>
-        <select value={airline} onChange={(e) => setAirline(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] shadow-sm">
+        <select
+          value={airline}
+          onChange={(e) => setAirline(e.target.value)}
+          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none focus:ring-2"
+        >
           <option value="">Mọi hãng</option>
           {PIPELINE_AIRLINES.map((code) => (
             <option key={code}>{code}</option>
@@ -83,21 +92,21 @@ export default function PromotionsPage() {
 
       <Notice text={message?.text} tone={message?.tone} onClose={() => setMessage(null)} />
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-border bg-card overflow-x-auto rounded-2xl border shadow-sm">
         <table className="w-full text-left text-[13px]">
-          <thead className="bg-slate-50 text-[12px] text-slate-500">
+          <thead className="border-border bg-muted/60 text-muted-foreground border-b text-[11.5px] uppercase tracking-wider">
             <tr>
-              <th className="px-4 py-2.5 font-medium">Hãng</th>
-              <th className="px-4 py-2.5 font-medium">Tên</th>
-              <th className="px-4 py-2.5 font-medium">Mã</th>
-              <th className="px-4 py-2.5 font-medium">Giảm giá</th>
-              <th className="px-4 py-2.5 font-medium">Hạn mua</th>
-              <th className="px-4 py-2.5 font-medium">Hạn bay</th>
-              <th className="px-4 py-2.5 font-medium">Nhãn</th>
+              <th className="px-4 py-2.5 font-semibold">Hãng</th>
+              <th className="px-4 py-2.5 font-semibold">Tên</th>
+              <th className="px-4 py-2.5 font-semibold">Mã</th>
+              <th className="px-4 py-2.5 font-semibold">Giảm giá</th>
+              <th className="px-4 py-2.5 font-semibold">Hạn mua</th>
+              <th className="px-4 py-2.5 font-semibold">Hạn bay</th>
+              <th className="px-4 py-2.5 font-semibold">Nhãn</th>
               <th className="px-4 py-2.5" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-border/50 divide-y">
             <TableState
               colSpan={COLUMNS}
               loading={promotions.loading}
@@ -106,21 +115,28 @@ export default function PromotionsPage() {
               emptyText={`Không có khuyến mãi ${PROMO_STATE_LABELS[state].toLowerCase()}`}
             />
             {rows?.map((promo) => (
-              <tr key={promo.id} className={promo.hidden ? 'bg-slate-50 text-slate-400' : 'hover:bg-slate-50'}>
-                <td className="px-4 py-2.5 font-medium">{promo.airline}</td>
+              <tr
+                key={promo.id}
+                className={`transition-colors ${promo.hidden ? 'bg-muted/40 text-muted-foreground' : 'hover:bg-muted/50'}`}
+              >
+                <td className="text-foreground px-4 py-2.5 font-medium">{promo.airline}</td>
                 <td className="max-w-[320px] px-4 py-2.5">
-                  <p className="line-clamp-2 font-medium text-slate-800">{promo.promo_name}</p>
+                  <p className="text-foreground line-clamp-2 font-medium">{promo.promo_name}</p>
                 </td>
-                <td className="px-4 py-2.5 font-mono text-[12px]">{promo.promo_code || <span className="text-slate-400">tự áp dụng</span>}</td>
-                <td className="max-w-[160px] truncate px-4 py-2.5" title={promo.discount_text || ''}>
+                <td className="px-4 py-2.5 font-mono text-[12px]">
+                  {promo.promo_code || <span className="text-muted-foreground">tự áp dụng</span>}
+                </td>
+                <td className="text-foreground/90 max-w-[160px] truncate px-4 py-2.5" title={promo.discount_text || ''}>
                   {promo.discount_text || '—'}
                 </td>
-                <td className="px-4 py-2.5 whitespace-nowrap">
-                  {promo.booking_start_date && <span className="text-slate-400">{fmtDay(promo.booking_start_date)} – </span>}
+                <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                  {promo.booking_start_date && <span className="text-muted-foreground">{fmtDay(promo.booking_start_date)} – </span>}
                   {fmtDay(promo.booking_end_date)}
                 </td>
-                <td className="px-4 py-2.5 whitespace-nowrap">
-                  {promo.travel_start_date || promo.travel_end_date ? `${fmtDay(promo.travel_start_date)} – ${fmtDay(promo.travel_end_date)}` : '—'}
+                <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                  {promo.travel_start_date || promo.travel_end_date
+                    ? `${fmtDay(promo.travel_start_date)} – ${fmtDay(promo.travel_end_date)}`
+                    : '—'}
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex flex-wrap gap-1">

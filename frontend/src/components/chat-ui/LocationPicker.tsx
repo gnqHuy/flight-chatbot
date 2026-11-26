@@ -23,8 +23,8 @@ export default function LocationPicker({ action, onSubmit }: Props) {
     const chosen = String(action.values?.iata || '').toUpperCase();
     const airport = suggestions.find((item) => item.iata === chosen);
     return (
-      <p className="text-[13px] text-slate-500">
-        Đã chọn {FIELD_LABEL[field]}: <b className="text-slate-700">{airport ? `${airport.city} (${airport.iata})` : chosen}</b>
+      <p className="text-muted-foreground text-[13px]">
+        Đã chọn {FIELD_LABEL[field]}: <b className="text-foreground">{airport ? `${airport.city} (${airport.iata})` : chosen}</b>
       </p>
     );
   }
@@ -41,34 +41,35 @@ export default function LocationPicker({ action, onSubmit }: Props) {
   };
 
   return (
-    <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-      <label className="flex items-center gap-2 text-[13px] font-medium text-slate-700">
-        <MapPin size={15} /> Chọn {FIELD_LABEL[field]}
+    <div className="border-border bg-card w-full max-w-md rounded-xl border p-3.5 shadow-2xs">
+      <label className="text-foreground flex items-center gap-2 text-[13px] font-medium">
+        <MapPin size={15} className="text-primary" /> Chọn {FIELD_LABEL[field]}
       </label>
       <input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Gõ tên thành phố, sân bay hoặc mã (vd: ha noi, hcm, DAD)"
-        className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-[14px] outline-none focus:border-primary"
+        className="border-border bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-ring/20 mt-2 w-full rounded-lg border px-3 py-2 text-[14px] outline-none focus:ring-2"
       />
       <ul className="mt-2 max-h-64 overflow-y-auto">
         {matches.map((airport) => (
           <li key={airport.iata}>
             <button
+              type="button"
               disabled={sending !== null}
               onClick={() => choose(airport.iata)}
-              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[14px] hover:bg-slate-50 disabled:opacity-50"
+              className="text-foreground hover:bg-muted flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13.5px] transition-colors disabled:opacity-50"
             >
               <span>
-                {airport.city} <span className="text-[12px] text-slate-400">· {airport.airport}</span>
+                {airport.city} <span className="text-muted-foreground text-[12px]">· {airport.airport}</span>
               </span>
-              <span className="font-mono text-[12px] text-slate-500">{sending === airport.iata ? '…' : airport.iata}</span>
+              <span className="text-muted-foreground font-mono text-[12px]">{sending === airport.iata ? '…' : airport.iata}</span>
             </button>
           </li>
         ))}
-        {!matches.length && <li className="px-2 py-2 text-[13px] text-slate-400">Không thấy sân bay phù hợp</li>}
+        {!matches.length && <li className="text-muted-foreground px-2 py-2 text-[13px]">Không thấy sân bay phù hợp</li>}
       </ul>
-      {error && <p className="mt-1 text-[12px] text-red-600">{error}</p>}
+      {error && <p className="text-destructive mt-1.5 text-[12px]">{error}</p>}
     </div>
   );
 }

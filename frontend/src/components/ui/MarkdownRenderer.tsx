@@ -17,22 +17,24 @@ const MarkdownRenderer: React.FC<Props> = ({ content }) => {
       rehypePlugins={[rehypeNumericColumns]}
       components={{
         // Tùy biến Text bình thường
-        p: ({ node, ...props }) => <p className="mb-3 text-slate-700 leading-relaxed" {...props} />,
+        p: ({ node, ...props }) => <p className="text-foreground/90 mb-3 leading-relaxed last:mb-0" {...props} />,
 
         // Tiêu đề trong câu trả lời (như bong bóng chat — MessageItem): h3 = tiêu đề hãng / mục, h4 = mục con
         h3: ({ node, ...props }) => (
-          <h3 className="mb-2 mt-4 text-[17px] font-bold leading-snug text-slate-900 first:mt-0" {...props} />
+          <h3 className="text-foreground mt-4 mb-2 text-[17px] font-bold leading-snug first:mt-0" {...props} />
         ),
         h4: ({ node, ...props }) => (
-          <h4 className="mb-1.5 mt-3 font-semibold leading-snug text-slate-900 first:mt-0" {...props} />
+          <h4 className="text-foreground mt-3 mb-1.5 font-semibold leading-snug first:mt-0" {...props} />
         ),
-        
+
         // Tùy biến Danh sách
-        ul: ({ node, ...props }) => <ul className="mb-4 ml-6 list-outside list-disc space-y-2 text-slate-700" {...props} />,
+        ul: ({ node, ...props }) => (
+          <ul className="text-foreground/90 mb-4 ml-6 list-outside list-disc space-y-2 last:mb-0" {...props} />
+        ),
         li: ({ node, ...props }) => <li className="pl-1" {...props} />,
-        
+
         // Tùy biến In đậm
-        strong: ({ node, ...props }) => <strong className="font-bold text-slate-900" {...props} />,
+        strong: ({ node, ...props }) => <strong className="text-foreground font-bold" {...props} />,
 
         // link nguồn trong câu trả lời (final-v2: "([Vietnam Airlines](url))") → mở tab mới, không mất trang đang xem
         a: ({ node, ...props }) => (
@@ -40,7 +42,7 @@ const MarkdownRenderer: React.FC<Props> = ({ content }) => {
             {...props}
             target="_blank"
             rel="noopener noreferrer"
-            className="break-all text-primary underline underline-offset-2 hover:text-primary-hover"
+            className="text-primary hover:text-accent break-all underline underline-offset-2"
           />
         ),
 

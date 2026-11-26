@@ -13,12 +13,12 @@ export default function Notice({
 }) {
   if (!text) return null;
   const tones = {
-    error: 'border-red-200 bg-red-50 text-red-700',
-    success: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-    warn: 'border-amber-200 bg-amber-50 text-amber-800',
+    error: 'border-destructive/30 bg-destructive/10 text-destructive',
+    success: 'border-primary/30 bg-secondary text-secondary-foreground',
+    warn: 'border-accent/30 bg-accent/10 text-accent',
   };
   return (
-    <div className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-2 text-[13px] ${tones[tone]}`}>
+    <div className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-2.5 text-[13px] ${tones[tone]}`}>
       <div className="min-w-0">{text}</div>
       {onClose && (
         <button onClick={onClose} className="shrink-0 opacity-60 hover:opacity-100" aria-label="Đóng thông báo">

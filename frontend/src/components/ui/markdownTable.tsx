@@ -16,16 +16,16 @@ export type TableTone = 'bot' | 'user';
 
 const STYLES: Record<TableTone, Record<'wrapper' | 'thead' | 'th' | 'td', string>> = {
   bot: {
-    wrapper: 'border-slate-200 bg-white',
-    thead: 'bg-slate-100',
-    th: 'border-slate-200 text-slate-700',
-    td: 'border-slate-200 text-slate-800',
+    wrapper: 'border-border bg-card',
+    thead: 'bg-muted',
+    th: 'border-border text-foreground',
+    td: 'border-border text-card-foreground',
   },
   user: {
-    wrapper: 'border-white/30 bg-white/10',
-    thead: 'bg-white/15',
-    th: 'border-white/30 text-white',
-    td: 'border-white/20 text-white',
+    wrapper: 'border-primary-foreground/30 bg-primary-foreground/10',
+    thead: 'bg-primary-foreground/15',
+    th: 'border-primary-foreground/30 text-primary-foreground',
+    td: 'border-primary-foreground/20 text-primary-foreground',
   },
 };
 
@@ -37,24 +37,40 @@ export function tableComponents(tone: TableTone = 'bot'): Components {
   const style = STYLES[tone];
   return {
     table: ({ node, className, ...props }) => (
-      <div className={joinClasses('md-table-scroll my-3 w-full overflow-x-auto rounded-lg border', style.wrapper)}>
-        <table className={joinClasses('w-full border-collapse text-left text-[14px] leading-snug', className)} {...props} />
+      <div className={joinClasses('md-table-scroll my-3 w-full overflow-x-auto rounded-xl border shadow-2xs', style.wrapper)}>
+        <table
+          className={joinClasses('w-full border-collapse text-left text-[13.5px] leading-snug tabular-nums', className)}
+          {...props}
+        />
       </div>
     ),
-    thead: ({ node, className, ...props }) => <thead className={joinClasses(style.thead, className)} {...props} />,
+    thead: ({ node, className, ...props }) => (
+      <thead className={joinClasses('text-[12.5px] tracking-wide', style.thead, className)} {...props} />
+    ),
     // ô cuối mỗi hàng không có viền phải (khung ngoài đã có viền); hàng cuối không có viền dưới
     tr: ({ node, className, ...props }) => (
-      <tr className={joinClasses('[&:last-child>td]:border-b-0', className)} {...props} />
+      <tr
+        className={joinClasses(
+          'transition-colors [&:last-child>td]:border-b-0',
+          tone === 'bot' ? 'hover:bg-muted/35' : '',
+          className,
+        )}
+        {...props}
+      />
     ),
     th: ({ node, className, ...props }) => (
       <th
-        className={joinClasses('border-b border-r px-3 py-2 font-semibold whitespace-nowrap last:border-r-0', style.th, className)}
+        className={joinClasses(
+          'border-r border-b px-3.5 py-2.5 font-semibold whitespace-nowrap last:border-r-0',
+          style.th,
+          className,
+        )}
         {...props}
       />
     ),
     td: ({ node, className, ...props }) => (
       <td
-        className={joinClasses('border-b border-r px-3 py-2 align-top last:border-r-0', style.td, className)}
+        className={joinClasses('border-r border-b px-3.5 py-2 align-top last:border-r-0', style.td, className)}
         {...props}
       />
     ),

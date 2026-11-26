@@ -5,13 +5,13 @@ import type { EventLevel, PipelineEvent } from '@/types/Admin';
 
 const LEVELS: EventLevel[] = ['INFO', 'WARNING', 'ERROR'];
 const LEVEL_RANK: Record<string, number> = { DEBUG: 0, INFO: 1, WARNING: 2, ERROR: 3, CRITICAL: 4 };
-// màu chữ của mức log trên nền tối
+// màu chữ của mức log trên nền tối (--sidebar)
 const LEVEL_CLS: Record<string, string> = {
-  DEBUG: 'text-slate-500',
-  INFO: 'text-slate-400',
-  WARNING: 'text-amber-400',
-  ERROR: 'text-red-400',
-  CRITICAL: 'text-red-400',
+  DEBUG: 'text-sidebar-foreground/50',
+  INFO: 'text-sidebar-foreground/70',
+  WARNING: 'text-secondary',
+  ERROR: 'text-destructive',
+  CRITICAL: 'text-destructive font-bold',
 };
 // gần đáy trong khoảng này (px) thì coi như đang theo dõi → tự cuộn khi có log mới
 const STICK_TO_BOTTOM_PX = 40;
@@ -34,23 +34,27 @@ export default function EventLog({ events, live }: { events: PipelineEvent[]; li
   }, [shown.length]);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <header className="flex items-center justify-between border-b border-slate-100 px-4 py-2">
-        <h3 className="text-[13px] font-semibold text-slate-700">
-          Log {live && <span className="ml-1 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" title="đang cập nhật" />}
+    <section className="border-border bg-card overflow-hidden rounded-2xl border shadow-sm">
+      <header className="border-border flex items-center justify-between border-b px-4 py-2.5">
+        <h3 className="text-foreground text-[13px] font-semibold">
+          Log {live && <span className="bg-primary ml-1 inline-block h-2 w-2 animate-pulse rounded-full" title="đang cập nhật" />}
         </h3>
         <div className="flex items-center gap-1 text-[12px]">
-          <span className="text-slate-500">Từ mức:</span>
+          <span className="text-muted-foreground">Từ mức:</span>
           {LEVELS.map((level) => (
             <button
               key={level}
               onClick={() => setMinLevel(level)}
-              className={`rounded-md px-2 py-0.5 ${minLevel === level ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+              className={`focus-visible:ring-ring rounded-md px-2 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                minLevel === level
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
             >
               {level}
             </button>
           ))}
-          <span className="ml-2 text-slate-400">
+          <span className="text-muted-foreground ml-2 tabular-nums">
             {shown.length}/{events.length}
           </span>
         </div>
@@ -61,28 +65,39 @@ export default function EventLog({ events, live }: { events: PipelineEvent[]; li
           const el = event.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_TO_BOTTOM_PX;
         }}
-        className="h-[460px] overflow-y-auto bg-slate-950 px-3 py-2 font-mono text-[12px] leading-relaxed"
+        className="bg-sidebar text-sidebar-foreground h-[460px] overflow-y-auto px-3.5 py-2.5 font-mono text-[12px] leading-relaxed"
       >
-        {!shown.length && <p className="py-6 text-center text-slate-500">{live ? 'Đang chờ log…' : 'Không có log'}</p>}
+        {!shown.length && (
+          <p className="text-sidebar-foreground/60 py-6 text-center">{live ? 'Đang chờ log…' : 'Không có log'}</p>
+        )}
         {shown.map((event) => (
           <div key={event.id}>
             <div className="flex gap-2">
-              <span className="shrink-0 text-slate-500">{time(event.ts)}</span>
-              <span className={`w-14 shrink-0 ${LEVEL_CLS[event.level] || 'text-slate-400'}`}>
+              <span className="text-sidebar-foreground/50 shrink-0 tabular-nums">{time(event.ts)}</span>
+              <span className={`w-14 shrink-0 ${LEVEL_CLS[event.level] || 'text-sidebar-foreground/70'}`}>
                 {event.level}
               </span>
-              <span className="w-16 shrink-0 truncate text-sky-400">{event.stage || ''}</span>
-              <span className={`min-w-0 break-words whitespace-pre-wrap ${event.level === 'INFO' ? 'text-slate-200' : LEVEL_CLS[event.level] || 'text-slate-200'}`}>
+              <span className="text-secondary w-16 shrink-0 truncate">{event.stage || ''}</span>
+              <span
+                className={`min-w-0 break-words whitespace-pre-wrap ${
+                  event.level === 'INFO' ? 'text-sidebar-foreground' : LEVEL_CLS[event.level] || 'text-sidebar-foreground'
+                }`}
+              >
                 {event.message}
               </span>
               {event.data?.traceback && (
-                <button onClick={() => setOpenTrace(openTrace === event.id ? null : event.id)} className="shrink-0 text-red-400 underline">
+                <button
+                  onClick={() => setOpenTrace(openTrace === event.id ? null : event.id)}
+                  className="text-destructive shrink-0 underline"
+                >
                   traceback
                 </button>
               )}
             </div>
             {openTrace === event.id && (
-              <pre className="my-1 overflow-x-auto rounded bg-red-950/50 p-2 text-[11px] text-red-200">{event.data?.traceback}</pre>
+              <pre className="bg-sidebar-accent text-sidebar-accent-foreground my-1 overflow-x-auto rounded-lg p-2.5 text-[11px]">
+                {event.data?.traceback}
+              </pre>
             )}
           </div>
         ))}

@@ -2,7 +2,11 @@
 
 // Giữ QH (Bamboo) dù chatbot đã gỡ hãng này: thống kê / lượt chat CŨ trong DB vẫn có QH, cần hiển thị đúng tên.
 
-export const AIRLINE_COLORS: Record<string, string> = { VN: '#0e7490', VJ: '#dc2626', QH: '#15803d' };
+export const AIRLINE_COLORS: Record<string, string> = {
+  VN: 'var(--chart-2)',
+  VJ: 'var(--chart-1)',
+  QH: 'var(--chart-4)',
+};
 export const AIRLINE_NAMES: Record<string, string> = { VN: 'Vietnam Airlines', VJ: 'Vietjet Air', QH: 'Bamboo Airways' };
 
 export const INTENT_LABELS: Record<string, string> = {
@@ -25,18 +29,18 @@ export const NODE_LABELS: Record<string, string> = {
 };
 
 export const OUTCOME_STYLE: Record<string, { label: string; cls: string }> = {
-  ok: { label: 'Trả lời được', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  not_found: { label: 'Không tìm thấy', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  error: { label: 'Lỗi', cls: 'bg-red-50 text-red-700 border-red-200' },
+  ok: { label: 'Trả lời được', cls: 'bg-secondary text-secondary-foreground border-border' },
+  not_found: { label: 'Không tìm thấy', cls: 'bg-muted text-muted-foreground border-border' },
+  error: { label: 'Lỗi', cls: 'bg-destructive/10 text-destructive border-destructive/30' },
 };
 
-/** Một màu chủ đạo cho số liệu; xanh/vàng/đỏ chỉ dành cho trạng thái. */
-export const ACCENT = '#1a3bf7';
-export const ACCENT_SOFT = '#93a5fb';
-export const GOOD = '#059669';
-export const WARN = '#d97706';
-export const BAD = '#dc2626';
-export const MUTED = '#94a3b8';
+/** Một màu chủ đạo cho số liệu từ hệ semantic tokens; trạng thái lỗi dùng --destructive. */
+export const ACCENT = 'var(--chart-1)';
+export const ACCENT_SOFT = 'var(--chart-4)';
+export const GOOD = 'var(--chart-1)';
+export const WARN = 'var(--chart-4)';
+export const BAD = 'var(--destructive)';
+export const MUTED = 'var(--muted-foreground)';
 
 const nf = new Intl.NumberFormat('vi-VN');
 export const fmtInt = (v: number | null | undefined) => (v == null ? '—' : nf.format(Math.round(v)));
@@ -104,25 +108,25 @@ export const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export const RUN_STATUS_STYLE: Record<string, { label: string; cls: string }> = {
-  queued: { label: 'Đang chờ', cls: 'bg-slate-50 text-slate-600 border-slate-200' },
-  running: { label: 'Đang chạy', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
-  completed: { label: 'Hoàn tất', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  failed: { label: 'Lỗi', cls: 'bg-red-50 text-red-700 border-red-200' },
-  cancelled: { label: 'Đã huỷ', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  interrupted: { label: 'Bị ngắt', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  queued: { label: 'Đang chờ', cls: 'bg-muted text-muted-foreground border-border' },
+  running: { label: 'Đang chạy', cls: 'bg-primary/15 text-primary border-primary/30' },
+  completed: { label: 'Hoàn tất', cls: 'bg-secondary text-secondary-foreground border-border' },
+  failed: { label: 'Lỗi', cls: 'bg-destructive/10 text-destructive border-destructive/30' },
+  cancelled: { label: 'Đã huỷ', cls: 'bg-muted text-muted-foreground border-border' },
+  interrupted: { label: 'Bị ngắt', cls: 'bg-accent/10 text-accent border-accent/30' },
 };
 export const ACTIVE_RUN_STATUSES = ['queued', 'running'];
 
 /** crawler_staging.status */
 export const STAGING_STATUS_STYLE: Record<string, { label: string; cls: string }> = {
-  FETCHED: { label: 'Đã tải', cls: 'bg-slate-50 text-slate-600 border-slate-200' },
-  EXTRACTED: { label: 'Đã trích', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-  FORMATTED: { label: 'Đã chuẩn hoá', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  NEEDS_REVIEW: { label: 'Cần xem lại', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  CHUNKED: { label: 'Đã chia đoạn', cls: 'bg-violet-50 text-violet-700 border-violet-200' },
-  INDEXED: { label: 'Đã nạp', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  SKIPPED: { label: 'Bỏ qua', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
-  ERROR: { label: 'Lỗi', cls: 'bg-red-50 text-red-700 border-red-200' },
+  FETCHED: { label: 'Đã tải', cls: 'bg-muted text-muted-foreground border-border' },
+  EXTRACTED: { label: 'Đã trích', cls: 'bg-secondary text-secondary-foreground border-border' },
+  FORMATTED: { label: 'Đã chuẩn hoá', cls: 'bg-primary/10 text-primary border-primary/25' },
+  NEEDS_REVIEW: { label: 'Cần xem lại', cls: 'bg-accent/15 text-accent border-accent/30' },
+  CHUNKED: { label: 'Đã chia đoạn', cls: 'bg-primary/15 text-primary border-primary/30' },
+  INDEXED: { label: 'Đã nạp', cls: 'bg-primary text-primary-foreground border-primary' },
+  SKIPPED: { label: 'Bỏ qua', cls: 'bg-muted/70 text-muted-foreground border-border' },
+  ERROR: { label: 'Lỗi', cls: 'bg-destructive/10 text-destructive border-destructive/30' },
 };
 
 /** Lý do trong hàng chờ xem lại (skip_reason / NEEDS_REVIEW / ERROR_<bước>) */

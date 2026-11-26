@@ -28,68 +28,101 @@ const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTypi
   if (!displayText && !isTyping) return null;
 
   return (
-    <div className={`mb-5 flex w-full ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
-      
+    <div className={`mb-4 flex w-full ${isUser ? 'flex-row-reverse' : 'flex-row'}`}>
       {/* Avatar */}
-      <div 
-        className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-sm ${
-          isUser ? 'ml-3 text-black bg-white' : 'mr-3 text-white bg-primary'
+      <div
+        className={`relative hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border sm:flex ${
+          isUser
+            ? 'border-border bg-card text-foreground ml-3'
+            : 'border-primary/20 bg-secondary text-primary mr-3'
         }`}
       >
-        {isUser ? <User size={20} strokeWidth={2.5} /> : <Bot size={20} strokeWidth={2.5} />}
+        {isUser ? <User size={16} strokeWidth={2.2} /> : <Bot size={16} strokeWidth={2.2} />}
       </div>
 
       {/* min-w-0 (cột) + max-w-full (bong bóng): không cho nội dung rộng (bảng, link dài) kéo giãn bong bóng quá cột
           chat — phần tử flex mặc định min-width:auto = bề rộng tối thiểu của nội dung; bảng tự cuộn ngang bên trong */}
-      <div className={`flex min-w-0 max-w-[85%] sm:max-w-[75%] flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+      <div className={`flex min-w-0 max-w-[92%] flex-col sm:max-w-[82%] ${isUser ? 'items-end' : 'items-start'}`}>
         <div
-          className={`max-w-full rounded-2xl px-5 py-3 shadow-sm overflow-hidden ${
+          className={`max-w-full overflow-hidden rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 ${
             isUser
-              ? 'rounded-tr-sm bg-primary text-white'
-              : 'rounded-tl-sm border border-surface-border bg-surface-muted text-slate-800'
+              ? 'bg-primary text-primary-foreground rounded-tr-sm shadow-2xs'
+              : 'border-border bg-card text-card-foreground rounded-tl-sm border shadow-2xs'
           }`}
         >
           {isTyping ? (
-            <div className="flex items-center gap-1.5 py-1">
-              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.3s]"></span>
-              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.15s]"></span>
-              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400"></span>
+            <div className="text-muted-foreground flex items-center gap-2 py-0.5 text-[13px]">
+              <span className="flex items-center gap-1">
+                <span className="bg-primary/60 h-1.5 w-1.5 animate-pulse rounded-full" />
+                <span className="bg-primary/60 h-1.5 w-1.5 animate-pulse rounded-full [animation-delay:150ms]" />
+                <span className="bg-primary/60 h-1.5 w-1.5 animate-pulse rounded-full [animation-delay:300ms]" />
+              </span>
+              <span>Đang soạn câu trả lời…</span>
             </div>
           ) : (
-            <div className={`text-[16px] leading-relaxed ${isUser ? 'text-white' : 'text-slate-800'}`}>
+            <div
+              className={`text-[15px] leading-relaxed break-words sm:text-[15.5px] ${
+                isUser ? 'text-primary-foreground' : 'text-card-foreground'
+              }`}
+            >
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={[rehypeNumericColumns]}
                 components={{
                   p: ({ node, ...props }) => <p className="mb-3 last:mb-0" {...props} />,
-                  // Tailwind preflight đưa h3 / h4 về cỡ chữ thường, không đậm → "### Vietnam Airlines" (tiêu đề hãng)
-                  // và "#### <chủ đề>" (mục con) trông như đoạn văn. h3: đậm, lớn hơn chữ thường, cách đoạn trên;
-                  // h4: đậm, cỡ thường
                   h3: ({ node, ...props }) => (
-                    <h3 className="mb-2 mt-4 text-[17px] font-bold leading-snug first:mt-0" {...props} />
+                    <h3 className="mt-4 mb-2 text-[16.5px] font-semibold leading-snug first:mt-0" {...props} />
                   ),
                   h4: ({ node, ...props }) => (
-                    <h4 className="mb-1.5 mt-3 font-semibold leading-snug first:mt-0" {...props} />
+                    <h4 className="mt-3 mb-1.5 text-[15px] font-semibold leading-snug first:mt-0" {...props} />
                   ),
                   strong: ({ node, ...props }) => <strong className="font-semibold" {...props} />,
-                  // link nguồn chính sách (final-v2: "([Vietnam Airlines](url))") → luôn mở tab mới; props trước để
-                  // target / rel không bị ghi đè
                   a: ({ node, ...props }) => (
                     <a
                       {...props}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className={`break-all underline underline-offset-2 ${isUser ? 'text-blue-200 hover:text-white' : 'text-primary hover:text-primary-hover'}`}
+                      className={`break-all underline underline-offset-2 ${
+                        isUser
+                          ? 'text-primary-foreground/90 hover:text-primary-foreground'
+                          : 'text-primary hover:text-accent'
+                      }`}
                     />
                   ),
-                  ul: ({ node, ...props }) => <ul className="mb-3 list-outside list-disc pl-5" {...props} />,
-                  ol: ({ node, ...props }) => <ol className="mb-3 list-outside list-decimal pl-5" {...props} />,
-                  li: ({ node, ...props }) => <li className="mb-1" {...props} />,
+                  ul: ({ node, ...props }) => <ul className="mb-3 list-outside list-disc space-y-1 pl-5 last:mb-0" {...props} />,
+                  ol: ({ node, ...props }) => <ol className="mb-3 list-outside list-decimal space-y-1 pl-5 last:mb-0" {...props} />,
+                  li: ({ node, ...props }) => <li className="leading-relaxed" {...props} />,
                   blockquote: ({ node, ...props }) => (
                     <blockquote
-                      className={`my-2 border-l-4 pl-3 italic ${isUser ? 'border-blue-300' : 'border-slate-300 text-slate-600'}`}
+                      className={`my-2.5 border-l-2 pl-3 italic ${
+                        isUser
+                          ? 'border-primary-foreground/40 text-primary-foreground/90'
+                          : 'border-border text-muted-foreground'
+                      }`}
                       {...props}
                     />
+                  ),
+                  pre: ({ node, children, ...props }) => (
+                    <pre
+                      className={`md-table-scroll my-2.5 max-w-full overflow-x-auto rounded-xl border p-3 font-mono text-[12.5px] leading-relaxed ${
+                        isUser
+                          ? 'border-primary-foreground/25 bg-primary-foreground/10 text-primary-foreground'
+                          : 'border-border bg-muted/60 text-foreground'
+                      }`}
+                      {...props}
+                    >
+                      {children}
+                    </pre>
+                  ),
+                  code: ({ node, className, children, ...props }) => (
+                    <code
+                      className={`rounded px-1.5 py-0.5 font-mono text-[13px] break-words ${
+                        isUser ? 'bg-primary-foreground/15 text-primary-foreground' : 'bg-muted text-foreground'
+                      } ${className || ''}`}
+                      {...props}
+                    >
+                      {children}
+                    </code>
                   ),
 
                   // bảng GFM: viền mảnh, header nền nhạt, cuộn ngang khi hẹp, cột số căn phải (markdownTable.tsx)
@@ -101,8 +134,8 @@ const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTypi
             </div>
           )}
         </div>
-        <div className={`mt-1.5 flex items-center gap-3 px-1 ${isUser ? 'flex-row-reverse' : ''}`}>
-          {timestamp && <span className="text-[14px] font-medium text-slate-400">{timestamp}</span>}
+        <div className={`mt-1 flex flex-wrap items-center gap-2.5 px-1 ${isUser ? 'flex-row-reverse' : ''}`}>
+          {timestamp && <span className="text-muted-foreground text-[11.5px] tabular-nums">{timestamp}</span>}
           {!isUser && !isTyping && messageId && conversationId && (
             <FeedbackBar conversationId={conversationId} messageId={messageId} initial={feedback ?? null} />
           )}

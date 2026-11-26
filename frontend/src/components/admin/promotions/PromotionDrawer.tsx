@@ -112,13 +112,14 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
   };
 
   const label = (key: keyof Form, text: string) => (
-    <span className="flex items-center gap-1.5 text-[12px] text-slate-500">
+    <span className="text-muted-foreground flex items-center gap-1.5 text-[12px] font-medium">
       {text}
       {overridden.has(key) && <Tag tone="violet">sửa tay</Tag>}
       {changed.includes(key) && <Tag tone="amber">đã đổi</Tag>}
     </span>
   );
-  const input = 'mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-[13px] outline-none focus:border-primary';
+  const input =
+    'border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 mt-1 w-full rounded-xl border px-3 py-1.5 text-[13px] shadow-2xs outline-none focus:ring-2';
 
   return (
     <Modal
@@ -180,21 +181,28 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
                     value={route.from || ''}
                     onChange={(e) => set('routes', form.routes.map((r, i) => (i === index ? { ...r, from: e.target.value.toUpperCase().slice(0, 3) } : r)))}
                     placeholder="HAN"
-                    className="w-20 rounded-lg border border-slate-200 px-2 py-1 font-mono text-[13px]"
+                    className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 w-20 rounded-xl border px-2.5 py-1 font-mono text-[13px] outline-none focus:ring-2"
                   />
-                  →
+                  <span className="text-muted-foreground">→</span>
                   <input
                     value={route.to || ''}
                     onChange={(e) => set('routes', form.routes.map((r, i) => (i === index ? { ...r, to: e.target.value.toUpperCase().slice(0, 3) } : r)))}
                     placeholder="SGN"
-                    className="w-20 rounded-lg border border-slate-200 px-2 py-1 font-mono text-[13px]"
+                    className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 w-20 rounded-xl border px-2.5 py-1 font-mono text-[13px] outline-none focus:ring-2"
                   />
-                  <button onClick={() => set('routes', form.routes.filter((_, i) => i !== index))} className="text-slate-400 hover:text-red-600" aria-label="Xoá chặng">
+                  <button
+                    onClick={() => set('routes', form.routes.filter((_, i) => i !== index))}
+                    className="text-muted-foreground hover:text-destructive transition-colors"
+                    aria-label="Xoá chặng"
+                  >
                     <Trash2 size={14} />
                   </button>
                 </div>
               ))}
-              <button onClick={() => set('routes', [...form.routes, { from: '', to: '' }])} className="inline-flex items-center gap-1 text-[12px] text-primary">
+              <button
+                onClick={() => set('routes', [...form.routes, { from: '', to: '' }])}
+                className="text-primary inline-flex items-center gap-1 text-[12px] font-medium hover:underline"
+              >
                 <Plus size={13} /> Thêm chặng
               </button>
             </div>
@@ -203,9 +211,9 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
             {label('conditions', 'Điều kiện')}
             <textarea value={form.conditions} onChange={(e) => set('conditions', e.target.value)} rows={5} className={input} />
           </label>
-          <p className="text-[12px] text-slate-500">
+          <p className="text-muted-foreground text-[12px]">
             Trang gốc:{' '}
-            <a href={promo.url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">
+            <a href={promo.url} target="_blank" rel="noreferrer" className="text-primary break-all hover:underline">
               {promo.url}
             </a>{' '}
             · <Link href={`/admin/kb/urls/${promo.url_id}`} className="text-primary hover:underline">xem trace URL</Link>
@@ -213,7 +221,7 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
         </div>
 
         <div className="space-y-2">
-          <p className="text-[12px] font-medium text-slate-500">Xem trước</p>
+          <p className="text-muted-foreground text-[12px] font-medium">Xem trước</p>
           <PromoCard
             promo={{
               airline: promo.airline,

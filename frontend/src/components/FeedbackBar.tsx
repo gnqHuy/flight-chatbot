@@ -14,12 +14,14 @@ export default function FeedbackBar({ conversationId, messageId, initial }: Prop
   const [askComment, setAskComment] = useState(false);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   // Tin nhắn tạm (id sinh ở client khi lỗi mạng) không có trong database → không hiện nút
   if (!UUID_RE.test(messageId)) return null;
 
   const send = async (value: 1 | -1, note?: string) => {
     setBusy(true);
+    setError('');
     const prev = rating;
     try {
       if (prev === value && note === undefined) {
@@ -33,29 +35,49 @@ export default function FeedbackBar({ conversationId, messageId, initial }: Prop
       }
     } catch {
       setRating(prev);
+      setError('Không gửi được đánh giá. Vui lòng thử lại.');
     } finally {
       setBusy(false);
     }
   };
 
   const btn = (active: boolean) =>
-    `rounded-lg p-1.5 transition-colors disabled:opacity-50 ${
-      active ? 'bg-primary/10 text-primary' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+    `focus-visible:ring-ring rounded-lg p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50 ${
+      active
+        ? 'bg-primary/10 text-primary'
+        : 'text-muted-foreground/75 hover:bg-muted hover:text-foreground'
     }`;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
-        <button type="button" title="Câu trả lời hữu ích" disabled={busy} onClick={() => send(1)} className={btn(rating === 1)}>
-          <ThumbsUp size={15} />
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          title="Câu trả lời hữu ích"
+          aria-label="Câu trả lời hữu ích"
+          aria-pressed={rating === 1}
+          disabled={busy}
+          onClick={() => send(1)}
+          className={btn(rating === 1)}
+        >
+          <ThumbsUp size={13.5} />
         </button>
-        <button type="button" title="Câu trả lời chưa tốt" disabled={busy} onClick={() => send(-1)} className={btn(rating === -1)}>
-          <ThumbsDown size={15} />
+        <button
+          type="button"
+          title="Câu trả lời chưa tốt"
+          aria-label="Câu trả lời chưa tốt"
+          aria-pressed={rating === -1}
+          disabled={busy}
+          onClick={() => send(-1)}
+          className={btn(rating === -1)}
+        >
+          <ThumbsDown size={13.5} />
         </button>
+        {error && <span className="text-destructive ml-1 text-[11.5px]">{error}</span>}
       </div>
       {askComment && (
         <form
-          className="flex items-center gap-2"
+          className="flex flex-wrap items-center gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
             if (comment.trim()) send(-1, comment.trim());
@@ -66,12 +88,23 @@ export default function FeedbackBar({ conversationId, messageId, initial }: Prop
             autoFocus
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="Câu trả lời sai ở đâu? (tuỳ chọn)"
+            placeholder="Câu trả lời chưa đúng ở đâu? (tuỳ chọn)"
             maxLength={1000}
-            className="w-64 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[13px] outline-none focus:border-primary"
+            className="border-border bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-ring/20 w-60 max-w-full rounded-lg border px-2.5 py-1.5 text-[16px] outline-none focus:ring-2 sm:w-64 sm:text-[12.5px]"
           />
-          <button type="submit" className="rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-white">
+          <button
+            type="submit"
+            disabled={busy}
+            className="bg-primary text-primary-foreground hover:bg-accent focus-visible:ring-ring rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50"
+          >
             Gửi
+          </button>
+          <button
+            type="button"
+            onClick={() => setAskComment(false)}
+            className="text-muted-foreground hover:text-foreground px-1.5 py-1 text-[12px]"
+          >
+            Đóng
           </button>
         </form>
       )}

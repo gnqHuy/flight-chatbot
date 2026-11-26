@@ -28,45 +28,49 @@ export default function Modal({ open, title, onClose, children, footer, variant 
   const isDrawer = variant === 'right';
   return (
     <div
-      className={`fixed inset-0 z-50 flex bg-slate-900/30 ${isDrawer ? 'justify-end' : 'items-center justify-center p-4'}`}
+      className={`bg-foreground/30 fixed inset-0 z-50 flex backdrop-blur-[1px] ${isDrawer ? 'justify-end' : 'items-center justify-center p-4'}`}
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-label={title}
         onClick={(event) => event.stopPropagation()}
-        className={`flex flex-col bg-white shadow-xl ${
+        className={`border-border bg-card text-card-foreground flex flex-col border shadow-xl ${
           isDrawer ? `h-full ${width || 'w-[min(960px,100vw)]'}` : `max-h-[90vh] rounded-2xl ${width || 'w-[min(560px,100%)]'}`
         }`}
       >
-        <header className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
-          <h2 className="text-[15px] font-semibold text-slate-900">{title}</h2>
-          <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Đóng">
+        <header className="border-border flex items-center justify-between border-b px-5 py-3.5">
+          <h2 className="text-foreground text-[15px] font-semibold">{title}</h2>
+          <button
+            onClick={onClose}
+            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring rounded-lg p-1 transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            aria-label="Đóng"
+          >
             <X size={17} />
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <footer className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</footer>}
+        {footer && <footer className="border-border flex justify-end gap-2 border-t px-5 py-3">{footer}</footer>}
       </div>
     </div>
   );
 }
 
-/** Nút dùng trong trang admin: primary (xanh), danger (đỏ), ghost (viền). */
+/** Nút dùng trong trang admin: primary (đỏ rượu), danger (cảnh báo), ghost (viền). */
 export function AdminButton({
   variant = 'ghost',
   className = '',
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'danger' | 'ghost' }) {
   const variants = {
-    primary: 'bg-primary text-white hover:bg-primary/90 border-transparent',
-    danger: 'bg-red-600 text-white hover:bg-red-700 border-transparent',
-    ghost: 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200',
+    primary: 'bg-primary text-primary-foreground hover:bg-accent border-transparent',
+    danger: 'bg-destructive text-destructive-foreground hover:opacity-90 border-transparent',
+    ghost: 'bg-card text-foreground hover:bg-muted border-border',
   };
   return (
     <button
       {...props}
-      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] font-medium shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`}
+      className={`focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] font-medium shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`}
     />
   );
 }

@@ -68,10 +68,10 @@ export default function PipelinePage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-4 p-6">
+    <div className="mx-auto max-w-[1200px] space-y-5 p-4 sm:p-6">
       <header>
-        <h1 className="text-xl font-semibold text-slate-900">Pipeline kho tri thức</h1>
-        <p className="text-[13px] text-slate-500">
+        <h1 className="text-foreground text-xl font-semibold tracking-tight">Pipeline kho tri thức</h1>
+        <p className="text-muted-foreground mt-0.5 text-[13px]">
           Xếp hàng chạy nền — worker (tiến trình riêng) lấy ra chạy, mỗi lúc 1 lần. Log & tiến độ cập nhật trực tiếp.
         </p>
       </header>
@@ -84,13 +84,13 @@ export default function PipelinePage() {
       <RunForm onQueued={queued} onConflict={setConflict} onError={(text) => setNotice({ text, tone: 'error' })} />
 
       <section className="space-y-2">
-        <h2 className="text-[14px] font-semibold text-slate-800">Lịch sử chạy</h2>
+        <h2 className="text-foreground text-[14px] font-semibold">Lịch sử chạy</h2>
         <RunsTable runs={runs.data} loading={runs.loading} error={runs.error} />
       </section>
 
       <section className="space-y-2">
         <div className="flex items-center justify-between">
-          <h2 className="text-[14px] font-semibold text-slate-800">Tổng quan kho tri thức</h2>
+          <h2 className="text-foreground text-[14px] font-semibold">Tổng quan kho tri thức</h2>
           <AdminButton onClick={() => report.reload()} disabled={report.loading}>
             <RefreshCw size={13} className={report.loading ? 'animate-spin' : ''} /> Tải lại
           </AdminButton>
