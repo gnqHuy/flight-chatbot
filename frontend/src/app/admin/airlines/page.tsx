@@ -5,6 +5,7 @@ import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { adminAPI, errorText } from '@/services/adminAPI';
 import type { Airline } from '@/types/Admin';
 import { AIRLINE_COLORS } from '@/components/admin/format';
+import { notify } from '@/lib/notify';
 
 type Form = Omit<Airline, 'id' | 'pros' | 'cons'> & { pros: string; cons: string };
 const EMPTY: Form = { code: '', name: '', website_url: '', hotline: '', logo_url: '', description: '', baggage_basic_info: '', pros: '', cons: '' };
@@ -61,13 +62,20 @@ export default function AirlinesPage() {
     };
     setSaving(true);
     try {
-      if (editing.id == null) await adminAPI.createAirline(body);
-      else await adminAPI.updateAirline(editing.id, body);
+      if (editing.id == null) {
+        await adminAPI.createAirline(body);
+        notify.success(`Đã thêm hãng bay ${f.name} (${f.code})`);
+      } else {
+        await adminAPI.updateAirline(editing.id, body);
+        notify.success(`Đã cập nhật hãng bay ${f.name} (${f.code})`);
+      }
       setEditing(null);
       setMsg('');
       load();
     } catch (e) {
-      setMsg(errorText(e));
+      const err = errorText(e);
+      setMsg(err);
+      notify.error('Không thể lưu hãng bay', { description: err });
     } finally {
       setSaving(false);
     }
@@ -77,9 +85,12 @@ export default function AirlinesPage() {
     if (!window.confirm(`Xoá hãng ${a.name} (${a.code})?`)) return;
     try {
       await adminAPI.deleteAirline(a.id);
+      notify.success(`Đã xoá hãng bay ${a.name} (${a.code})`);
       load();
     } catch (e) {
-      setMsg(errorText(e));
+      const err = errorText(e);
+      setMsg(err);
+      notify.error('Không thể xoá hãng bay', { description: err });
     }
   };
 

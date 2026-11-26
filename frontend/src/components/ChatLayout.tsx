@@ -332,6 +332,7 @@ export default function ChatLayout({ conversationId = '' }: Props) {
                 onAskAI={handlePromptClick}
                 onCompareComplete={handleCompareComplete}
                 onTripSummaryChange={setTripSummary}
+                onOpenSavedFlights={() => setIsCartOpen(true)}
               />
             </div>
           </div>

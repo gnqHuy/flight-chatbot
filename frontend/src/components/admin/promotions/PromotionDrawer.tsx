@@ -10,6 +10,7 @@ import Modal, { AdminButton } from '../Modal';
 import Notice from '../Notice';
 import { Tag } from '../StatusBadge';
 import CustomSelect from '@/components/ui/CustomSelect';
+import { notify } from '@/lib/notify';
 
 type Form = {
   promo_name: string;
@@ -104,9 +105,12 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
           {rerun}
         </>,
       );
+      notify.success(`Đã lưu khuyến mãi “${result.promo_name}”`);
       onClose();
     } catch (e) {
-      setError(errorText(e));
+      const err = errorText(e);
+      setError(err);
+      notify.error('Không thể lưu khuyến mãi', { description: err });
     } finally {
       setSaving(false);
     }

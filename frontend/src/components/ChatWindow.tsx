@@ -9,6 +9,7 @@ import MessageItem from './MessageItem';
 import ActionRenderer from './ActionRenderer';
 import { AlertCircle, ArrowRight, FileText, Luggage, Plane, RotateCcw, Sparkles, Tag } from 'lucide-react';
 import { useAuth, AUTH_RESET_EVENT, NEW_CHAT_EVENT, CONVERSATION_CREATED_EVENT } from '@/context/AuthContext';
+import { notify } from '@/lib/notify';
 
 type Props = {
   isWorkspaceOpen?: boolean;
@@ -181,6 +182,10 @@ const ChatWindow = ({
       }
       console.error(error);
       setHistoryError('Không tải được lịch sử cuộc trò chuyện. Vui lòng kiểm tra kết nối mạng.');
+      notify.error('Không tải được lịch sử cuộc trò chuyện', {
+        id: 'chat-history-error',
+        description: 'Vui lòng kiểm tra kết nối mạng và thử lại.',
+      });
     } finally {
       setIsLoadingHistory(false);
     }
@@ -270,6 +275,10 @@ const ChatWindow = ({
       if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
         return;
       }
+      notify.error('Không gửi được tin nhắn', {
+        id: 'chat-send-error',
+        description: 'Máy chủ đang bận hoặc mất kết nối mạng. Bạn có thể bấm Gửi lại.',
+      });
       setSendError({
         text: 'Lỗi kết nối máy chủ khi gửi tin nhắn. Bạn có thể bấm Thử lại.',
         lastInput: textToSend,

@@ -5,6 +5,7 @@ import { adminAPI, errorText } from '@/services/adminAPI';
 import type { FeedbackRow, IntentTask } from '@/types/Admin';
 import Modal, { AdminButton } from '../Modal';
 import Notice from '../Notice';
+import { notify } from '@/lib/notify';
 
 type Props = {
   feedback: FeedbackRow;
@@ -31,10 +32,14 @@ export default function ToEvalModal({ feedback, onClose, onSaved }: Props) {
     setSaving(true);
     try {
       const result = await adminAPI.feedbackToEval(feedback.id, { type: 'intent', expected_extraction: parsed! });
-      onSaved(`Đã thêm ${result.case_id} vào ${result.file}.`);
+      const msg = `Đã thêm ${result.case_id} vào ${result.file}.`;
+      onSaved(msg);
+      notify.success('Đã chuyển feedback thành test case', { description: msg });
       onClose();
     } catch (e) {
-      setError(errorText(e));
+      const err = errorText(e);
+      setError(err);
+      notify.error('Không thể chuyển thành test case', { description: err });
     } finally {
       setSaving(false);
     }

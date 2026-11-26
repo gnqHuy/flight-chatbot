@@ -6,6 +6,7 @@ import { adminAPI, errorText } from '@/services/adminAPI';
 import Modal, { AdminButton } from '../Modal';
 import Notice from '../Notice';
 import { fmtInt } from '../format';
+import { notify } from '@/lib/notify';
 
 type Props = {
   open: boolean;
@@ -32,10 +33,13 @@ export default function ManualTextModal({ open, urlId, initialText, onClose, onS
     try {
       await adminAPI.putManualText(urlId, text);
       setError('');
+      notify.success('Đã lưu nội dung thủ công và khoá URL');
       onSaved();
       onClose();
     } catch (e) {
-      setError(errorText(e));
+      const err = errorText(e);
+      setError(err);
+      notify.error('Không thể lưu nội dung thủ công', { description: err });
     } finally {
       setSaving(false);
     }

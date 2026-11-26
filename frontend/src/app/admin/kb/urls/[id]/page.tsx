@@ -21,6 +21,7 @@ import {
   reviewReasonLabel,
 } from '@/components/admin/format';
 import CustomSelect from '@/components/ui/CustomSelect';
+import { notify } from '@/lib/notify';
 
 const SHORT_CHUNK_CHARS = 100;      // chunk ngắn hơn thường là mảnh tiêu đề / nhãn bị tách lẻ → đánh dấu để soát
 const RERUN_STAGES: RerunStage[] = ['fetch', 'extract', 'format', 'chunk'];
@@ -46,11 +47,18 @@ export default function UrlDetailPage() {
     try {
       const text = await action();
       setMessage(text ? { text, tone: 'success' } : null);
+      notify.success(typeof text === 'string' ? text : 'Đã thực hiện thao tác thành công');
       trace.reload();
     } catch (e) {
       const runConflict = runConflictOf(e);
-      if (runConflict) setConflict(runConflict);
-      else setMessage({ text: errorText(e), tone: 'error' });
+      if (runConflict) {
+        setConflict(runConflict);
+        notify.warning('Đang có tiến trình pipeline khác chạy');
+      } else {
+        const err = errorText(e);
+        setMessage({ text: err, tone: 'error' });
+        notify.error('Thao tác thất bại', { description: err });
+      }
     } finally {
       setBusy(false);
     }

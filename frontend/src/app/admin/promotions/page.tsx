@@ -13,6 +13,7 @@ import { AdminButton } from '@/components/admin/Modal';
 import { useAsync } from '@/components/admin/useAsync';
 import { PIPELINE_AIRLINES, PROMO_STATE_LABELS, fmtDay } from '@/components/admin/format';
 import CustomSelect from '@/components/ui/CustomSelect';
+import { notify } from '@/lib/notify';
 
 const STATES: PromoState[] = ['active', 'upcoming', 'expired', 'no_date'];
 const COLUMNS = 8;
@@ -43,9 +44,12 @@ export default function PromotionsPage() {
         tone: 'success',
         text: `Đã ${hide ? 'ẩn' : 'hiện'} “${promo.promo_name}”.${result.qdrant_synced ? '' : ' (Chưa cập nhật được Qdrant — chạy lại từ chunk cho URL này.)'}`,
       });
+      notify.success(`Đã ${hide ? 'ẩn' : 'hiện'} khuyến mãi “${promo.promo_name}”`);
       promotions.reload();
     } catch (e) {
-      setMessage({ tone: 'error', text: errorText(e) });
+      const err = errorText(e);
+      setMessage({ tone: 'error', text: err });
+      notify.error('Không thể cập nhật trạng thái khuyến mãi', { description: err });
     } finally {
       setBusyId(null);
     }

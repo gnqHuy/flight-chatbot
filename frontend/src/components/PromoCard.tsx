@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { CalendarDays, Check, Copy, ExternalLink, PlaneTakeoff } from 'lucide-react';
+import { notify } from '@/lib/notify';
 
 /**
  * Thẻ khuyến mãi — dùng ở trang admin (xem trước khi sửa) và sau này ở khung chat.
@@ -54,9 +55,14 @@ function Voucher({ promo, accent }: { promo: PromoCardData; accent: string }) {
     try {
       await navigator.clipboard.writeText(promo.code || '');
       setCopied(true);
+      notify.success(`Đã sao chép mã ${promo.code}`, { id: `copy-promo-${promo.code}` });
       window.setTimeout(() => setCopied(false), COPIED_RESET_MS);
     } catch {
       // trình duyệt chặn clipboard (http không bảo mật…) → người dùng tự bôi đen mã
+      notify.warning('Không thể tự động sao chép mã', {
+        id: 'copy-promo-warn',
+        description: 'Vui lòng bôi đen mã ưu đãi để sao chép thủ công.',
+      });
     }
   };
   return (

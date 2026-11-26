@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import api, { clearApiAuthHeader } from '@/utils/api';
 import { abortActiveChatRequests } from '@/services/chatAPI';
 import { User } from '@/types/Auth';
+import { notify } from '@/lib/notify';
 
 export const AUTH_RESET_EVENT = 'flight-chatbot:auth-reset';
 export const NEW_CHAT_EVENT = 'flight-chatbot:new-chat';
@@ -94,6 +95,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       } catch (error) {
         console.error('Token invalid', error);
         clearAuthOnly();
+        notify.warning('Phiên đăng nhập đã hết hạn', {
+          id: 'auth-session-expired',
+          description: 'Vui lòng đăng nhập lại để tiếp tục đồng bộ lịch sử trò chuyện.',
+        });
       } finally {
         setIsLoading(false);
       }
@@ -119,6 +124,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(AUTH_RESET_EVENT));
     }
+    notify.success('Đăng nhập thành công', {
+      id: 'auth-login-success',
+      description: userRes.data?.full_name ? `Xin chào, ${userRes.data.full_name}` : undefined,
+    });
     router.replace('/chat');
   };
 
@@ -134,6 +143,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = useCallback(() => {
     clearAuthOnly();
+    notify.info('Đã đăng xuất', {
+      id: 'auth-logout',
+      description: 'Bạn đang ở chế độ Khách.',
+    });
     router.replace('/chat');
   }, [clearAuthOnly, router]);
 

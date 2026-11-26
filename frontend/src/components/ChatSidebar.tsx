@@ -8,6 +8,7 @@ import UserMenu from './UserMenu';
 import { Conversation } from '@/types/Conversation';
 import { chatAPI } from '@/services/chatAPI';
 import { useAuth, AUTH_RESET_EVENT, NEW_CHAT_EVENT, CONVERSATION_CREATED_EVENT } from '@/context/AuthContext';
+import { notify } from '@/lib/notify';
 
 type Props = {
   onToggle?: (isOpen: boolean) => void;
@@ -157,11 +158,13 @@ const ChatSidebar = ({ onToggle }: Props) => {
     try {
       await chatAPI.deleteConversation(id);
       setConversationList((prev) => prev.filter((c) => c.id !== id));
+      notify.success('Đã xoá cuộc trò chuyện', { id: `delete-chat-${id}` });
       if (currentId === id) {
         router.replace('/chat');
       }
     } catch (error) {
       console.error('Lỗi khi xoá chat:', error);
+      notify.error('Không thể xoá cuộc trò chuyện', { id: 'delete-chat-error' });
     }
   };
 
@@ -186,8 +189,10 @@ const ChatSidebar = ({ onToggle }: Props) => {
         prev.map((c) => (c.id === targetId ? { ...c, title: editTitle } : c))
       );
       setEditingId(null);
+      notify.success('Đã đổi tên cuộc trò chuyện', { id: `rename-chat-${targetId}` });
     } catch (error) {
       console.error('Lỗi khi đổi tên chat:', error);
+      notify.error('Không thể đổi tên cuộc trò chuyện', { id: 'rename-chat-error' });
     }
   };
 

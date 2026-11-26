@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { notify } from '@/lib/notify';
 import {
   AlertCircle,
   ThumbsUp,
@@ -9,6 +11,7 @@ import {
   Copy,
   MessageSquare,
   Info,
+  ArrowLeft,
   ArrowRight,
   Eye,
   EyeOff,
@@ -45,11 +48,14 @@ export default function LoginPage() {
         await signup(email, password, fullName);
       }
     } catch (err: any) {
-      setError(
-        isLoginView
-          ? 'Email hoặc mật khẩu không chính xác.'
-          : err.response?.data?.detail || 'Đăng ký thất bại. Vui lòng thử lại.'
-      );
+      const msg = isLoginView
+        ? 'Email hoặc mật khẩu không chính xác.'
+        : err.response?.data?.detail || 'Đăng ký thất bại. Vui lòng thử lại.';
+      setError(msg);
+      notify.error(isLoginView ? 'Đăng nhập không thành công' : 'Đăng ký không thành công', {
+        id: 'auth-submit-error',
+        description: msg,
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -145,7 +151,17 @@ export default function LoginPage() {
       </div>
 
       {/* CỘT PHẢI: BIỂU MẪU ĐĂNG NHẬP / ĐĂNG KÝ */}
-      <div className="flex w-full items-center justify-center px-4 py-10 sm:px-8 lg:w-[50%]">
+      <div className="relative flex w-full flex-col items-center justify-center px-4 py-10 sm:px-8 lg:w-[50%]">
+        <div className="mb-3 flex w-full max-w-md items-center justify-start">
+          <Link
+            href="/chat"
+            className="text-muted-foreground hover:text-foreground hover:bg-muted/60 focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <ArrowLeft size={15} />
+            <span>Quay lại khung chat</span>
+          </Link>
+        </div>
+
         <div className="border-border bg-card text-card-foreground w-full max-w-md space-y-6 rounded-2xl border p-6 shadow-sm sm:p-8">
           <div className="text-center">
             <p className="text-primary mb-1 text-[11.5px] font-semibold tracking-wider uppercase lg:hidden">
@@ -238,6 +254,16 @@ export default function LoginPage() {
             <Button type="button" variant="outline">
               <FaApple size={19} /> Apple
             </Button>
+          </div>
+
+          <div className="border-border/50 border-t pt-4 text-center">
+            <Link
+              href="/chat"
+              className="text-muted-foreground hover:text-primary inline-flex items-center justify-center gap-1.5 text-[13px] font-medium transition-colors"
+            >
+              <span>Tiếp tục trò chuyện ở chế độ Khách</span>
+              <ArrowRight size={14} />
+            </Link>
           </div>
         </div>
       </div>

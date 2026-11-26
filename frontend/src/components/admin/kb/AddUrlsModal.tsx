@@ -6,6 +6,7 @@ import Modal, { AdminButton } from '../Modal';
 import Notice from '../Notice';
 import { CATEGORY_LABELS, PIPELINE_AIRLINES } from '../format';
 import CustomSelect from '@/components/ui/CustomSelect';
+import { notify } from '@/lib/notify';
 
 /** Dán nhiều URL (mỗi dòng 1 URL), chọn hãng + category → thêm vào crawler_urls (trùng thì bỏ qua). */
 export default function AddUrlsModal({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (message: string) => void }) {
@@ -24,10 +25,16 @@ export default function AddUrlsModal({ open, onClose, onAdded }: { open: boolean
       const result = await adminAPI.addKbUrls({ airline_code: airline, urls, category });
       setText('');
       setError('');
-      onAdded(`Đã thêm ${result.added} URL, bỏ qua ${result.skipped} URL trùng. Chạy pipeline (fetch → index) để nạp nội dung.`);
+      const msg = `Đã thêm ${result.added} URL, bỏ qua ${result.skipped} URL trùng. Chạy pipeline (fetch → index) để nạp nội dung.`;
+      onAdded(msg);
+      notify.success(`Đã thêm ${result.added} URL vào kho tri thức`, {
+        description: result.skipped > 0 ? `Bỏ qua ${result.skipped} URL trùng lặp.` : undefined,
+      });
       onClose();
     } catch (e) {
-      setError(errorText(e));
+      const err = errorText(e);
+      setError(err);
+      notify.error('Không thể thêm danh sách URL', { description: err });
     } finally {
       setSaving(false);
     }

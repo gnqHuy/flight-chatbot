@@ -13,6 +13,7 @@ import RunsTable from '@/components/admin/pipeline/RunsTable';
 import WorkerCard from '@/components/admin/pipeline/WorkerCard';
 import { useAsync, usePolling } from '@/components/admin/useAsync';
 import { ACTIVE_RUN_STATUSES } from '@/components/admin/format';
+import { notify } from '@/lib/notify';
 
 // có run đang chờ / đang chạy → cập nhật tiến độ nhanh; rảnh → chỉ để biết worker còn sống (nhịp 10 s)
 const POLL_ACTIVE_MS = 3000;
@@ -42,9 +43,12 @@ export default function PipelinePage() {
     setCancelling(true);
     try {
       await adminAPI.cancelRun(run.id);
+      notify.info(`Đã gửi yêu cầu dừng lượt chạy ${run.id.slice(0, 8)}`);
       refresh();
     } catch (e) {
-      setNotice({ text: errorText(e), tone: 'error' });
+      const err = errorText(e);
+      setNotice({ text: err, tone: 'error' });
+      notify.error('Không thể huỷ lượt chạy pipeline', { description: err });
     } finally {
       setCancelling(false);
     }
@@ -52,6 +56,7 @@ export default function PipelinePage() {
 
   const queued = (run: RunSummary) => {
     setConflict(null);
+    notify.success(`Đã xếp hàng pipeline (${run.id.slice(0, 8)})`);
     setNotice({
       tone: 'success',
       text: (

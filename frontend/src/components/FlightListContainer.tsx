@@ -5,6 +5,7 @@ import FlightOfferCard, { cityNameOf, formatFullDateVi } from './FlightOfferCard
 import { FlightOffer } from '@/types/FlightOffer';
 import { chatAPI } from '@/services/chatAPI';
 import { useAuth, AUTH_RESET_EVENT } from '@/context/AuthContext';
+import { notify } from '@/lib/notify';
 import {
   Heart,
   Scale,
@@ -86,6 +87,8 @@ type Props = {
   onCompareComplete?: (botResponse: any) => void;
   /** báo thông tin tóm tắt chặng bay & số lượng vé lên ChatLayout để hiển thị ở Trip Context Header */
   onTripSummaryChange?: (summary: TripSummaryInfo | null) => void;
+  /** mở nhanh Drawer Vé đã lưu từ nút hành động trên toast thông báo */
+  onOpenSavedFlights?: () => void;
 };
 
 const FlightListContainer = ({
@@ -101,6 +104,7 @@ const FlightListContainer = ({
   onAskAI,
   onCompareComplete,
   onTripSummaryChange,
+  onOpenSavedFlights,
 }: Props) => {
   const { user, sessionEpoch } = useAuth();
   const [promosOpen, setPromosOpen] = useState(false);
@@ -143,6 +147,10 @@ const FlightListContainer = ({
           setIsExpired(true);
         } else {
           console.error('Lỗi lấy vé:', error);
+          notify.error('Không tải được danh sách chuyến bay', {
+            id: 'fetch-flights-error',
+            description: 'Vui lòng kiểm tra kết nối mạng hoặc yêu cầu AI tìm kiếm lại.',
+          });
         }
       } finally {
         setLoading(false);
@@ -517,7 +525,10 @@ const FlightListContainer = ({
         return prev.filter((id) => id !== flightId);
       }
       if (prev.length >= 3) {
-        alert('Chỉ được chọn tối đa 3 chuyến bay cùng lúc để so sánh!');
+        notify.warning('Chỉ được chọn tối đa 3 chuyến bay cùng lúc để so sánh', {
+          id: 'max-compare-limit',
+          description: 'Bỏ chọn 1 chuyến bay hiện tại nếu bạn muốn chọn chuyến khác.',
+        });
         return prev;
       }
       return [...prev, flightId];
@@ -530,9 +541,21 @@ const FlightListContainer = ({
     try {
       await chatAPI.saveFlight(conversationId, searchId, flightNumber);
       setSavedFlightNumbers((prev) => (prev.includes(flightNumber) ? prev : [...prev, flightNumber]));
+      notify.success(`Đã lưu chuyến bay ${flightNumber}`, {
+        id: `save-flight-${flightNumber}`,
+        action: onOpenSavedFlights
+          ? {
+              label: 'Xem vé đã lưu',
+              onClick: onOpenSavedFlights,
+            }
+          : undefined,
+      });
     } catch (error) {
       console.error('Lỗi khi lưu vé:', error);
-      alert('Có lỗi xảy ra khi lưu vé, vui lòng thử lại.');
+      notify.error('Không thể lưu chuyến bay', {
+        id: 'save-flight-error',
+        description: 'Vui lòng thử lại sau ít phút.',
+      });
     }
   };
 
@@ -586,11 +609,26 @@ const FlightListContainer = ({
       );
 
       setSavedFlightNumbers((prev) => [...new Set([...prev, ...newlySaved])]);
-      alert(`Đã lưu thành công ${selectedFlights.length} vé vào danh sách yêu thích!`);
+      const titleText =
+        newlySaved.length === 1
+          ? `Đã lưu chuyến bay ${newlySaved[0]}`
+          : `Đã lưu ${selectedFlights.length} chuyến bay vào danh sách yêu thích`;
+      notify.success(titleText, {
+        id: 'save-selected-flights',
+        action: onOpenSavedFlights
+          ? {
+              label: 'Xem vé đã lưu',
+              onClick: onOpenSavedFlights,
+            }
+          : undefined,
+      });
       setSelectedFlights([]);
     } catch (error) {
       console.error('Lỗi khi lưu vé:', error);
-      alert('Có lỗi xảy ra khi lưu vé, vui lòng thử lại.');
+      notify.error('Không thể lưu các chuyến bay đã chọn', {
+        id: 'save-selected-flights-error',
+        description: 'Vui lòng thử lại sau ít phút.',
+      });
     }
   };
 

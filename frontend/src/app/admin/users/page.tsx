@@ -7,6 +7,7 @@ import type { AdminUserRow, AuditRow, Page } from '@/types/Admin';
 import { useAuth } from '@/context/AuthContext';
 import { fmtDateTime, fmtInt } from '@/components/admin/format';
 import CustomSelect from '@/components/ui/CustomSelect';
+import { notify } from '@/lib/notify';
 
 const ACTION_LABELS: Record<string, string> = {
   'pii.reveal': 'Xem dữ liệu cá nhân',
@@ -37,9 +38,12 @@ export default function UsersPage() {
     try {
       await adminAPI.patchUser(u.id, body);
       setMsg('');
+      notify.success(`Đã ${what}`);
       loadUsers();
     } catch (e) {
-      setMsg(errorText(e));
+      const err = errorText(e);
+      setMsg(err);
+      notify.error('Không thể cập nhật người dùng', { description: err });
     }
   };
 

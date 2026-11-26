@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import AppShell from '@/components/AppShell';
+import AppToaster from '@/components/ui/AppToaster';
 
 import { Inter, Lora, Fira_Code } from 'next/font/google';
 
@@ -46,6 +47,7 @@ export default function RootLayout({
       <body suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <AuthProvider>
           <AppShell>{children}</AppShell>
+          <AppToaster />
         </AuthProvider>
       </body>
     </html>

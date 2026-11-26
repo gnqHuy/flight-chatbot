@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { chatAPI } from '@/services/chatAPI';
+import { notify } from '@/lib/notify';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,14 +29,22 @@ export default function FeedbackBar({ conversationId, messageId, initial }: Prop
         setRating(null);
         setAskComment(false);
         await chatAPI.clearFeedback(conversationId, messageId);
+        notify.info('Đã bỏ đánh giá câu trả lời', { id: `fb-${messageId}` });
       } else {
         setRating(value);
         setAskComment(value === -1 && note === undefined);
         await chatAPI.setFeedback(conversationId, messageId, value, note);
+        if (value === 1 || note !== undefined) {
+          notify.success('Cảm ơn bạn đã gửi đánh giá!', { id: `fb-${messageId}` });
+        }
       }
     } catch {
       setRating(prev);
       setError('Không gửi được đánh giá. Vui lòng thử lại.');
+      notify.error('Không gửi được đánh giá', {
+        id: `fb-err-${messageId}`,
+        description: 'Vui lòng kiểm tra kết nối và thử lại.',
+      });
     } finally {
       setBusy(false);
     }

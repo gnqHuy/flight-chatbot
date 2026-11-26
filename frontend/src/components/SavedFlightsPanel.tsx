@@ -5,6 +5,7 @@ import { X, Heart } from 'lucide-react';
 import { FlightOffer } from '@/types/FlightOffer';
 import { chatAPI } from '@/services/chatAPI';
 import { useAuth, AUTH_RESET_EVENT } from '@/context/AuthContext';
+import { notify } from '@/lib/notify';
 import FlightOfferCard from './FlightOfferCard';
 
 type Props = {
@@ -58,8 +59,11 @@ export default function SavedFlightsPanel({ isOpen, onClose, conversationId, onA
 
   const handleRemoveFlight = (indexToRemove: number, flight: FlightOffer) => {
     setFlights((prev) => prev.filter((_, idx) => idx !== indexToRemove));
-    // Thử gọi API xóa nếu backend có hỗ trợ DELETE /flights/saved, nếu chưa có vẫn cập nhật mượt trên phiên hiện tại
     const fNum = flight.itineraries?.[0]?.flightNumber;
+    notify.info(fNum ? `Đã bỏ lưu chuyến bay ${fNum}` : 'Đã bỏ lưu chuyến bay', {
+      id: `unsave-flight-${fNum || indexToRemove}`,
+    });
+    // Thử gọi API xóa nếu backend có hỗ trợ DELETE /flights/saved, nếu chưa có vẫn cập nhật mượt trên phiên hiện tại
     if (conversationId && fNum && typeof (chatAPI as any).removeSavedFlight === 'function') {
       (chatAPI as any).removeSavedFlight(conversationId, fNum).catch(() => {});
     }
