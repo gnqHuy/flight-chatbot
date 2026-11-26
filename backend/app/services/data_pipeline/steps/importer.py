@@ -1,12 +1,15 @@
 """
-Bước 1 — Lưu danh sách URL đã crawl + phân loại (category) vào bảng crawler_urls.
+Bước 1 — Lưu danh sách URL đã chốt vào bảng crawler_urls.
 
-Đọc thẳng crawler_logs/{HÃNG}_all.jsonl (danh sách URL tìm được), phân loại bằng phần 2 của file này
-trong bộ nhớ rồi upsert theo URL (UNIQUE). Chạy lại an toàn: đổi luật phân loại rồi import lại là DB cập nhật.
-jsonl do crawler ngoài repo tạo. Ghi: crawler_urls (thêm / cập nhật / tắt URL không còn trong danh sách — trừ
-khuyến mãi).
+Đọc data/kb/crawl/final_urls_{HÃNG}.jsonl (scripts/kb/build_final_urls; category, tier, orphan, source lấy THẲNG từ file,
+không phân loại lại) rồi upsert theo URL (UNIQUE). Chạy lại an toàn. Thiếu file → lỗi, không lặng lẽ quay về danh sách
+cũ crawler_logs (import nhầm sẽ bật lại hàng nghìn URL đã bỏ).
+Ghi: crawler_urls (thêm / cập nhật / tắt URL không còn trong danh sách — trừ khuyến mãi).
 
-Phần 2 — Phân loại (category) các trang đã crawl → biết trang nào là chính sách, dịch vụ, khuyến mãi, cẩm nang...
+Phần 2 — Phân loại (category) theo URL + tiêu đề: dùng khi DỰNG danh sách (scripts/kb/discover_rules) và thêm URL tay,
+import không gọi. Các hàm đọc crawler_logs (load, category_rows…) giữ cho công cụ cũ.
+
+Phân loại các trang đã crawl → biết trang nào là chính sách, dịch vụ, khuyến mãi, cẩm nang...
 
 Không cần crawl lại: đọc crawler_logs/{HÃNG}_all.jsonl (url, title, h1, …). Chỉ dựa vào URL + tiêu đề.
 
@@ -42,7 +45,7 @@ from app.database.models.airline import Airline
 from app.database.models.crawler_url import CrawlerUrl
 from app.services.data_pipeline.airlines.base import AirlineAdapter
 from app.services.data_pipeline.airlines.registry import get_adapter
-from app.services.data_pipeline.config import CRAWLER_LOG_DIR
+from app.services.data_pipeline.config import CRAWLER_LOG_DIR, FINAL_URLS_DIR
 from app.services.data_pipeline.options import PipelineOptions
 
 logger = logging.getLogger(__name__)
@@ -61,10 +64,8 @@ def _import_airline(session: Session, code: str, now: datetime) -> dict:
     if not airline:
         raise RuntimeError(f"Chưa có hãng {code} trong bảng airlines — thêm ở trang admin Hãng bay")
     # khuyến mãi đi luồng riêng (run promo, lấy từ trang danh sách) → bỏ khỏi luồng chính
-    rows = _without_promotions(code, category_rows(code))
-    origin = Counter(row["origin"] for row in rows)
-    active_origin = Counter(row["origin"] for row in rows
-                            if (row.get("category") or "review") not in INACTIVE_CATEGORIES)
+    rows = _without_promotions(code, final_rows(code))
+    source = Counter(row["source"] for row in rows)
 
     existing = {url_row.url: url_row
                 for url_row in session.exec(select(CrawlerUrl).where(CrawlerUrl.airline_id == airline.id))}
@@ -75,8 +76,19 @@ def _import_airline(session: Session, code: str, now: datetime) -> dict:
     session.commit()
     logger.info("[import] %s: %d URL → thêm %d, cập nhật %d, tắt %d (bảng crawler_urls)", code, len(rows), added,
                 updated, deactivated)
-    return {"rows": len(rows), "added": added, "updated": updated, "deactivated": deactivated,
-            "origin": dict(origin), "active_origin": dict(active_origin)}
+    return {"rows": len(rows), "added": added, "updated": updated, "deactivated": deactivated, "source": dict(source)}
+
+
+def final_rows(code: str) -> list[dict]:
+    """Danh sách URL chốt của 1 hãng → {url, category, title, tier, orphan, source}."""
+    path = f"{FINAL_URLS_DIR}/final_urls_{code}.jsonl"
+    try:
+        with open(path, encoding="utf-8") as file:
+            items = [json.loads(line) for line in file if line.strip()]
+    except FileNotFoundError as error:
+        raise RuntimeError(f"Chưa có {path} — chạy: python -m scripts.kb.build_final_urls") from error
+    return [{"url": item["url"], "category": item["category"], "title": item.get("h1") or item.get("title") or "",
+             "tier": item["tier"], "orphan": bool(item["orphan"]), "source": item["source"]} for item in items]
 
 
 def _without_promotions(code: str, rows: list[dict]) -> list[dict]:
@@ -116,6 +128,7 @@ def _url_fields(url: str, row: dict) -> dict:
         "title": (row.get("title") or "").strip() or None,
         "kind": "document" if DOC_EXT.search(url.split("?")[0]) else "page",
         "is_active": category not in INACTIVE_CATEGORIES,
+        "tier": row["tier"], "orphan": row["orphan"], "source": row["source"],
     }
 
 

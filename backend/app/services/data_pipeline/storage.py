@@ -1,5 +1,6 @@
 """
 File HTML gốc đã tải: {KB_DIR}/raw/{HÃNG}/{sha1(url)[:20]}.{ext}.gz
+Ảnh nội dung của trang ít chữ: {KB_DIR}/raw/images/<sha1 nội dung>.<ext> + danh sách {…}/{HÃNG}/<mã>.images.json
 
 Dùng chung cho fetch (ghi), extract (đọc), luồng khuyến mãi (ghi HTML popup).
 Tách khỏi fetcher để extractor đọc file mà không phải import fetcher (trước đây fetcher ↔ extractor import vòng).
@@ -16,6 +17,7 @@ Không commit trừ add_urls (người gọi tự commit — script FAQ ghi nhi�
 """
 import gzip
 import hashlib
+import json
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -49,6 +51,37 @@ def write_raw(path: str, data: bytes) -> None:
     with gzip.open(tmp, "wb", compresslevel=6) as f:
         f.write(data)
     os.replace(tmp, path)
+
+
+def images_path(code: str, url: str) -> str:
+    """Danh sách ảnh của 1 trang (cạnh file HTML). File riêng, không thêm cột DB."""
+    return raw_path(code, url, "html").replace(".html.gz", ".images.json")
+
+
+def write_image(data: bytes, extension: str) -> str:
+    """Ghi ảnh theo sha1 nội dung (ảnh dùng ở nhiều trang chỉ lưu 1 lần) → đường dẫn tương đối."""
+    path = os.path.join(KB_DIR, "raw", "images", f"{hashlib.sha1(data).hexdigest()}.{extension}")
+    if not os.path.exists(path):
+        _write_bytes(path, data)
+    return path
+
+
+def write_image_list(code: str, url: str, images: list[dict]) -> None:
+    """Ghi danh sách ảnh của trang; mục tài liệu tải tay (type "pdf" — scripts/kb/fetch_manual) giữ nguyên."""
+    try:
+        with open(images_path(code, url), encoding="utf-8") as file:
+            kept = [entry for entry in json.load(file) if entry.get("type") == "pdf"]
+    except FileNotFoundError:
+        kept = []
+    images = kept + images
+    _write_bytes(images_path(code, url), json.dumps(images, ensure_ascii=False, indent=1).encode("utf-8"))
+
+
+def _write_bytes(path: str, data: bytes) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "wb") as file:
+        file.write(data)
+    os.replace(path + ".tmp", path)
 
 # ════ Thao tác TAY trên URL (admin / script) ══════════════════════════════════════════════════════════════════════════
 

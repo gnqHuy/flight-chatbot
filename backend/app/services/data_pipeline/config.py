@@ -2,7 +2,8 @@
 import os
 
 KB_DIR = os.getenv("KB_DIR", "kb_data")                  # HTML gốc (.gz) lưu ở đây
-CRAWLER_LOG_DIR = os.getenv("CRAWLER_LOG_DIR", "crawler_logs")
+CRAWLER_LOG_DIR = os.getenv("CRAWLER_LOG_DIR", "crawler_logs")   # danh sách URL cũ (trước 25/11/2026), import không đọc nữa
+FINAL_URLS_DIR = os.getenv("KB_FINAL_URLS_DIR", "data/kb/crawl")  # final_urls_{HÃNG}.jsonl (scripts/kb/build_final_urls)
 
 AIRLINES = {
     "VN": {"name": "Vietnam Airlines", "website_url": "https://www.vietnamairlines.com", "hotline": "1900 1100"},
@@ -20,14 +21,17 @@ CATEGORY_LABEL = {"policy": "Chính sách", "service": "Dịch vụ & hướng d
 SCOPE_LABEL = {"domestic": "nội địa", "international": "quốc tế", "both": "nội địa + quốc tế", "unknown": ""}
 
 # ── fetch ──
-FETCH_CONCURRENCY = {"VN": 2, "VJ": 2}                   # VN có WAF → chậm
-FETCH_DELAY_S = {"VN": 1.0, "VJ": 0.5}
+FETCH_CONCURRENCY = {"VN": 1, "VJ": 1}                   # mỗi hãng 1 trang một lúc (các hãng chạy song song)
+FETCH_DELAY_S = {"VN": 2.0, "VJ": 2.0}
 FETCH_TIMEOUT_S = 25
 STATIC_MIN_TEXT = 600                                     # HTML tĩnh ít chữ hơn → mở lại bằng trình duyệt
+FETCH_RETRY_WAITS_S = (5.0, 20.0)                        # lỗi mạng / quá giờ / 5xx: thử lại 2 lần, giãn dần
+MAX_NETWORK_ERRORS = 4                                   # trang lỗi mạng liên tiếp của 1 hãng → dừng hãng đó
 MAX_EXPAND_CLICKS = 40                                    # số accordion tối đa bấm mở / trang
+# tự giới thiệu thật, không giả Chrome: hãng muốn chặn bot thì ta dừng (403 / 429 / captcha → dừng hãng, steps/fetcher)
+USER_AGENT = "Mozilla/5.0 (compatible; kb-discover/1.0)"
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                  "Chrome/130.0 Safari/537.36",
+    "User-Agent": USER_AGENT,
     "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.6",
 }
 

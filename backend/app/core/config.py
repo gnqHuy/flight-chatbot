@@ -59,10 +59,6 @@ RAG_RERANK_WITH_TITLE = get_env("RAG_RERANK_WITH_TITLE", default="1").strip() ==
 RAG_RERANK_MAX_LEN = int(get_env("RAG_RERANK_MAX_LEN", default="512"))
 RAG_RERANK_FP16 = get_env("RAG_RERANK_FP16", default="1").strip() == "1"
 RAG_RERANK_BATCH = int(get_env("RAG_RERANK_BATCH", default="32"))
-# khôi phục dấu câu hỏi chính sách gõ không dấu trước khi tìm (rag/retrieval.restore_accents): eval oracle dev 24/11/2026
-# — câu không dấu viết lại có dấu: Recall@10 0.08 → 0.75. Quá thời gian / lỗi → tìm bằng câu gốc (không chặn lượt chat)
-QUERY_ACCENT_MODEL = get_env("QUERY_ACCENT_MODEL", default="gpt-4.1-mini")
-QUERY_ACCENT_TIMEOUT = float(get_env("QUERY_ACCENT_TIMEOUT", default="3"))    # giây
 RAG_MAX_PER_URL = int(get_env("RAG_MAX_PER_URL", default="3"))           # 1 trang không chiếm hết top (fare-* dài)
 RAG_CONTEXT_MAX_TOKENS = int(get_env("RAG_CONTEXT_MAX_TOKENS", default="6000"))   # cắt context theo thứ tự rerank
 # 2 chunk giống nhau ≥ tỉ lệ này (sau chuẩn hoá khoảng trắng / dấu câu) → giữ 1 (vd trang fare-…-eco và …-eco-popup).

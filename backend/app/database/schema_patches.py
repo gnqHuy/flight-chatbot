@@ -26,6 +26,11 @@ PIPELINE_COLUMNS = {
         "locked_by": "UUID",
         "locked_at": "TIMESTAMPTZ",
     },
+    "crawler_urls": {                       # giai đoạn C (25/11/2026): danh sách URL chốt final_urls_*.jsonl
+        "tier": "SMALLINT",
+        "orphan": "BOOLEAN NOT NULL DEFAULT false",
+        "source": "VARCHAR(20)",
+    },
     "flight_promotions": {                  # Admin đợt 2: sửa tay + ẩn khuyến mãi
         "manual_overrides": "JSONB NOT NULL DEFAULT '{}'::jsonb",
         "hidden": "BOOLEAN NOT NULL DEFAULT false",

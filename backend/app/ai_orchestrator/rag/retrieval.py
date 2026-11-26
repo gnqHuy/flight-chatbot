@@ -28,8 +28,6 @@ import asyncio
 import logging
 import math
 import re
-import time
-import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -42,7 +40,7 @@ from sqlmodel import Session, select
 
 from app.ai_orchestrator.rag.embeddings import aembed_query, arerank
 from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES, hybrid_search
-from app.core import config, llm_setup
+from app.core import config
 from app.core.constants import SUPPORTED_AIRLINES, ContextTag, now, now_str
 from app.database.database import engine
 from app.database.models.flight_promotion import FlightPromotion
@@ -58,12 +56,6 @@ NON_WORD = re.compile(r"[\W_]+")             # chuẩn hoá trước khi so trù
 NUMBER = re.compile(r"\d+")
 CATEGORY_NOTE = {"notice": "thông báo", "travel_tip": "cẩm nang", "service": "dịch vụ/FAQ", "loyalty": "hội viên",
                  "airport_guide": "sân bay"}
-# ── khôi phục dấu câu hỏi (restore_accents) ──
-WORD = re.compile(r"\w+")
-ACCENT_MIN_WORDS = 3             # câu quá ngắn ("vj", "hành lý vn") không đáng gọi LLM
-ACCENT_MAX_MARKED_RATIO = 0.10   # < 10 % số từ có dấu → coi là gõ không dấu (câu có dấu thường > 50 %)
-ACCENT_MIN_SIMILARITY = 0.8      # bỏ dấu đầu ra so với câu gốc — thấp hơn = model đã trả lời / viết khác câu
-ACCENT_PROMPT = "Thêm dấu tiếng Việt cho câu sau, giữ nguyên ý, không trả lời, chỉ in câu đã sửa: {question}"
 # ── khuyến mãi ── (số ứng viên dùng chung RetrievalSettings.candidates)
 PROMO_TOP_K = 5              # số chương trình đưa vào context / thẻ — KHÔNG theo RAG_TOP_K (10 thẻ khuyến mãi là quá nhiều)
 PROMO_CARD_SECTION = "Thông tin chương trình"     # chunk thẻ tóm tắt do chunker dựng — không lặp lại ở "Chi tiết"
@@ -176,66 +168,13 @@ async def retrieve(query: str, categories: list[str], airlines: list[str], scope
     """categories == ["promotion"] → luồng khuyến mãi; còn lại → luồng chính sách (scope chỉ dùng ở đây).
     top_k (playground) ghi đè settings.top_k; luồng khuyến mãi chỉ đổi số chương trình khi truyền top_k.
     question (chính sách): câu ghi ở dòng "CÂU HỎI:" của context cho final response khi khác câu dùng để TÌM `query`
-    (node policy tìm bằng câu đã thêm dấu — restore_accents — nhưng final response vẫn thấy câu gốc của khách)."""
+    (node policy tìm bằng query_context model extract viết lại có dấu, final response vẫn thấy câu gốc của khách)."""
     settings = settings or current_settings()
     if list(categories) == PROMO_CATEGORIES:
         return await _retrieve_promotions(query, airlines, top_k or PROMO_TOP_K, settings)
     if top_k:
         settings = replace(settings, top_k=top_k)
     return await _retrieve_policy(query, list(categories), airlines, scope, settings, question or query)
-
-
-# ── khôi phục dấu câu hỏi (trước khi tìm) ──────────────────────────────────────────────────────────────────────
-
-async def restore_accents(text: str) -> str:
-    """Câu gõ không dấu (needs_accent_restore) → nhờ accent_llm thêm dấu; câu có dấu / lỗi / quá giờ / đầu ra bất thường
-    → trả nguyên câu gốc. Chỉ dùng để TÌM (embed, BM25, rerank): bản đo oracle dev 24/11/2026 — câu không dấu viết lại
-    có dấu Recall@10 0.08 → 0.75 (sparse / reranker gần như không khớp được chữ bỏ dấu)."""
-    if not needs_accent_restore(text):
-        return text
-    started = time.perf_counter()
-    try:
-        restored = await asyncio.wait_for(ask_accent_model(text), timeout=config.QUERY_ACCENT_TIMEOUT)
-    except Exception as error:  # noqa: BLE001 — mọi lỗi (timeout, mạng, API) → tìm bằng câu gốc, không chặn lượt chat
-        logger.warning("Thêm dấu câu hỏi lỗi (%s) → dùng câu gốc", type(error).__name__)
-        return text
-    if not _plausible_restoration(text, restored):
-        logger.warning("Thêm dấu câu hỏi: đầu ra bất thường %r → dùng câu gốc", restored[:200])
-        return text
-    logger.info("Thêm dấu câu hỏi (%d ms): %r → %r", (time.perf_counter() - started) * 1000, text, restored)
-    return restored
-
-
-def needs_accent_restore(text: str) -> bool:
-    """≥ ACCENT_MIN_WORDS từ và < ACCENT_MAX_MARKED_RATIO số từ có dấu tiếng Việt (gồm "đ") → câu gõ không dấu."""
-    words = WORD.findall(text or "")
-    if len(words) < ACCENT_MIN_WORDS:
-        return False
-    marked = sum(1 for word in words if _has_vietnamese_mark(word))
-    return marked / len(words) < ACCENT_MAX_MARKED_RATIO
-
-
-async def ask_accent_model(text: str) -> str:
-    """1 lần gọi accent_llm (gọi qua tên module — test thay hàm này)."""
-    message = await llm_setup.accent_llm.ainvoke(ACCENT_PROMPT.format(question=text))
-    return (message.content or "").strip().strip('"“”').strip()
-
-
-def _has_vietnamese_mark(word: str) -> bool:
-    lowered = word.lower()
-    return "đ" in lowered or any(unicodedata.category(char) == "Mn" for char in unicodedata.normalize("NFD", lowered))
-
-
-def _plausible_restoration(original: str, restored: str) -> bool:
-    """Đầu ra phải là CÙNG câu đã thêm dấu: bỏ dấu đi gần giống câu gốc (model trả lời câu hỏi / thêm ý → loại)."""
-    if not restored:
-        return False
-    return SequenceMatcher(None, _strip_marks(original), _strip_marks(restored)).ratio() >= ACCENT_MIN_SIMILARITY
-
-
-def _strip_marks(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
-    return " ".join("".join(char for char in decomposed if unicodedata.category(char) != "Mn").split())
 
 
 # ── chính sách ────────────────────────────────────────────────────────────────────────────────────────────────

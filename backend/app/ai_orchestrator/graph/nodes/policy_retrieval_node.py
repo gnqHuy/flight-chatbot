@@ -28,6 +28,8 @@ tìm vé (turn_facts.search_view found) → thêm phần [THÔNG TIN CHUYẾN KH
 """
 
 import logging
+import re
+import unicodedata
 from dataclasses import asdict
 
 from app.ai_orchestrator.graph import turn_facts
@@ -64,38 +66,57 @@ def _target_airlines(task, state: ChatState) -> list[str]:
     return airlines or list(SUPPORTED_AIRLINES)
 
 
-def build_query(task, state: ChatState, query_context: str | None = None) -> str:
-    """task.query_context (LLM đã tách khỏi câu nhiều ý), thêm topic_keyword phía trước nếu có.
-    query_context: bản đã thêm dấu (retrieval.restore_accents) thay cho task.query_context khi dựng câu để TÌM."""
-    query = query_context or question_text(task, state)
+def build_query(task, state: ChatState) -> str:
+    """Câu để TÌM: task.query_context (LLM đã tách khỏi câu nhiều ý, khách gõ không dấu thì model extract viết lại có dấu),
+    thêm topic_keyword phía trước nếu có."""
+    return _with_topic(task, question_text(task, state))
+
+
+def build_question(task, state: ChatState) -> str:
+    """Dòng "CÂU HỎI:" của context (final response đọc): như build_query nhưng giữ CÂU GỐC khách gõ — model extract có thể
+    viết sai dấu / đổi từ khi viết lại."""
+    return _with_topic(task, original_question(task, state))
+
+
+def _with_topic(task, text: str) -> str:
     if task and task.entities and task.entities.topic_keyword:
-        query = f"{task.entities.topic_keyword}. {query}"
-    return query
+        return f"{task.entities.topic_keyword}. {text}"
+    return text
 
 
 def question_text(task, state: ChatState) -> str:
     return (task.query_context if task else "") or state.get("user_message", "")
 
 
+def original_question(task, state: ChatState) -> str:
+    """Đoạn của user_message ứng với query_context (so sau bỏ dấu, hoa thường, khoảng trắng). Không tìm thấy (model đổi từ)
+    → cả tin nhắn; không có tin nhắn → query_context."""
+    context = question_text(task, state)
+    message = unicodedata.normalize("NFC", state.get("user_message") or "")
+    if not message.strip():
+        return context
+    # từng ký tự ↔ từng ký tự để vị trí tìm được cắt thẳng trên câu gốc (airports.fold cả câu thì lệch độ dài)
+    plain = "".join((fold(char) or char)[0] for char in message)
+    words = "".join((fold(char) or char)[0] for char in unicodedata.normalize("NFC", context)).split()
+    pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)"
+    match = re.search(pattern, plain) if words else None
+    original = message[match.start():match.end()] if match else message
+    return " ".join(original.split())                # 1 dòng: policy_by_airline đọc context theo dòng
+
+
 async def policy_retrieval_node(state: ChatState) -> dict:
     task = _current_task(state)
     remaining = consume_task(state.get("tasks"), ChatIntent.POLICY_QUESTION)
-    question = question_text(task, state)
-    # câu gõ không dấu → thêm dấu chỉ để TÌM; dòng "CÂU HỎI:" của context (final response đọc) giữ câu gốc của khách.
-    # topic_keyword không cần: model extract đã viết có dấu
-    restored = await retrieval.restore_accents(question)
-    query = build_query(task, state, restored)
+    query = build_query(task, state)
     # gọi qua tên module: test thay retrieval.retrieve / hybrid_search / arerank bằng hàm giả
     result = await retrieval.retrieve(query, POLICY_CATEGORIES, _target_airlines(task, state), detect_scope(query),
-                                      question=build_query(task, state))
+                                      question=build_question(task, state))
     output = {"node_results": [result.context], "tasks": remaining}
     asked = asked_flight_context(task, state)
     if asked:
         output["node_results"].append(asked)
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
-        if restored != question:                    # tab Trace: thấy câu đã dùng để tìm
-            output["_trace"]["accent_restored_query"] = restored
     if result.status == "ok" and result.refs:
         output["policy_sources"] = [asdict(ref) for ref in result.refs]
     return output

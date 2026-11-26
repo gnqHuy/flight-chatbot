@@ -1,5 +1,5 @@
 """
-crawler_urls — danh sách URL đã crawl + loại trang (category), nạp từ crawler_logs/{HÃNG}_all.jsonl.
+crawler_urls — danh sách URL đã chốt + loại trang (category), nạp từ data/kb/crawl/final_urls_{HÃNG}.jsonl.
 
 1 dòng / URL (UNIQUE url). Trang bị loại vẫn giữ lại với is_active=false (category = exclude / review, hoặc không còn trong danh sách).
 """
@@ -29,6 +29,9 @@ class CrawlerUrl(SQLModel, table=True):
     category: str = Field(default="policy", max_length=30, index=True)   # UrlCategory
     title: Optional[str] = Field(default=None, sa_column=Column(Text))
     is_active: bool = Field(default=True, index=True)
+    tier: Optional[int] = Field(default=None)                        # tầng ưu tiên (config.CATEGORY_PRIORITY); khuyến mãi: None
+    orphan: bool = Field(default=False, sa_column_kwargs={"server_default": "false"})   # không trang nào dẫn link tới
+    source: Optional[str] = Field(default=None, max_length=20)       # discover | old | manual
 
     last_crawled_at: Optional[datetime] = Field(default=None, sa_column=Column(TIMESTAMP(timezone=True)))
     created_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))

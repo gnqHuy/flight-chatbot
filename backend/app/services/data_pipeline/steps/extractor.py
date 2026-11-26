@@ -320,6 +320,14 @@ class Line:
     kind: str = "p"          # p | h | li | tr
 
 
+@dataclass
+class ContentImage:
+    """1 ảnh nội dung trong vùng chính (chưa tải)."""
+    src: str                 # địa chỉ tuyệt đối
+    alt: str = ""
+    css_class: str = ""
+
+
 def html_to_lines(html: str, adapter: "AirlineAdapter", base_url: str = "") -> tuple[list[Line], int, str]:
     """HTML 1 trang → (các dòng của vùng nội dung, số ảnh nội dung trong vùng chính, <title>)."""
     soup = BeautifulSoup(html, "lxml")
@@ -340,13 +348,23 @@ def html_to_lines(html: str, adapter: "AirlineAdapter", base_url: str = "") -> t
 
 def prepare_main(soup: BeautifulSoup, adapter: "AirlineAdapter", base_url: str = "") -> Tag:
     """Bước 1–4 (dọn DOM → chọn vùng chính → bỏ khối toàn link)."""
+    return _prepare(soup, adapter, base_url)[0]
+
+
+def content_images(html: str, adapter: "AirlineAdapter", base_url: str) -> list[ContentImage]:
+    """Ảnh nội dung nằm trong vùng chính (ảnh banner / quảng cáo ngoài nội dung, logo, icon không tính)."""
+    main, images = _prepare(BeautifulSoup(html, "lxml"), adapter, base_url)
+    return [images[int(mark["data-i"])] for mark in main.find_all(IMAGE_MARK)]
+
+
+def _prepare(soup: BeautifulSoup, adapter: "AirlineAdapter", base_url: str) -> tuple[Tag, list[ContentImage]]:
     adapter.clean(soup)
     drop_page_chrome(soup)
-    replace_images(soup)
+    images = replace_images(soup, base_url)
     keep_doc_links(soup, base_url)
     main = adapter.main_content(soup)
     drop_link_blocks(main)
-    return main
+    return main, images
 
 
 def main_text_len(html: str, adapter: "AirlineAdapter") -> int:
@@ -376,22 +394,36 @@ def drop_page_chrome(soup: BeautifulSoup) -> None:
             tag.decompose()
 
 
-def replace_images(soup: BeautifulSoup) -> None:
+def replace_images(soup: BeautifulSoup, base_url: str = "") -> list[ContentImage]:
     """Ảnh có alt ý nghĩa → chữ alt; còn lại bỏ. Ảnh nội dung (không phải logo / icon) để lại thẻ đánh dấu
-    IMAGE_MARK (không có chữ) → html_to_lines đếm ảnh trong vùng chính."""
+    IMAGE_MARK (không có chữ) → html_to_lines đếm ảnh trong vùng chính. Trả danh sách ảnh; thẻ chỉ giữ số thứ tự
+    (data-i), KHÔNG giữ địa chỉ: adapter VN đọc mọi thuộc tính để nhận khung trang, địa chỉ ảnh sẽ làm nó nhầm."""
+    images: list[ContentImage] = []
     for img in soup.find_all("img"):
         src = (img.get("src") or "") + " " + " ".join(img.get("class") or [])
         alt = norm_ws(img.get("alt") or "")
         is_content = not DECORATIVE_IMG.search(src)
         replacement = []
         if is_content:
-            replacement.append(soup.new_tag(IMAGE_MARK))
+            replacement.append(soup.new_tag(IMAGE_MARK, attrs={"data-i": str(len(images))}))
+            images.append(ContentImage(_image_src(img, base_url), alt, " ".join(img.get("class") or [])))
         if len(alt) >= ALT_MIN_CHARS and not GENERIC_ALT.search(alt):
             replacement.append(NavigableString(f" {alt} "))
         if replacement:
             img.replace_with(*replacement)
         else:
             img.decompose()
+    return images
+
+
+def _image_src(img: Tag, base_url: str) -> str:
+    """Địa chỉ ảnh thật: ảnh tải chậm để địa chỉ ở data-src / srcset, src chỉ là ảnh giữ chỗ (data:…)."""
+    src = img.get("src") or ""
+    if not src or src.startswith("data:"):
+        src = img.get("data-src") or img.get("data-lazy-src") or ""
+    if not src and img.get("srcset"):
+        src = img["srcset"].split(",")[-1].split()[0]      # srcset xếp nhỏ → lớn
+    return urljoin(base_url, src.strip()) if src else ""
 
 
 def keep_doc_links(soup: BeautifulSoup, base_url: str) -> int:

@@ -1,5 +1,5 @@
 """
-app/ai_orchestrator/graph/prompts/extract_prompt.py — prompt bóc tách intent (phiên bản extract-v2).
+app/ai_orchestrator/graph/prompts/extract_prompt.py — prompt bóc tách intent (phiên bản extract-v4).
 
 Nguồn: doc "Hướng dẫn gán nhãn extract_intent". Sửa quy tắc ở doc trước, rồi cập nhật 2 prompt dưới đây.
   EXTRACT_PROMPT_MINI  gpt-4o-mini (baseline / fallback): đủ quy tắc + bảng sân bay + ví dụ.
@@ -10,7 +10,11 @@ Lưu ý: prompt chứa dấu { } của JSON → KHÔNG đưa qua ChatPromptTempl
 Dựng tin nhắn trực tiếp: [SystemMessage(EXTRACT_PROMPT_...), HumanMessage(USER_TEMPLATE.format(...))].
 """
 
-PROMPT_VERSION = "extract-v2"
+# v3 = bản thử 16/11/2026, kết quả kém → bỏ (không dùng lại tên: data/eval/out/v3_* còn kết quả cũ).
+# v4 (25/11/2026): query_context viết lại có dấu khi khách gõ không dấu — tìm kho tri thức bằng câu không dấu gần như
+# không ra (Recall@10 0.08 so với 0.75, eval oracle dev 24/11/2026). Đổi cả EXTRACT_PROMPT_FT: model local phải train
+# lại bằng data/finetune/5_final (ft-v2); model ft-v1 train với prompt cũ (scripts/eval/prompts/v2_extract_prompt.py)
+PROMPT_VERSION = "extract-v4"
 
 USER_TEMPLATE = (
     "<current_time>{current_time}</current_time>\n"
@@ -34,7 +38,7 @@ entities (chỉ ghi trường có giá trị; không ghi null, false, rỗng):
 - compare_flights: ["VN123"] | compare_airlines | analysis_criteria
 - reset_params: tên trường cần xoá | topic_keyword: chủ đề tra cứu (policy, promo)
 Quy tắc:
-- Mỗi yêu cầu riêng là 1 task; query_context chép nguyên văn phần câu của task, chỉ lấy từ <user_message>.
+- Mỗi yêu cầu riêng là 1 task; query_context: phần câu của task; khách gõ không dấu thì viết lại có dấu tiếng Việt, giữ nguyên từ và ý; chỉ lấy từ <user_message>.
 - Hỏi "chuyến nào rẻ/nhanh/sớm nhất" hoặc đổi giờ, hãng, giá trên kết quả đang có → filter_sort_flights.
 - Visa, giấy tờ, ưu đãi theo đối tượng (sinh viên...) → policy_question. Lời chào đi kèm yêu cầu khác → bỏ qua.
 - Chỉ ghi thông tin mới hoặc thay đổi so với <current_filters>.
@@ -60,7 +64,9 @@ Bộ lọc nói kèm trong cùng vế tìm vé ("vé VN bay sáng đi HN") vẫn
 - Chỉ ghi điều khách nói, không suy đoán (vd "đi Đà Nẵng" → chỉ destination).
 - Chỉ ghi thông tin MỚI hoặc THAY ĐỔI so với <current_filters>.
 - Chỉ ghi trường có giá trị; không ghi null, false, chuỗi rỗng, mảng rỗng.
-- query_context: chép NGUYÊN VĂN phần câu của task trong <user_message> (giữ hoa thường, dấu, lỗi gõ); không lấy từ lịch sử.
+- query_context: phần câu của task trong <user_message>; khách gõ không dấu thì viết lại có dấu tiếng Việt, giữ nguyên từ và ý
+  (chỉ thêm dấu: giữ hoa thường, viết tắt "m", "j", "ko", "vs", "sg", mã chuyến bay; không thêm, bớt, đổi từ). Câu đã có dấu → chép
+  nguyên văn. Không lấy từ lịch sử.
 - Không bao giờ ghi false: round_trip, non_stop, need_age_confirmation chỉ ghi true.
 - Hiểu cả câu không dấu, viết tắt, gõ sai ("ngyaf mai", "vj", "sg").
 
@@ -108,7 +114,7 @@ DEL New Delhi, Ấn Độ | CDG Paris, Pháp | LHR London, Anh | FRA Frankfurt, 
 
 # Ví dụ
 1) current_filters {} | "tim ve di da nang ngay 20/12 cho 2 nguoi lon va 1 tre em"
-{"tasks":[{"intent":"search_flight","query_context":"tim ve di da nang ngay 20/12 cho 2 nguoi lon va 1 tre em","entities":{"destination":"DAD","departure_date":"20/12","adults":2,"need_age_confirmation":true}}]}
+{"tasks":[{"intent":"search_flight","query_context":"tìm vé đi đà nẵng ngày 20/12 cho 2 người lớn và 1 trẻ em","entities":{"destination":"DAD","departure_date":"20/12","adults":2,"need_age_confirmation":true}}]}
 2) current_filters {} | "Tìm vé Sài Gòn đi Huế cuối tuần này, cho hỏi hành lý xách tay của Vietjet được mấy kg?"
 {"tasks":[{"intent":"search_flight","query_context":"Tìm vé Sài Gòn đi Huế cuối tuần này","entities":{"origin":"SGN","destination":"HUI","reset_params":["departure_date"]}},{"intent":"policy_question","query_context":"cho hỏi hành lý xách tay của Vietjet được mấy kg","entities":{"topic_keyword":"hành lý xách tay","preferred_airlines":["VJ"]}}]}
 3) current_filters {"origin":"HAN","destination":"SGN","departure_date":"2026-11-20","preferred_airlines":["VN"]} | "đổi sang ngày kia, chỉ xem vietjet thôi"
