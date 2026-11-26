@@ -1,5 +1,6 @@
 'use client';
 
+import CustomSelect from '@/components/ui/CustomSelect';
 import { presetRange, useAdminFilters } from './useAdminFilters';
 
 const PRESETS = [
@@ -49,16 +50,18 @@ export default function FilterBar({ showAirline = true }: { showAirline?: boolea
         aria-label="Đến ngày"
       />
       {showAirline && (
-        <select
+        <CustomSelect
           value={period.airline || ''}
-          onChange={(e) => set({ airline: e.target.value || undefined })}
-          className="border-border bg-card text-foreground focus:border-primary rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none"
-          aria-label="Hãng"
-        >
-          <option value="">Tất cả hãng</option>
-          <option value="VN">Vietnam Airlines</option>
-          <option value="VJ">Vietjet Air</option>
-        </select>
+          onChange={(val) => set({ airline: val || undefined })}
+          options={[
+            { value: '', label: 'Tất cả hãng' },
+            { value: 'VN', label: 'Vietnam Airlines' },
+            { value: 'VJ', label: 'Vietjet Air' },
+          ]}
+          ariaLabel="Hãng"
+          rounded="xl"
+          highlightActive
+        />
       )}
     </div>
   );

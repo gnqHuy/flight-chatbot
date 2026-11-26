@@ -20,6 +20,7 @@ import {
   fmtInt,
   reviewReasonLabel,
 } from '@/components/admin/format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 const SHORT_CHUNK_CHARS = 100;      // chunk ngắn hơn thường là mảnh tiêu đề / nhãn bị tách lẻ → đánh dấu để soát
 const RERUN_STAGES: RerunStage[] = ['fetch', 'extract', 'format', 'chunk'];
@@ -197,33 +198,25 @@ function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, 
         <Power size={14} /> {trace.url.is_active ? 'Tắt' : 'Bật'}
       </AdminButton>
       <span className="flex items-center gap-1.5">
-        <select
+        <CustomSelect
           value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1.5 text-[13px] outline-none focus:ring-2"
-        >
-          {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          onChange={setCategory}
+          options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
+          ariaLabel="Category"
+          rounded="xl"
+        />
         <AdminButton disabled={busy || category === trace.url.category} onClick={() => onCategory(category)}>
           Đổi category
         </AdminButton>
       </span>
       <span className="flex items-center gap-1.5">
-        <select
+        <CustomSelect<RerunStage>
           value={stage}
-          onChange={(e) => setStage(e.target.value as RerunStage)}
-          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1.5 text-[13px] outline-none focus:ring-2"
-        >
-          {RERUN_STAGES.map((value) => (
-            <option key={value} value={value}>
-              Từ: {STAGE_LABELS[value]}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => setStage(val)}
+          options={RERUN_STAGES.map((value) => ({ value, label: `Từ: ${STAGE_LABELS[value]}` }))}
+          ariaLabel="Chạy lại từ bước"
+          rounded="xl"
+        />
         <AdminButton disabled={busy} onClick={() => onRerun(stage)}>
           <RotateCcw size={14} /> Chạy lại
         </AdminButton>

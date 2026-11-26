@@ -5,6 +5,7 @@ import { adminAPI, errorText } from '@/services/adminAPI';
 import Modal, { AdminButton } from '../Modal';
 import Notice from '../Notice';
 import { CATEGORY_LABELS, PIPELINE_AIRLINES } from '../format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 /** Dán nhiều URL (mỗi dòng 1 URL), chọn hãng + category → thêm vào crawler_urls (trùng thì bỏ qua). */
 export default function AddUrlsModal({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (message: string) => void }) {
@@ -50,32 +51,30 @@ export default function AddUrlsModal({ open, onClose, onAdded }: { open: boolean
       <div className="space-y-3">
         <Notice text={error} />
         <div className="flex flex-wrap gap-3">
-          <label className="text-muted-foreground text-[12px] font-medium">
-            Hãng
-            <select
-              value={airline}
-              onChange={(e) => setAirline(e.target.value)}
-              className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 mt-1 block rounded-xl border px-3 py-1.5 text-[13px] shadow-2xs outline-none focus:ring-2"
-            >
-              {PIPELINE_AIRLINES.map((code) => (
-                <option key={code}>{code}</option>
-              ))}
-            </select>
-          </label>
-          <label className="text-muted-foreground text-[12px] font-medium">
-            Category
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 mt-1 block rounded-xl border px-3 py-1.5 text-[13px] shadow-2xs outline-none focus:ring-2"
-            >
-              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="text-muted-foreground space-y-1 text-[12px] font-medium">
+            <span>Hãng</span>
+            <div>
+              <CustomSelect
+                value={airline}
+                onChange={setAirline}
+                options={PIPELINE_AIRLINES.map((code) => ({ value: code, label: code }))}
+                ariaLabel="Hãng"
+                rounded="xl"
+              />
+            </div>
+          </div>
+          <div className="text-muted-foreground space-y-1 text-[12px] font-medium">
+            <span>Category</span>
+            <div>
+              <CustomSelect
+                value={category}
+                onChange={setCategory}
+                options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
+                ariaLabel="Category"
+                rounded="xl"
+              />
+            </div>
+          </div>
         </div>
         <textarea
           value={text}

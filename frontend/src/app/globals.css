@@ -37,6 +37,12 @@
   --sidebar-border: #591116;
   --sidebar-ring: #800020;
 
+  /* === Secondary Accent (Deep Teal — Journey & Flight Telemetry) === */
+  --teal: #0f6b7a;
+  --teal-foreground: #ffffff;
+  --teal-soft: #eaf5f7;
+  --teal-border: #b8dce2;
+
   --font-sans: var(--font-app-sans), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-app-serif), Georgia, serif;
   --font-mono: var(--font-app-mono), ui-monospace, monospace;
@@ -45,29 +51,19 @@
   --spacing: 0.25rem;
 
   --shadow-x: 0px;
-  --shadow-y: 3px;
-  --shadow-blur: 4px;
-  --shadow-spread: 0.5px;
-  --shadow-opacity: 0.2;
+  --shadow-y: 1px;
+  --shadow-blur: 3px;
+  --shadow-spread: 0px;
+  --shadow-opacity: 0.06;
   --shadow-color: #3d0a0d;
-  --shadow-2xs: 0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.1);
-  --shadow-xs: 0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.1);
-  --shadow-sm:
-    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
-    0px 1px 2px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
-  --shadow:
-    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
-    0px 1px 2px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
-  --shadow-md:
-    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
-    0px 2px 4px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
-  --shadow-lg:
-    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
-    0px 4px 6px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
-  --shadow-xl:
-    0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.2),
-    0px 8px 10px -0.5px hsl(356.4706 71.831% 13.9216% / 0.2);
-  --shadow-2xl: 0px 3px 4px 0.5px hsl(356.4706 71.831% 13.9216% / 0.5);
+  --shadow-2xs: 0 1px 1px rgb(61 10 13 / 0.03);
+  --shadow-xs: 0 1px 2px rgb(61 10 13 / 0.04);
+  --shadow-sm: 0 1px 3px rgb(61 10 13 / 0.06), 0 1px 2px -1px rgb(61 10 13 / 0.04);
+  --shadow: 0 3px 8px -2px rgb(61 10 13 / 0.06), 0 1px 3px -1px rgb(61 10 13 / 0.04);
+  --shadow-md: 0 8px 20px -4px rgb(61 10 13 / 0.08), 0 2px 6px -2px rgb(61 10 13 / 0.04);
+  --shadow-lg: 0 14px 32px -6px rgb(61 10 13 / 0.10), 0 4px 12px -4px rgb(61 10 13 / 0.05);
+  --shadow-xl: 0 20px 44px -8px rgb(61 10 13 / 0.12), 0 8px 16px -6px rgb(61 10 13 / 0.06);
+  --shadow-2xl: 0 28px 60px -12px rgb(61 10 13 / 0.18);
 
   /* === Legacy spacing tokens (giữ để không vỡ component cũ) === */
   --pd-sm: 0.25rem;
@@ -115,25 +111,20 @@
   --sidebar-border: #1a0507;
   --sidebar-ring: #e63946;
 
+  --teal: #2dd4bf;
+  --teal-foreground: #042f2e;
+  --teal-soft: #0c2c33;
+  --teal-border: #155e63;
+
   --shadow-color: #000000;
-  --shadow-2xs: 0px 3px 4px 0.5px hsl(0 0% 0% / 0.1);
-  --shadow-xs: 0px 3px 4px 0.5px hsl(0 0% 0% / 0.1);
-  --shadow-sm:
-    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
-    0px 1px 2px -0.5px hsl(0 0% 0% / 0.2);
-  --shadow:
-    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
-    0px 1px 2px -0.5px hsl(0 0% 0% / 0.2);
-  --shadow-md:
-    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
-    0px 2px 4px -0.5px hsl(0 0% 0% / 0.2);
-  --shadow-lg:
-    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
-    0px 4px 6px -0.5px hsl(0 0% 0% / 0.2);
-  --shadow-xl:
-    0px 3px 4px 0.5px hsl(0 0% 0% / 0.2),
-    0px 8px 10px -0.5px hsl(0 0% 0% / 0.2);
-  --shadow-2xl: 0px 3px 4px 0.5px hsl(0 0% 0% / 0.5);
+  --shadow-2xs: 0 1px 1px rgb(0 0 0 / 0.25);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.28);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.30), 0 1px 2px -1px rgb(0 0 0 / 0.25);
+  --shadow: 0 3px 8px -2px rgb(0 0 0 / 0.32), 0 1px 3px -1px rgb(0 0 0 / 0.25);
+  --shadow-md: 0 8px 20px -4px rgb(0 0 0 / 0.35), 0 2px 6px -2px rgb(0 0 0 / 0.28);
+  --shadow-lg: 0 14px 32px -6px rgb(0 0 0 / 0.38), 0 4px 12px -4px rgb(0 0 0 / 0.28);
+  --shadow-xl: 0 20px 44px -8px rgb(0 0 0 / 0.42), 0 8px 16px -6px rgb(0 0 0 / 0.30);
+  --shadow-2xl: 0 28px 60px -12px rgb(0 0 0 / 0.45);
 }
 
 @theme inline {
@@ -169,6 +160,10 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-teal: var(--teal);
+  --color-teal-foreground: var(--teal-foreground);
+  --color-teal-soft: var(--teal-soft);
+  --color-teal-border: var(--teal-border);
 
   /* Legacy aliases (đồng bộ sang theme mới để code cũ không lệch màu xanh/xám) */
   --color-primary-hover: var(--accent);

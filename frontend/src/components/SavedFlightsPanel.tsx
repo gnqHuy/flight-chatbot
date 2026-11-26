@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { X, Heart, Loader2 } from 'lucide-react';
+import { X, Heart } from 'lucide-react';
 import { FlightOffer } from '@/types/FlightOffer';
 import { chatAPI } from '@/services/chatAPI';
+import { useAuth, AUTH_RESET_EVENT } from '@/context/AuthContext';
 import FlightOfferCard from './FlightOfferCard';
 
 type Props = {
@@ -14,25 +15,55 @@ type Props = {
 };
 
 export default function SavedFlightsPanel({ isOpen, onClose, conversationId, onAskAI }: Props) {
+  const { user, sessionEpoch } = useAuth();
   const [flights, setFlights] = useState<FlightOffer[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
+  // Xóa ngay danh sách vé đã lưu khi đăng xuất hoặc khi đổi conversationId
   useEffect(() => {
-    if (isOpen && conversationId) {
-      const fetchSavedFlights = async () => {
-        setIsLoading(true);
-        try {
-          const data = await chatAPI.getSavedFlights(conversationId);
-          setFlights(data.flights || []);
-        } catch (error) {
-          console.error('Lỗi khi lấy giỏ hàng:', error);
-        } finally {
-          setIsLoading(false);
-        }
-      };
-      fetchSavedFlights();
+    setFlights([]);
+  }, [user?.id, sessionEpoch, conversationId]);
+
+  useEffect(() => {
+    const handleAuthReset = () => {
+      setFlights([]);
+      setIsLoading(false);
+    };
+    window.addEventListener(AUTH_RESET_EVENT, handleAuthReset);
+    return () => window.removeEventListener(AUTH_RESET_EVENT, handleAuthReset);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!conversationId) {
+      setFlights([]);
+      setIsLoading(false);
+      return;
     }
-  }, [isOpen, conversationId]);
+
+    const fetchSavedFlights = async () => {
+      setIsLoading(true);
+      try {
+        const data = await chatAPI.getSavedFlights(conversationId);
+        setFlights(data.flights || []);
+      } catch (error) {
+        console.error('Lỗi khi lấy giỏ hàng:', error);
+        setFlights([]);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchSavedFlights();
+  }, [isOpen, conversationId, user?.id, sessionEpoch]);
+
+  const handleRemoveFlight = (indexToRemove: number, flight: FlightOffer) => {
+    setFlights((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    // Thử gọi API xóa nếu backend có hỗ trợ DELETE /flights/saved, nếu chưa có vẫn cập nhật mượt trên phiên hiện tại
+    const fNum = flight.itineraries?.[0]?.flightNumber;
+    if (conversationId && fNum && typeof (chatAPI as any).removeSavedFlight === 'function') {
+      (chatAPI as any).removeSavedFlight(conversationId, fNum).catch(() => {});
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -41,21 +72,21 @@ export default function SavedFlightsPanel({ isOpen, onClose, conversationId, onA
       {/* Nền bấm để đóng */}
       <div className="absolute inset-0 cursor-pointer" onClick={onClose} />
 
-      {/* Panel nội dung */}
-      <div className="border-border bg-background relative flex h-full w-full max-w-xl flex-col border-l shadow-xl">
+      {/* Panel nội dung: mở rộng tối thiểu max-w-[580px] trên desktop để thẻ vé hiển thị thoải mái như panel chính */}
+      <div className="border-border/70 bg-background relative flex h-full w-full max-w-[580px] flex-col border-l shadow-xl sm:w-[580px]">
         {/* Header */}
-        <div className="border-border bg-card flex items-center justify-between border-b px-6 py-4">
-          <div className="text-primary flex items-center gap-2">
+        <div className="border-border/60 bg-card flex items-center justify-between border-b px-6 py-4">
+          <div className="text-primary flex items-center gap-2.5">
             <Heart size={20} className="fill-primary" />
-            <h2 className="text-foreground text-lg font-semibold">Vé đã lưu</h2>
-            <span className="bg-secondary text-secondary-foreground ml-1 rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold tabular-nums">
+            <h2 className="text-foreground text-lg font-semibold tracking-tight">Vé đã lưu</h2>
+            <span className="bg-primary/10 text-primary ml-0.5 rounded-full border-0 px-2.5 py-0.5 text-[12.5px] font-semibold tabular-nums">
               {flights.length}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground rounded-full border p-1.5 transition-colors"
+            className="border-border/70 bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-primary/20 rounded-full border p-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
             aria-label="Đóng"
           >
             <X size={18} />
@@ -63,11 +94,11 @@ export default function SavedFlightsPanel({ isOpen, onClose, conversationId, onA
         </div>
 
         {/* Nội dung danh sách */}
-        <div className="scrollbar-hide flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="scrollbar-hide flex-1 overflow-y-auto p-5 sm:p-6">
           {isLoading ? (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {Array.from({ length: 3 }).map((_, idx) => (
-                <div key={idx} className="border-border bg-card h-36 animate-pulse rounded-2xl border p-5" />
+                <div key={idx} className="border-border bg-card h-40 animate-pulse rounded-2xl border p-5" />
               ))}
             </div>
           ) : flights.length === 0 ? (
@@ -75,15 +106,17 @@ export default function SavedFlightsPanel({ isOpen, onClose, conversationId, onA
               <Heart size={40} className="text-muted-foreground/30 mb-3" />
               <p className="text-foreground text-[14px] font-medium">Chưa có chuyến bay nào được lưu.</p>
               <p className="text-muted-foreground mt-1 max-w-xs text-[13px]">
-                Bạn có thể chọn và lưu các chuyến bay ưng ý từ danh sách tìm kiếm.
+                Bạn có thể bấm biểu tượng trái tim hoặc chọn vé từ danh sách tìm kiếm để lưu lại đối chiếu.
               </p>
             </div>
           ) : (
-            <div className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-4">
               {flights.map((flight, idx) => (
                 <div key={flight.id || idx} className="relative">
                   <FlightOfferCard
                     flight={flight}
+                    showTripContextHeader
+                    onRemoveSaved={() => handleRemoveFlight(idx, flight)}
                     onAskAI={(prompt) => {
                       onAskAI(prompt);
                       onClose(); // Đóng giỏ hàng khi user bấm hỏi AI

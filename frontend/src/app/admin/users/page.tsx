@@ -6,6 +6,7 @@ import { adminAPI, errorText } from '@/services/adminAPI';
 import type { AdminUserRow, AuditRow, Page } from '@/types/Admin';
 import { useAuth } from '@/context/AuthContext';
 import { fmtDateTime, fmtInt } from '@/components/admin/format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 const ACTION_LABELS: Record<string, string> = {
   'pii.reveal': 'Xem dữ liệu cá nhân',
@@ -136,15 +137,19 @@ export default function UsersPage() {
                           <p className="text-muted-foreground text-[12px]">{u.email}</p>
                         </td>
                         <td className="px-4 py-2.5">
-                          <select
+                          <CustomSelect<'user' | 'admin'>
                             value={u.role}
                             disabled={isMe}
-                            onChange={(e) => patch(u, { role: e.target.value as 'user' | 'admin' })}
-                            className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1 text-[12px] outline-none focus:ring-2 disabled:opacity-60"
-                          >
-                            <option value="user">Người dùng</option>
-                            <option value="admin">Quản trị viên</option>
-                          </select>
+                            onChange={(val) => patch(u, { role: val })}
+                            options={[
+                              { value: 'user', label: 'Người dùng' },
+                              { value: 'admin', label: 'Quản trị viên' },
+                            ]}
+                            ariaLabel={`Vai trò của ${u.email}`}
+                            rounded="xl"
+                            size="sm"
+                            menuMinWidth="min-w-[150px]"
+                          />
                         </td>
                         <td className="text-foreground px-4 py-2.5 text-right font-mono text-[12.5px] tabular-nums">
                           {fmtInt(u.conversations)}

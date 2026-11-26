@@ -5,6 +5,7 @@ import { Baby, Minus, Plus } from 'lucide-react';
 import type { ActionOf } from '@/types/ChatMessage';
 import { errorMessage } from './LocationPicker';
 import type { SubmitForm } from './types';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 const MAX_CHILD_AGE = 11;       // ≥ 12 tuổi tính như người lớn — form chỉ hỏi trẻ em / em bé
 const MAX_CHILDREN = 8;
@@ -50,17 +51,14 @@ export default function AgePicker({ action, onSubmit }: Props) {
       {ages.map((age, index) => (
         <div key={index} className="flex items-center gap-2 text-[13.5px]">
           <span className="text-muted-foreground w-12 tabular-nums">Bé {index + 1}</span>
-          <select
+          <CustomSelect<number>
             value={age}
-            onChange={(e) => setAges(ages.map((value, i) => (i === index ? Number(e.target.value) : value)))}
-            className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 flex-1 rounded-lg border px-2.5 py-1.5 outline-none focus:ring-2"
-          >
-            {AGE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {ageLabel(option)}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setAges(ages.map((value, i) => (i === index ? Number(val) : value)))}
+            options={AGE_OPTIONS.map((option) => ({ value: option, label: ageLabel(option) }))}
+            ariaLabel={`Tuổi của bé ${index + 1}`}
+            rounded="lg"
+            className="flex-1"
+          />
           <button
             type="button"
             onClick={() => setAges(ages.filter((_, i) => i !== index))}

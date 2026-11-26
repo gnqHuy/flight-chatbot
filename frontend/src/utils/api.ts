@@ -13,11 +13,18 @@ api.interceptors.request.use(
       const token = localStorage.getItem('accessToken');
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+      } else if (config.headers) {
+        delete config.headers.Authorization;
       }
     }
     return config;
   },
   (error) => Promise.reject(error)
 );
+
+/** Xóa hoàn toàn header Authorization mặc định trên instance axios (khi đăng xuất). */
+export function clearApiAuthHeader() {
+  delete api.defaults.headers.common['Authorization'];
+}
 
 export default api;

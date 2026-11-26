@@ -11,17 +11,43 @@ type UserMenuProps = {
 export default function UserMenu({ collapsed = false }: UserMenuProps) {
   const { user, logout, isLoading } = useAuth();
 
-  if (isLoading) return <div className="bg-muted h-10 w-20 animate-pulse rounded-xl" />;
+  if (isLoading) return <div className="bg-muted h-10 w-full animate-pulse rounded-xl" />;
 
   if (collapsed) {
+    if (!user) {
+      return (
+        <Link
+          href="/login"
+          title="Đăng nhập"
+          aria-label="Đăng nhập"
+          className="hover:bg-muted flex justify-center rounded-xl p-1.5 transition-colors"
+        >
+          <div className="border-border bg-secondary text-secondary-foreground flex h-9 w-9 items-center justify-center rounded-full border text-[11px] font-bold uppercase shadow-2xs">
+            G
+          </div>
+        </Link>
+      );
+    }
+
     return (
-      <div
-        className="hover:bg-muted flex cursor-pointer justify-center rounded-xl p-1.5 transition-colors"
-        title={user?.full_name}
-      >
-        <div className="bg-primary text-primary-foreground flex h-9 w-9 items-center justify-center rounded-full text-[11px] font-bold uppercase shadow-2xs">
-          {user?.full_name?.[0] || 'U'}
+      <div className="flex flex-col items-center gap-1.5">
+        <div
+          className="hover:bg-muted flex justify-center rounded-xl p-1 transition-colors"
+          title={`${user.full_name || 'Người dùng'} (${user.email})`}
+        >
+          <div className="bg-primary text-primary-foreground flex h-9 w-9 items-center justify-center rounded-full text-[11px] font-bold uppercase shadow-2xs">
+            {user.full_name?.[0] || 'U'}
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={logout}
+          title="Đăng xuất"
+          aria-label="Đăng xuất"
+          className="border-border/70 bg-card text-muted-foreground hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-ring flex size-8 items-center justify-center rounded-lg border shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        >
+          <LogOut size={13.5} />
+        </button>
       </div>
     );
   }
@@ -38,19 +64,24 @@ export default function UserMenu({ collapsed = false }: UserMenuProps) {
   }
 
   return (
-    <div className="flex items-center gap-2.5">
-      <div className="bg-primary text-primary-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-bold uppercase shadow-2xs">
+    <div className="flex items-center gap-2">
+      <div className="bg-primary text-primary-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold uppercase shadow-2xs">
         {user.full_name ? user.full_name[0] : 'U'}
       </div>
       <div className="min-w-0 flex-1 overflow-hidden">
-        <p className="text-foreground truncate text-[13px] font-semibold">{user.full_name || 'Người dùng'}</p>
-        <p className="text-muted-foreground truncate text-[11px]">{user.email}</p>
+        <p className="text-foreground truncate text-[13px] font-semibold" title={user.full_name || 'Người dùng'}>
+          {user.full_name || 'Người dùng'}
+        </p>
+        <p className="text-muted-foreground truncate text-[11px]" title={user.email}>
+          {user.email}
+        </p>
       </div>
       {user.role === 'admin' && (
         <Link
           href="/admin"
           title="Trang quản trị"
-          className="border-border bg-card text-muted-foreground hover:border-primary/30 hover:bg-secondary hover:text-primary flex items-center rounded-xl border p-2 shadow-2xs transition-colors"
+          aria-label="Trang quản trị"
+          className="border-border bg-card text-muted-foreground hover:border-primary/30 hover:bg-secondary hover:text-primary focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-lg border shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
           <Shield size={14} />
         </Link>
@@ -59,10 +90,10 @@ export default function UserMenu({ collapsed = false }: UserMenuProps) {
         type="button"
         onClick={logout}
         title="Đăng xuất"
-        className="border-border bg-card text-muted-foreground hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[12px] font-medium shadow-2xs transition-colors"
+        aria-label="Đăng xuất"
+        className="border-border bg-card text-muted-foreground hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-lg border shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
       >
         <LogOut size={14} />
-        <span className="hidden sm:inline">Thoát</span>
       </button>
     </div>
   );

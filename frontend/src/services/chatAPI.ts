@@ -2,6 +2,24 @@ import { ActiveFilters, ChatMessage } from '@/types/ChatMessage';
 import { FlightOffer } from '@/types/FlightOffer';
 import api from '@/utils/api';
 
+let activeChatAbortController: AbortController | null = null;
+
+/** Hủy ngay request/stream chat đang chạy (dùng khi người dùng bấm Đăng xuất hoặc đổi phiên). */
+export function abortActiveChatRequests() {
+  if (activeChatAbortController) {
+    activeChatAbortController.abort();
+    activeChatAbortController = null;
+  }
+}
+
+function nextChatAbortSignal(): AbortSignal {
+  if (activeChatAbortController) {
+    activeChatAbortController.abort();
+  }
+  activeChatAbortController = new AbortController();
+  return activeChatAbortController.signal;
+}
+
 export const chatAPI = {
   getHistory: async (conversationId: string) => {
     const res = await api.get<ChatMessage[]>(`/conversations/${conversationId}/messages`);
@@ -10,21 +28,31 @@ export const chatAPI = {
 
   /** activeFilters: bộ lọc panel vé đang áp (chỉ gửi khi panel đang mở) → backend ghi đè bộ lọc hiển thị trong state */
   sendMessage: async (conversationId: string, content: string, activeFilters?: ActiveFilters | null) => {
-    const res = await api.post(`/conversations/${conversationId}/messages`, {
-      message: content,
-      ...(activeFilters ? { ui_context: { active_filters: activeFilters } } : {}),
-    });
+    const signal = nextChatAbortSignal();
+    const res = await api.post(
+      `/conversations/${conversationId}/messages`,
+      {
+        message: content,
+        ...(activeFilters ? { ui_context: { active_filters: activeFilters } } : {}),
+      },
+      { signal }
+    );
     return res.data;
   },
 
   /** Gửi form giao diện (chọn sân bay, tuổi trẻ em) → backend tìm vé lại, trả như 1 tin nhắn bot mới. */
   uiSubmit: async (conversationId: string, actionId: string, type: string, values: Record<string, unknown>) => {
-    const res = await api.post(`/conversations/${conversationId}/ui-submit`, { action_id: actionId, type, values });
+    const signal = nextChatAbortSignal();
+    const res = await api.post(
+      `/conversations/${conversationId}/ui-submit`,
+      { action_id: actionId, type, values },
+      { signal }
+    );
     return res.data;
   },
 
   createConversation: async (title: string = 'New Chat') => {
-    const res = await api.post('/conversations/', { title });
+    const res = await api.post('/conversations/', null, { params: { title } });
     return res.data;
   },
 
@@ -54,7 +82,7 @@ export const chatAPI = {
     const res = await api.post(`/flights/save?thread_id=${threadId}&search_id=${searchId}&flight_number=${flightNumber}`);
     return res.data;
   },
-  
+
   setFeedback: async (conversationId: string, messageId: string, rating: 1 | -1, comment?: string) => {
     await api.put(`/conversations/${conversationId}/messages/${messageId}/feedback`, { rating, comment });
   },
@@ -65,6 +93,11 @@ export const chatAPI = {
 
   getSavedFlights: async (threadId: string) => {
     const res = await api.get<{ flights: FlightOffer[] }>(`/flights/saved/${threadId}`);
+    return res.data;
+  },
+
+  clearSavedFlights: async (threadId: string) => {
+    const res = await api.delete(`/flights/saved/${threadId}`);
     return res.data;
   },
 };

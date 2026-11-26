@@ -3,6 +3,7 @@
 import React from 'react';
 import FeedbackBar from './FeedbackBar';
 import { Role } from '@/types/enums/Role';
+import { useAuth } from '@/context/AuthContext';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Bot, User } from 'lucide-react';
@@ -21,6 +22,7 @@ export interface MessageItemProps {
 }
 
 const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTyping, messageId, conversationId, feedback }) => {
+  const { user } = useAuth();
   const isUser = String(role).toLowerCase() === 'user';
 
   const displayText = text.replace(/<!--[\s\S]*?-->/g, '').trim();
@@ -136,7 +138,7 @@ const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTypi
         </div>
         <div className={`mt-1 flex flex-wrap items-center gap-2.5 px-1 ${isUser ? 'flex-row-reverse' : ''}`}>
           {timestamp && <span className="text-muted-foreground text-[11.5px] tabular-nums">{timestamp}</span>}
-          {!isUser && !isTyping && messageId && conversationId && (
+          {!isUser && !isTyping && user && messageId && conversationId && (
             <FeedbackBar conversationId={conversationId} messageId={messageId} initial={feedback ?? null} />
           )}
         </div>

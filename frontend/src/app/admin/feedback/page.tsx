@@ -12,6 +12,7 @@ import StatusBadge, { Tag } from '@/components/admin/StatusBadge';
 import { AdminButton } from '@/components/admin/Modal';
 import { useAsync } from '@/components/admin/useAsync';
 import { INTENT_LABELS, OUTCOME_STYLE, PIPELINE_AIRLINES, fmtDateTime } from '@/components/admin/format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 const PAGE_SIZE = 30;
 const RATINGS: [number, string][] = [
@@ -49,27 +50,24 @@ export default function FeedbackPage() {
       </header>
 
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <select
+        <CustomSelect<number>
           value={rating}
-          onChange={(e) => resetPage(setRating)(Number(e.target.value))}
-          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 shadow-sm outline-none focus:ring-2"
-        >
-          {RATINGS.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={(val) => resetPage(setRating)(Number(val))}
+          options={RATINGS.map(([value, label]) => ({ value, label }))}
+          ariaLabel="Lọc theo đánh giá"
+          rounded="xl"
+        />
+        <CustomSelect
           value={airline}
-          onChange={(e) => resetPage(setAirline)(e.target.value)}
-          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 shadow-sm outline-none focus:ring-2"
-        >
-          <option value="">Mọi hãng</option>
-          {PIPELINE_AIRLINES.map((code) => (
-            <option key={code}>{code}</option>
-          ))}
-        </select>
+          onChange={(val) => resetPage(setAirline)(val)}
+          options={[
+            { value: '', label: 'Mọi hãng' },
+            ...PIPELINE_AIRLINES.map((code) => ({ value: code, label: code })),
+          ]}
+          ariaLabel="Lọc theo hãng"
+          rounded="xl"
+          highlightActive
+        />
         <label className="text-muted-foreground flex items-center gap-1.5">
           Từ
           <input

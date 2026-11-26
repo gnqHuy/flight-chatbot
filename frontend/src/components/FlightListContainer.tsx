@@ -1,14 +1,26 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
-import FlightOfferCard from './FlightOfferCard';
+import { useEffect, useState, useMemo, useRef } from 'react';
+import FlightOfferCard, { cityNameOf, formatFullDateVi } from './FlightOfferCard';
 import { FlightOffer } from '@/types/FlightOffer';
 import { chatAPI } from '@/services/chatAPI';
-import { Heart, Scale, Loader2, ListFilter, X, BadgePercent, ChevronDown, ChevronUp } from 'lucide-react';
+import { useAuth, AUTH_RESET_EVENT } from '@/context/AuthContext';
+import {
+  Heart,
+  Scale,
+  Loader2,
+  X,
+  BadgePercent,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  ArrowUpDown,
+} from 'lucide-react';
 import { FlightFilters, FlightSort, PromoCardItem } from '@/types/ChatMessage';
-import { applyFlightFilters, hasActiveFilters } from '@/utils/flightFilters';
-import { PanelFilterState, quickChips } from '@/utils/quickFilters';
+import { applyFlightFilters, durationMinutes, hasActiveFilters } from '@/utils/flightFilters';
+import { PanelFilterState, TIME_WINDOWS, quickChips } from '@/utils/quickFilters';
 import PromoCards from './chat-ui/PromoCards';
+import CustomSelect from './ui/CustomSelect';
 
 /** Hãng chatbot hỗ trợ (khớp backend core/constants.py::SUPPORTED_AIRLINES — đã gỡ Bamboo/QH). */
 export const AIRLINE_TABS = [
@@ -17,13 +29,44 @@ export const AIRLINE_TABS = [
 ] as const;
 export type AirlineTab = (typeof AIRLINE_TABS)[number]['id'];
 
+export interface TripSummaryInfo {
+  originIata: string;
+  originCity: string | null;
+  destIata: string;
+  destCity: string | null;
+  departureDateText: string | null;
+  returnDateText: string | null;
+  totalFlights: number;
+  countByAirline: Record<AirlineTab, number>;
+}
+
+const SORT_OPTIONS: { value: FlightSort; label: string }[] = [
+  { value: 'price_asc', label: 'Rẻ nhất' },
+  { value: 'departure_time', label: 'Sớm nhất' },
+  { value: 'duration_asc', label: 'Nhanh nhất' },
+  { value: 'price_desc', label: 'Giá cao → thấp' },
+  { value: 'arrival_time', label: 'Hạ cánh sớm nhất' },
+];
+
 const SORT_LABELS: Record<FlightSort, string> = {
-  price_asc: 'giá thấp → cao',
-  price_desc: 'giá cao → thấp',
-  departure_time: 'cất cánh sớm nhất',
-  arrival_time: 'hạ cánh sớm nhất',
-  duration_asc: 'thời gian bay ngắn nhất',
+  price_asc: 'Rẻ nhất',
+  price_desc: 'Giá cao → thấp',
+  departure_time: 'Sớm nhất',
+  arrival_time: 'Hạ cánh sớm nhất',
+  duration_asc: 'Nhanh nhất',
 };
+
+function withoutFilterKeys(filters: FlightFilters, keys: (keyof FlightFilters)[]): FlightFilters {
+  const next = { ...filters };
+  for (const k of keys) delete next[k];
+  return next;
+}
+
+function flightTotalMinutes(flight: FlightOffer): number {
+  const itineraries = flight.itineraries || [];
+  if (!itineraries.length) return Number.MAX_SAFE_INTEGER;
+  return itineraries.reduce((sum, it) => sum + durationMinutes(it.duration), 0);
+}
 
 type Props = {
   conversationId: string;
@@ -41,6 +84,8 @@ type Props = {
   promos?: PromoCardItem[];
   onAskAI: (prompt: string) => void;
   onCompareComplete?: (botResponse: any) => void;
+  /** báo thông tin tóm tắt chặng bay & số lượng vé lên ChatLayout để hiển thị ở Trip Context Header */
+  onTripSummaryChange?: (summary: TripSummaryInfo | null) => void;
 };
 
 const FlightListContainer = ({
@@ -55,25 +100,46 @@ const FlightListContainer = ({
   promos = [],
   onAskAI,
   onCompareComplete,
+  onTripSummaryChange,
 }: Props) => {
+  const { user, sessionEpoch } = useAuth();
   const [promosOpen, setPromosOpen] = useState(false);
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
+
   const [allFlights, setAllFlights] = useState<FlightOffer[]>([]);
   const [loading, setLoading] = useState(true);
   const [isComparing, setIsComparing] = useState(false);
   const [isExpired, setIsExpired] = useState(false);
   const [selectedFlights, setSelectedFlights] = useState<string[]>([]);
+  const [savedFlightNumbers, setSavedFlightNumbers] = useState<string[]>([]);
+
+  useEffect(() => {
+    const handleAuthReset = () => {
+      setAllFlights([]);
+      setSelectedFlights([]);
+      setSavedFlightNumbers([]);
+    };
+    window.addEventListener(AUTH_RESET_EVENT, handleAuthReset);
+    return () => window.removeEventListener(AUTH_RESET_EVENT, handleAuthReset);
+  }, []);
 
   useEffect(() => {
     const fetchFlights = async () => {
-      if (!searchId) return;
+      if (!searchId) {
+        setAllFlights([]);
+        setSelectedFlights([]);
+        return;
+      }
       try {
         setLoading(true);
         setIsExpired(false);
         const data = await chatAPI.getCachedFlights(searchId);
-        setAllFlights(data.flights || []);
+        const list = data.flights || [];
+        setAllFlights(list);
         setSelectedFlights([]);
       } catch (error: any) {
-        if (error.response?.status === 410) {
+        if (error.response?.status === 410 || error.response?.status === 404) {
           setIsExpired(true);
         } else {
           console.error('Lỗi lấy vé:', error);
@@ -83,7 +149,71 @@ const FlightListContainer = ({
       }
     };
     fetchFlights();
-  }, [searchId]);
+  }, [searchId, user?.id, sessionEpoch]);
+
+  // Đồng bộ danh sách vé đã lưu để hiển thị trạng thái tim đỏ trên từng thẻ
+  useEffect(() => {
+    if (!conversationId) {
+      setSavedFlightNumbers([]);
+      return;
+    }
+    chatAPI
+      .getSavedFlights(conversationId)
+      .then((data) => {
+        const nums = (data.flights || [])
+          .map((f) => f.itineraries?.[0]?.flightNumber)
+          .filter((n): n is string => Boolean(n));
+        setSavedFlightNumbers(nums);
+      })
+      .catch(() => {
+        setSavedFlightNumbers([]);
+      });
+  }, [conversationId, searchId, user?.id, sessionEpoch]);
+
+  // Tính thông tin tóm tắt chặng bay (Trip Context Header) từ dữ liệu thật của lượt tìm kiếm
+  useEffect(() => {
+    if (!onTripSummaryChange) return;
+    if (!allFlights.length) {
+      onTripSummaryChange(null);
+      return;
+    }
+    const sample = allFlights[0];
+    const outbound = sample.itineraries?.[0];
+    const inbound = sample.itineraries?.[1];
+    const originIata = outbound?.departure?.iata || '';
+    const destIata = outbound?.arrival?.iata || '';
+
+    const countOf = (tab: AirlineTab) =>
+      allFlights.filter((flight) => {
+        if (flight.airlines && flight.airlines.length > 0) return flight.airlines.includes(tab);
+        const code =
+          flight.itineraries?.[0]?.flightNumber?.substring(0, 2)?.toUpperCase() ||
+          flight.itineraries?.[0]?.segmentDetails?.[0]?.carrierCode;
+        return code === tab;
+      }).length;
+
+    onTripSummaryChange({
+      originIata,
+      originCity: cityNameOf(originIata, outbound?.departure?.city),
+      destIata,
+      destCity: cityNameOf(destIata, outbound?.arrival?.city),
+      departureDateText: formatFullDateVi(outbound?.departure?.at),
+      returnDateText: inbound ? formatFullDateVi(inbound?.departure?.at) : null,
+      totalFlights: allFlights.length,
+      countByAirline: { VN: countOf('VN'), VJ: countOf('VJ') },
+    });
+  }, [allFlights, onTripSummaryChange]);
+
+  useEffect(() => {
+    if (!filterPanelOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (filterPopoverRef.current && !filterPopoverRef.current.contains(event.target as Node)) {
+        setFilterPanelOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [filterPanelOpen]);
 
   const displayedFlights = useMemo(() => {
     if (!allFlights || allFlights.length === 0) return [];
@@ -101,30 +231,96 @@ const FlightListContainer = ({
     return applyFlightFilters(inTab, initialFilters, initialSort, passengers);
   }, [allFlights, activeTab, initialFilters, initialSort, passengers]);
 
+  // Tính mức giá thấp nhất và thời gian bay ngắn nhất trong danh sách đang hiển thị để gắn nhãn "Rẻ nhất" / "Nhanh nhất"
+  const { minPrice, minDuration } = useMemo(() => {
+    if (displayedFlights.length < 2) return { minPrice: null, minDuration: null };
+    const prices = displayedFlights.map((f) => f.price).filter((p) => p > 0);
+    const durations = displayedFlights.map(flightTotalMinutes).filter((d) => d < Number.MAX_SAFE_INTEGER);
+    return {
+      minPrice: prices.length ? Math.min(...prices) : null,
+      minDuration: durations.length ? Math.min(...durations) : null,
+    };
+  }, [displayedFlights]);
+
   const filtersActive = hasActiveFilters(initialFilters, initialSort);
-  // chip tính trên MỌI vé của lượt tìm (không chỉ tab đang xem): "Chỉ VN / Chỉ VJ" cần biết có cả 2 hãng
-  const panelState: PanelFilterState = { filters: initialFilters || {}, sort: initialSort || null };
-  const chips = quickChips(allFlights, panelState);
-  const chipRow = chips.length ? (
-    <div className="mb-2 flex flex-wrap gap-1.5">
-      {chips.map((chip) => (
-        <button
-          key={chip.key}
-          type="button"
-          onClick={() => onChangeFilters?.(chip.toggle(panelState))}
-          className={`focus-visible:ring-ring rounded-full border px-3 py-1 text-[12.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
-            chip.active
-              ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
-          }`}
-        >
-          {chip.label}
-        </button>
-      ))}
-    </div>
-  ) : null;
+  const currentFilters: FlightFilters = initialFilters || {};
+  const panelState: PanelFilterState = { filters: currentFilters, sort: initialSort || null };
+
+  // Lấy các chip từ quickChips nhưng chia nhóm rõ ràng cho Popover Bộ lọc (bỏ "Chỉ VN / Chỉ VJ" vì đã có Tab hãng bay ở trên)
+  const allQuickChips = useMemo(() => quickChips(allFlights, panelState), [allFlights, panelState]);
+  const stopChip = allQuickChips.find((c) => c.key === 'non_stop');
+  const timeChips = allQuickChips.filter((c) => c.key.startsWith('time_'));
+
+  // Danh sách các thẻ chip bộ lọc thực sự đang bật (hiển thị kèm dấu × ngay dưới thanh công cụ)
+  const activeFilterTags = useMemo(() => {
+    const tags: { key: string; label: string; onRemove: () => void }[] = [];
+
+    if (currentFilters.non_stop) {
+      tags.push({
+        key: 'non_stop',
+        label: 'Bay thẳng',
+        onRemove: () => onChangeFilters?.({ ...panelState, filters: withoutFilterKeys(currentFilters, ['non_stop']) }),
+      });
+    }
+
+    if (currentFilters.start_hour != null || currentFilters.end_hour != null) {
+      const matchedWindow = TIME_WINDOWS.find(
+        (w) => w.start === currentFilters.start_hour && w.end === currentFilters.end_hour
+      );
+      const timeLabel = matchedWindow
+        ? `Khung giờ: ${matchedWindow.label} (${matchedWindow.start}h–${matchedWindow.end}h)`
+        : `Giờ bay: ${currentFilters.start_hour ?? 0}h–${currentFilters.end_hour ?? 23}h`;
+      tags.push({
+        key: 'time_window',
+        label: timeLabel,
+        onRemove: () =>
+          onChangeFilters?.({ ...panelState, filters: withoutFilterKeys(currentFilters, ['start_hour', 'end_hour']) }),
+      });
+    }
+
+    if (currentFilters.max_price != null) {
+      const formattedMax = new Intl.NumberFormat('vi-VN').format(currentFilters.max_price);
+      tags.push({
+        key: 'max_price',
+        label: `≤ ${formattedMax} ₫/người`,
+        onRemove: () => onChangeFilters?.({ ...panelState, filters: withoutFilterKeys(currentFilters, ['max_price']) }),
+      });
+    }
+
+    if (currentFilters.preferred_airlines?.length) {
+      tags.push({
+        key: 'preferred_airlines',
+        label: `Hãng: ${currentFilters.preferred_airlines.join(', ')}`,
+        onRemove: () =>
+          onChangeFilters?.({ ...panelState, filters: withoutFilterKeys(currentFilters, ['preferred_airlines']) }),
+      });
+    }
+
+    if (currentFilters.excluded_airlines?.length) {
+      tags.push({
+        key: 'excluded_airlines',
+        label: `Loại trừ: ${currentFilters.excluded_airlines.join(', ')}`,
+        onRemove: () =>
+          onChangeFilters?.({ ...panelState, filters: withoutFilterKeys(currentFilters, ['excluded_airlines']) }),
+      });
+    }
+
+    if (currentFilters.travel_class) {
+      tags.push({
+        key: 'travel_class',
+        label: `Hạng: ${currentFilters.travel_class}`,
+        onRemove: () =>
+          onChangeFilters?.({ ...panelState, filters: withoutFilterKeys(currentFilters, ['travel_class']) }),
+      });
+    }
+
+    return tags;
+  }, [currentFilters, onChangeFilters, panelState]);
+
+  const activeFilterCount = activeFilterTags.length;
+
   const promoStrip = promos.length ? (
-    <div className="border-border bg-secondary/70 mb-2 rounded-xl border">
+    <div className="border-border bg-secondary/70 mb-2.5 rounded-xl border">
       <button
         type="button"
         onClick={() => setPromosOpen(!promosOpen)}
@@ -142,25 +338,178 @@ const FlightListContainer = ({
       )}
     </div>
   ) : null;
-  const filterBar = filtersActive ? (
-    <div className="border-border bg-card text-foreground mb-2 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-[13px]">
-      <span className="flex items-center gap-2">
-        <ListFilter size={15} className="text-primary" strokeWidth={2.2} />
-        <span>
-          Đang áp bộ lọc của trợ lý{initialSort ? ` · sắp xếp ${SORT_LABELS[initialSort] ?? initialSort}` : ''}
-        </span>
-      </span>
-      {onClearFilters && (
-        <button
-          type="button"
-          onClick={onClearFilters}
-          className="text-muted-foreground hover:bg-muted hover:text-foreground flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium transition-colors"
-        >
-          <X size={13} strokeWidth={2.2} /> Bỏ lọc
-        </button>
-      )}
-    </div>
-  ) : null;
+
+  const hasFilterOptions = Boolean(stopChip || timeChips.length > 0);
+
+  const otaToolbar =
+    allFlights.length > 1 || filtersActive ? (
+      <div className="mb-3 space-y-2">
+        {/* Thanh công cụ chính: Trái = Custom Dropdown Sắp xếp, Phải = Nút mở Popover Bộ lọc */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CustomSelect<FlightSort | ''>
+            value={initialSort || ''}
+            onChange={(val) => {
+              const nextSort = (val || null) as FlightSort | null;
+              onChangeFilters?.({ ...panelState, sort: nextSort });
+            }}
+            options={[{ value: '', label: 'Mặc định' }, ...SORT_OPTIONS]}
+            icon={<ArrowUpDown size={13.5} />}
+            prefix="Sắp xếp:"
+            ariaLabel="Sắp xếp chuyến bay"
+            rounded="xl"
+            menuMinWidth="min-w-[190px]"
+          />
+
+          <div className="relative" ref={filterPopoverRef}>
+            <button
+              type="button"
+              onClick={() => setFilterPanelOpen((prev) => !prev)}
+              aria-expanded={filterPanelOpen}
+              className={`focus-visible:border-primary/60 focus-visible:ring-primary/20 inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-[13px] font-medium shadow-2xs transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                filterPanelOpen || activeFilterCount > 0
+                  ? 'border-primary/60 bg-primary/8 text-primary font-semibold'
+                  : 'border-border/80 bg-card text-foreground hover:border-foreground/25 hover:bg-muted/40'
+              }`}
+            >
+              <SlidersHorizontal size={13.5} />
+              <span>Bộ lọc</span>
+              {activeFilterCount > 0 && (
+                <span className="bg-primary text-primary-foreground flex size-4.5 items-center justify-center rounded-full text-[11px] font-bold tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+              <ChevronDown size={13.5} className={`transition-transform duration-150 ${filterPanelOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {filterPanelOpen && (
+              <div className="border-border/70 bg-popover text-popover-foreground absolute right-0 z-30 mt-1.5 w-72 space-y-3.5 rounded-2xl border p-4 shadow-lg">
+                <div className="flex items-center justify-between">
+                  <span className="text-foreground text-[13px] font-semibold">Lọc chuyến bay</span>
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeFilters?.({ filters: {}, sort: initialSort || null })}
+                      className="text-primary text-[12px] font-medium hover:underline"
+                    >
+                      Đặt lại
+                    </button>
+                  )}
+                </div>
+
+                {!hasFilterOptions ? (
+                  <p className="text-muted-foreground text-[12px]">
+                    Các chuyến bay hiện tại có cùng số điểm dừng và khung giờ.
+                  </p>
+                ) : (
+                  <>
+                    {stopChip && (
+                      <div className="space-y-1.5">
+                        <p className="text-muted-foreground text-[11.5px] font-semibold tracking-wider uppercase">
+                          Điểm dừng
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onChangeFilters?.(stopChip.toggle(panelState))}
+                            className={`rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
+                              stopChip.active
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-border bg-card text-foreground hover:bg-muted'
+                            }`}
+                          >
+                            {stopChip.label}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {timeChips.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-muted-foreground text-[11.5px] font-semibold tracking-wider uppercase">
+                          Khung giờ cất cánh
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {timeChips.map((chip) => {
+                            const win = TIME_WINDOWS.find((w) => `time_${w.key}` === chip.key);
+                            return (
+                              <button
+                                key={chip.key}
+                                type="button"
+                                onClick={() => onChangeFilters?.(chip.toggle(panelState))}
+                                className={`flex flex-col items-center rounded-lg border px-2 py-1.5 text-center transition-colors ${
+                                  chip.active
+                                    ? 'border-primary bg-primary text-primary-foreground'
+                                    : 'border-border bg-card text-foreground hover:bg-muted'
+                                }`}
+                              >
+                                <span className="text-[12.5px] font-semibold">{chip.label}</span>
+                                {win && (
+                                  <span
+                                    className={`text-[10.5px] tabular-nums ${
+                                      chip.active ? 'text-primary-foreground/80' : 'text-muted-foreground'
+                                    }`}
+                                  >
+                                    {win.start}h–{win.end}h
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Dải chip nhỏ có dấu × chỉ xuất hiện khi thực sự có bộ lọc hoặc sắp xếp đang áp dụng */}
+        {(activeFilterTags.length > 0 || initialSort) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {initialSort && (
+              <span className="border-border bg-card text-foreground inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium">
+                <span>Sắp xếp: {SORT_LABELS[initialSort] ?? initialSort}</span>
+                <button
+                  type="button"
+                  onClick={() => onChangeFilters?.({ ...panelState, sort: null })}
+                  className="text-muted-foreground hover:text-foreground rounded-full p-0.5"
+                  aria-label="Bỏ sắp xếp"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {activeFilterTags.map((tag) => (
+              <span
+                key={tag.key}
+                className="border-primary/30 bg-secondary text-secondary-foreground inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium"
+              >
+                <span>{tag.label}</span>
+                <button
+                  type="button"
+                  onClick={tag.onRemove}
+                  className="text-secondary-foreground/70 hover:text-secondary-foreground rounded-full p-0.5"
+                  aria-label={`Bỏ lọc ${tag.label}`}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+            {onClearFilters && (
+              <button
+                type="button"
+                onClick={onClearFilters}
+                className="text-muted-foreground hover:text-primary ml-1 text-[12px] font-medium underline underline-offset-2"
+              >
+                Xóa lọc
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    ) : null;
 
   const toggleFlightSelection = (flightId: string) => {
     setSelectedFlights((prev) => {
@@ -175,29 +524,41 @@ const FlightListContainer = ({
     });
   };
 
+  const handleSingleSave = async (flight: FlightOffer) => {
+    const flightNumber = flight.itineraries?.[0]?.flightNumber;
+    if (!flightNumber) return;
+    try {
+      await chatAPI.saveFlight(conversationId, searchId, flightNumber);
+      setSavedFlightNumbers((prev) => (prev.includes(flightNumber) ? prev : [...prev, flightNumber]));
+    } catch (error) {
+      console.error('Lỗi khi lưu vé:', error);
+      alert('Có lỗi xảy ra khi lưu vé, vui lòng thử lại.');
+    }
+  };
+
   const handleCompare = () => {
     if (selectedFlights.length === 0) return;
 
     setIsComparing(true);
-    
+
     const flightDetails = selectedFlights.map((id, index) => {
       const flight = allFlights.find((f) => (f.id || (f as any).offerId) === id);
-      
+
       if (flight) {
         const firstItinerary = flight.itineraries?.[0];
-        
+
         const flightNumber = firstItinerary?.flightNumber;
         const carrierCode = firstItinerary?.segmentDetails?.[0]?.carrierCode;
         const displayCode = flightNumber || carrierCode || 'Chuyến bay';
-        
+
         return `${index + 1}. Vé ${displayCode} <!-- MÃ HỆ THỐNG: ${id} -->`;
       }
-      
+
       return `- <!-- MÃ HỆ THỐNG: ${id} -->`;
     });
 
     const promptMessage = `Hãy phân tích chi tiết và so sánh ưu nhược điểm của các chuyến bay tôi vừa chọn dưới đây:\n\n${flightDetails.join('\n')}\n\n`;
-    
+
     onAskAI(promptMessage);
 
     setSelectedFlights([]);
@@ -205,35 +566,39 @@ const FlightListContainer = ({
   };
 
   const handleSave = async () => {
-      if (selectedFlights.length === 0) return;
-      
-      try {
-        await Promise.all(selectedFlights.map(async (id) => {
+    if (selectedFlights.length === 0) return;
+
+    try {
+      const newlySaved: string[] = [];
+      await Promise.all(
+        selectedFlights.map(async (id) => {
           const flight = allFlights.find((f) => (f.id || (f as any).offerId) === id);
           if (flight) {
             const firstItinerary = flight.itineraries?.[0];
             const flightNumber = firstItinerary?.flightNumber;
-            
+
             if (flightNumber) {
               await chatAPI.saveFlight(conversationId, searchId, flightNumber);
+              newlySaved.push(flightNumber);
             }
           }
-        }));
+        })
+      );
 
-        alert(`Đã lưu thành công ${selectedFlights.length} vé vào danh sách yêu thích!`);
-        setSelectedFlights([]);
-        
-      } catch (error) {
-        console.error('Lỗi khi lưu vé:', error);
-        alert('Có lỗi xảy ra khi lưu vé, vui lòng thử lại.');
-      }
-    };
+      setSavedFlightNumbers((prev) => [...new Set([...prev, ...newlySaved])]);
+      alert(`Đã lưu thành công ${selectedFlights.length} vé vào danh sách yêu thích!`);
+      setSelectedFlights([]);
+    } catch (error) {
+      console.error('Lỗi khi lưu vé:', error);
+      alert('Có lỗi xảy ra khi lưu vé, vui lòng thử lại.');
+    }
+  };
 
   if (loading) {
     return (
-      <div className="space-y-3 py-2">
+      <div className="space-y-3.5 py-2">
         {Array.from({ length: 4 }).map((_, idx) => (
-          <div key={idx} className="border-border bg-card h-36 animate-pulse rounded-2xl border p-5" />
+          <div key={idx} className="border-border bg-card h-40 animate-pulse rounded-2xl border p-5" />
         ))}
       </div>
     );
@@ -256,8 +621,7 @@ const FlightListContainer = ({
     return (
       <div className="flex h-full flex-col">
         {promoStrip}
-        {chipRow}
-        {filterBar}
+        {otaToolbar}
         <div className="flex flex-1 items-center justify-center p-4 text-center">
           <div className="border-border bg-card max-w-sm rounded-2xl border border-dashed p-8">
             <p className="text-foreground text-[14px] font-semibold">Không có chuyến bay</p>
@@ -273,39 +637,29 @@ const FlightListContainer = ({
   }
 
   return (
-    <div className="relative flex flex-col gap-2.5 pb-24">
+    <div className="relative flex flex-col gap-3.5 pb-24">
       {promoStrip}
-      {chipRow}
-      {filterBar}
+      {otaToolbar}
       {displayedFlights.map((flight, idx) => {
         const flightId = flight.id || `flight-${idx}`;
         const isSelected = selectedFlights.includes(flightId);
+        const fNum = flight.itineraries?.[0]?.flightNumber || '';
+        const isCheapest = minPrice != null && flight.price === minPrice;
+        const isFastest = minDuration != null && flightTotalMinutes(flight) === minDuration;
 
         return (
-          <div
+          <FlightOfferCard
             key={flightId}
-            className={`flex items-center gap-2.5 rounded-2xl border p-1.5 transition-colors ${
-              isSelected
-                ? 'border-primary bg-primary/5'
-                : 'border-transparent bg-transparent'
-            }`}
-          >
-            <div
-              className="flex h-full cursor-pointer items-center justify-center pl-1.5"
-              onClick={() => toggleFlightSelection(flightId)}
-            >
-              <input
-                type="checkbox"
-                className="accent-primary pointer-events-none h-4 w-4 cursor-pointer rounded"
-                checked={isSelected}
-                readOnly
-              />
-            </div>
-
-            <div className="w-full min-w-0 flex-1 overflow-hidden">
-              <FlightOfferCard flight={flight} passengers={passengers} onAskAI={onAskAI} />
-            </div>
-          </div>
+            flight={flight}
+            passengers={passengers}
+            onAskAI={onAskAI}
+            selected={isSelected}
+            onToggleSelect={() => toggleFlightSelection(flightId)}
+            isCheapest={isCheapest}
+            isFastest={isFastest}
+            isSaved={ Boolean(fNum && savedFlightNumbers.includes(fNum)) }
+            onToggleSave={() => handleSingleSave(flight)}
+          />
         );
       })}
 

@@ -12,6 +12,7 @@ import Tabs from '@/components/admin/Tabs';
 import { AdminButton } from '@/components/admin/Modal';
 import { useAsync } from '@/components/admin/useAsync';
 import { PIPELINE_AIRLINES, PROMO_STATE_LABELS, fmtDay } from '@/components/admin/format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 const STATES: PromoState[] = ['active', 'upcoming', 'expired', 'no_date'];
 const COLUMNS = 8;
@@ -78,16 +79,17 @@ export default function PromotionsPage() {
             className="text-foreground placeholder:text-muted-foreground w-64 bg-transparent text-[13px] outline-none"
           />
         </form>
-        <select
+        <CustomSelect
           value={airline}
-          onChange={(e) => setAirline(e.target.value)}
-          className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none focus:ring-2"
-        >
-          <option value="">Mọi hãng</option>
-          {PIPELINE_AIRLINES.map((code) => (
-            <option key={code}>{code}</option>
-          ))}
-        </select>
+          onChange={setAirline}
+          options={[
+            { value: '', label: 'Mọi hãng' },
+            ...PIPELINE_AIRLINES.map((code) => ({ value: code, label: code })),
+          ]}
+          ariaLabel="Lọc hãng khuyến mãi"
+          rounded="xl"
+          highlightActive
+        />
       </div>
 
       <Notice text={message?.text} tone={message?.tone} onClose={() => setMessage(null)} />

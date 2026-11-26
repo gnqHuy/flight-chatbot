@@ -19,6 +19,7 @@ import {
   fmtInt,
   reviewReasonLabel,
 } from '@/components/admin/format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 const PAGE_SIZE = 50;
 
@@ -195,19 +196,16 @@ function Select({
   options: [string, string][];
 }) {
   return (
-    <select
+    <CustomSelect
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className={`bg-card focus:border-primary focus:ring-ring/20 rounded-xl border px-3 py-1.5 text-[13px] shadow-sm outline-none focus:ring-2 ${
-        value ? 'border-primary text-primary font-medium' : 'border-border text-foreground'
-      }`}
-    >
-      <option value="">{label}: tất cả</option>
-      {options.map(([key, text]) => (
-        <option key={key} value={key}>
-          {text}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+      options={[
+        { value: '', label: `${label}: tất cả` },
+        ...options.map(([key, text]) => ({ value: key, label: text })),
+      ]}
+      ariaLabel={label}
+      rounded="xl"
+      highlightActive
+    />
   );
 }

@@ -9,6 +9,7 @@ import type { Promotion, PromotionPatch, PromoRoute } from '@/types/Admin';
 import Modal, { AdminButton } from '../Modal';
 import Notice from '../Notice';
 import { Tag } from '../StatusBadge';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 type Form = {
   promo_name: string;
@@ -162,16 +163,20 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
             <DateField label={label('travel_start_date', 'Bay từ')} value={form.travel_start_date} onChange={(v) => set('travel_start_date', v)} className={input} />
             <DateField label={label('travel_end_date', 'Bay đến')} value={form.travel_end_date} onChange={(v) => set('travel_end_date', v)} className={input} />
           </div>
-          <label className="block">
+          <div className="block space-y-1">
             {label('scope', 'Phạm vi')}
-            <select value={form.scope} onChange={(e) => set('scope', e.target.value as Promotion['scope'])} className={input}>
-              {Object.entries(SCOPE_LABELS).map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </select>
-          </label>
+            <CustomSelect<Promotion['scope']>
+              value={form.scope}
+              onChange={(val) => set('scope', val)}
+              options={Object.entries(SCOPE_LABELS).map(([value, text]) => ({
+                value: value as Promotion['scope'],
+                label: text,
+              }))}
+              ariaLabel="Phạm vi khuyến mãi"
+              rounded="xl"
+              className="w-full"
+            />
+          </div>
           <div>
             {label('routes', 'Chặng áp dụng (mã sân bay 3 chữ)')}
             <div className="mt-1 space-y-1.5">

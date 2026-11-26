@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Menu, PanelLeft, SquarePen, MessageSquare, Trash2, Edit, Check } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Menu, PanelLeft, SquarePen, MessageSquare, Trash2, Edit, Check, Lock } from 'lucide-react';
 import { useParams, usePathname, useRouter } from 'next/navigation';
+import Link from 'next/link';
 import UserMenu from './UserMenu';
 import { Conversation } from '@/types/Conversation';
 import { chatAPI } from '@/services/chatAPI';
+import { useAuth, AUTH_RESET_EVENT, NEW_CHAT_EVENT, CONVERSATION_CREATED_EVENT } from '@/context/AuthContext';
 
 type Props = {
   onToggle?: (isOpen: boolean) => void;
@@ -13,19 +15,29 @@ type Props = {
 
 const ChatSidebar = ({ onToggle }: Props) => {
   const pathname = usePathname();
-  if (pathname === '/login') return null;
+  const { user, isLoading: authLoading, sessionEpoch } = useAuth();
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [conversationList, setConversationList] = useState<Conversation[]>([]);
-  
+  // ID hội thoại vừa được tạo từ /chat để highlight tức thì ở dòng đầu tiên ngay trước khi Next.js cập nhật params.id
+  const [optimisticActiveId, setOptimisticActiveId] = useState<string | null>(null);
+  const historyScrollRef = useRef<HTMLDivElement>(null);
+
   // State quản lý edit title
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
 
   const router = useRouter();
   const params = useParams();
-  const currentId = params?.id;
+  const routeId = typeof params?.id === 'string' && params.id !== 'undefined' ? params.id : undefined;
+  const currentId = routeId || (pathname === '/chat' ? optimisticActiveId || undefined : undefined);
+
+  useEffect(() => {
+    if (routeId) {
+      setOptimisticActiveId(null);
+    }
+  }, [routeId]);
 
   const toggleSidebar = () => {
     const newState = !isSidebarOpen;
@@ -39,47 +51,98 @@ const ChatSidebar = ({ onToggle }: Props) => {
       setIsSidebarOpen(shouldOpen);
       onToggle?.(shouldOpen);
     };
-
-    const handleGetConversations = async () => {
-      try {
-        setIsLoading(true);
-        const data = await chatAPI.getConversations();
-
-        const sortedList = data.sort((a: any, b: any) => {
-          const timeA = new Date(a.updated_at || a.created_at).getTime();
-          const timeB = new Date(b.updated_at || b.created_at).getTime();
-          return timeB - timeA;
-        });
-
-        setConversationList(sortedList);
-      } catch (error) {
-        console.error('Lỗi khi lấy danh sách cuộc trò chuyện:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
     handleResize();
-
-    if (typeof window !== 'undefined' && localStorage.getItem('accessToken')) {
-      handleGetConversations();
-    }
-
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [onToggle]);
 
-  const handleNewChat = async () => {
+  const fetchConversations = useCallback(async () => {
+    if (!user?.id) {
+      setConversationList([]);
+      setEditingId(null);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       setIsLoading(true);
-      const newChat = await chatAPI.createConversation('New Chat');
-      setConversationList((prev) => [newChat, ...prev]);
-      router.push(`/chat/${newChat.id}`);
+      const data = await chatAPI.getConversations();
+      const list = Array.isArray(data) ? data : [];
+      const sortedList = [...list].sort((a: any, b: any) => {
+        const timeA = new Date(a.updated_at || a.created_at).getTime();
+        const timeB = new Date(b.updated_at || b.created_at).getTime();
+        return timeB - timeA;
+      });
+      setConversationList(sortedList);
     } catch (error) {
-      console.error('Lỗi khi tạo chat mới:', error);
+      console.error('Lỗi khi lấy danh sách cuộc trò chuyện:', error);
+      setConversationList([]);
     } finally {
       setIsLoading(false);
     }
+  }, [user?.id]);
+
+  // Đồng bộ danh sách hội thoại ngay khi user đăng nhập / đăng xuất
+  useEffect(() => {
+    if (authLoading) return;
+    fetchConversations();
+  }, [authLoading, user?.id, sessionEpoch, fetchConversations]);
+
+  // Lắng nghe sự kiện reset auth, bấm "Cuộc trò chuyện mới" hoặc khi ChatWindow tạo cuộc trò chuyện mới từ /chat
+  useEffect(() => {
+    const handleAuthReset = () => {
+      setConversationList([]);
+      setOptimisticActiveId(null);
+      setEditingId(null);
+      setEditTitle('');
+      setIsLoading(false);
+    };
+
+    const handleNewChatReset = () => {
+      setOptimisticActiveId(null);
+      setEditingId(null);
+      setEditTitle('');
+    };
+
+    const handleConversationCreated = (event: Event) => {
+      const custom = event as CustomEvent<Conversation | undefined>;
+      const created = custom.detail;
+      if (created && created.id) {
+        setOptimisticActiveId(created.id);
+        if (user?.id) {
+          setConversationList((prev) => {
+            const filtered = prev.filter((c) => c.id !== created.id);
+            return [created, ...filtered];
+          });
+        }
+        // Cuộn danh sách lịch sử lên đầu ngay lập tức để thấy mục mới ở vị trí số 1
+        if (historyScrollRef.current) {
+          historyScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      } else if (user?.id) {
+        fetchConversations();
+      }
+    };
+
+    window.addEventListener(AUTH_RESET_EVENT, handleAuthReset);
+    window.addEventListener(NEW_CHAT_EVENT, handleNewChatReset);
+    window.addEventListener(CONVERSATION_CREATED_EVENT, handleConversationCreated);
+    return () => {
+      window.removeEventListener(AUTH_RESET_EVENT, handleAuthReset);
+      window.removeEventListener(NEW_CHAT_EVENT, handleNewChatReset);
+      window.removeEventListener(CONVERSATION_CREATED_EVENT, handleConversationCreated);
+    };
+  }, [user?.id, fetchConversations]);
+
+  if (pathname === '/login') return null;
+
+  const handleNewChat = () => {
+    setEditingId(null);
+    setOptimisticActiveId(null);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(NEW_CHAT_EVENT));
+    }
+    router.push('/chat');
   };
 
   const handleSelectChat = (id: string) => {
@@ -95,7 +158,7 @@ const ChatSidebar = ({ onToggle }: Props) => {
       await chatAPI.deleteConversation(id);
       setConversationList((prev) => prev.filter((c) => c.id !== id));
       if (currentId === id) {
-        router.push('/'); // Hoặc '/chat' tùy route gốc của bạn
+        router.replace('/chat');
       }
     } catch (error) {
       console.error('Lỗi khi xoá chat:', error);
@@ -170,26 +233,24 @@ const ChatSidebar = ({ onToggle }: Props) => {
         type="button"
         onClick={handleNewChat}
         disabled={isLoading}
-        className={`border-border bg-card text-foreground hover:bg-muted hover:text-primary focus-visible:ring-ring mx-3 mb-3 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[13.5px] font-medium shadow-2xs transition-all duration-200 ease-out focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70 sm:mx-4 ${
-          !isSidebarOpen ? 'flex h-11 w-11 justify-center px-0' : 'flex'
+        title="Cuộc trò chuyện mới"
+        aria-label="Cuộc trò chuyện mới"
+        className={`border-border bg-card text-foreground hover:bg-muted hover:text-primary focus-visible:ring-ring mb-3 rounded-xl border font-medium shadow-2xs transition-all duration-200 ease-out focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70 ${
+          isSidebarOpen
+            ? 'mx-3 flex items-center gap-2.5 px-3 py-2.5 text-[13px] sm:mx-4'
+            : 'mx-auto flex size-10 items-center justify-center p-0'
         }`}
       >
         {isLoading ? (
-          <div className="border-primary h-4 w-4 animate-spin rounded-full border-2 border-t-transparent" />
+          <div className="border-primary h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-t-transparent" />
         ) : (
-          <SquarePen size={18} />
+          <SquarePen size={18} className="shrink-0" />
         )}
 
-        <span
-          className={`overflow-hidden whitespace-nowrap transition-all duration-200 ease-out ${
-            isSidebarOpen ? 'max-w-28 translate-x-0 opacity-100' : 'max-w-0 -translate-x-2 opacity-0'
-          }`}
-        >
-          Cuộc trò chuyện mới
-        </span>
+        {isSidebarOpen && <span className="whitespace-nowrap">Cuộc trò chuyện mới</span>}
       </button>
 
-      <div className="flex-1 overflow-x-hidden overflow-y-auto">
+      <div ref={historyScrollRef} className="flex-1 overflow-x-hidden overflow-y-auto">
         {isSidebarOpen ? (
           <div className="animate-[fadeIn_.25s_ease-out]">
             <div className="border-border/60 mx-4 mb-2.5 flex items-center justify-between border-b pb-2.5">
@@ -197,85 +258,102 @@ const ChatSidebar = ({ onToggle }: Props) => {
             </div>
 
             <div className="flex flex-col gap-1 px-2.5 sm:px-3">
-              {conversationList.map((conversation) => {
-                const isActive = currentId === conversation.id;
-                const isEditing = editingId === conversation.id;
+              {!user ? (
+                <div className="border-border/60 bg-muted/35 mx-1.5 mt-1 rounded-xl border border-dashed p-3.5 text-center">
+                  <Lock size={16} className="text-muted-foreground mx-auto mb-1.5" />
+                  <p className="text-foreground text-[12.5px] font-medium">Chế độ Khách</p>
+                  <p className="text-muted-foreground mt-1 text-[11.5px] leading-relaxed">
+                    <Link href="/login" className="text-primary font-semibold hover:underline">
+                      Đăng nhập
+                    </Link>{' '}
+                    để lưu lịch sử trò chuyện và đồng bộ vé đã lưu.
+                  </p>
+                </div>
+              ) : conversationList.length === 0 && !isLoading ? (
+                <p className="text-muted-foreground px-3 py-6 text-center text-[12px]">
+                  Chưa có cuộc trò chuyện nào.
+                </p>
+              ) : (
+                conversationList.map((conversation) => {
+                  const isActive = currentId === conversation.id;
+                  const isEditing = editingId === conversation.id;
 
-                return (
-                  <div
-                    key={conversation.id}
-                    className={`group relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13.5px] transition-colors duration-200 ${
-                      isActive
-                        ? 'bg-secondary text-secondary-foreground font-medium'
-                        : 'text-foreground/85 hover:bg-muted/60 hover:text-foreground bg-transparent'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleSelectChat(conversation.id)}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden text-left"
-                      title={conversation.title}
-                    >
-                      <MessageSquare
-                        size={15}
-                        className={`shrink-0 transition-colors ${
-                          isActive ? 'text-primary' : 'text-muted-foreground'
-                        }`}
-                      />
-
-                      {isEditing ? (
-                        <input
-                          autoFocus
-                          type="text"
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          onKeyDown={(e) => handleKeyDown(e, conversation.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={() => handleSaveEdit(undefined, conversation.id)}
-                          className="border-primary/60 text-foreground w-full border-b bg-transparent pr-2 outline-none"
-                        />
-                      ) : (
-                        <span className="truncate">{conversation.title || 'New Conversation'}</span>
-                      )}
-                    </button>
-
+                  return (
                     <div
-                      className={`ml-2 flex shrink-0 items-center gap-1.5 transition-opacity duration-150 ${
-                        isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      key={conversation.id}
+                      className={`group relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13.5px] transition-colors duration-200 ${
+                        isActive
+                          ? 'bg-secondary text-secondary-foreground font-medium'
+                          : 'text-foreground/85 hover:bg-muted/60 hover:text-foreground bg-transparent'
                       }`}
                     >
-                      {isEditing ? (
-                        <button
-                          type="button"
-                          onClick={(e) => handleSaveEdit(e, conversation.id)}
-                          className="text-primary hover:bg-card rounded p-1 transition-colors"
-                          title="Lưu tên"
-                        >
-                          <Check size={14} />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => handleStartEdit(e, conversation.id, conversation.title)}
-                          className="text-muted-foreground hover:text-foreground hover:bg-card rounded p-1 transition-colors"
-                          title="Đổi tên"
-                        >
-                          <Edit size={14} />
-                        </button>
-                      )}
-
                       <button
                         type="button"
-                        onClick={(e) => handleDeleteChat(e, conversation.id)}
-                        className="text-muted-foreground hover:text-destructive hover:bg-card rounded p-1 transition-colors"
-                        title="Xoá"
+                        onClick={() => handleSelectChat(conversation.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden text-left"
+                        title={conversation.title}
                       >
-                        <Trash2 size={14} />
+                        <MessageSquare
+                          size={15}
+                          className={`shrink-0 transition-colors ${
+                            isActive ? 'text-primary' : 'text-muted-foreground'
+                          }`}
+                        />
+
+                        {isEditing ? (
+                          <input
+                            autoFocus
+                            type="text"
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            onKeyDown={(e) => handleKeyDown(e, conversation.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onBlur={() => handleSaveEdit(undefined, conversation.id)}
+                            className="border-primary/60 text-foreground w-full border-b bg-transparent pr-2 outline-none"
+                          />
+                        ) : (
+                          <span className="truncate">{conversation.title || 'New Conversation'}</span>
+                        )}
                       </button>
+
+                      <div
+                        className={`ml-2 flex shrink-0 items-center gap-1.5 transition-opacity duration-150 ${
+                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      >
+                        {isEditing ? (
+                          <button
+                            type="button"
+                            onClick={(e) => handleSaveEdit(e, conversation.id)}
+                            className="text-primary hover:bg-card rounded p-1 transition-colors"
+                            title="Lưu tên"
+                          >
+                            <Check size={14} />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => handleStartEdit(e, conversation.id, conversation.title)}
+                            className="text-muted-foreground hover:text-foreground hover:bg-card rounded p-1 transition-colors"
+                            title="Đổi tên"
+                          >
+                            <Edit size={14} />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteChat(e, conversation.id)}
+                          className="text-muted-foreground hover:text-destructive hover:bg-card rounded p-1 transition-colors"
+                          title="Xoá"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         ) : (

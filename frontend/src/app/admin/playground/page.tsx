@@ -9,6 +9,7 @@ import MarkdownRenderer from '@/components/ui/MarkdownRenderer';
 import { AdminButton } from '@/components/admin/Modal';
 import Notice from '@/components/admin/Notice';
 import { CATEGORY_LABELS, PIPELINE_AIRLINES, fmtInt, fmtMs, fmtUsd } from '@/components/admin/format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 // = rag/kb_search.POLICY_CATEGORIES — loại node chính sách tìm khi admin không chọn
 const POLICY_CATEGORIES = ['policy', 'service', 'travel_tip', 'notice', 'loyalty', 'airport_guide'];
@@ -106,20 +107,19 @@ export default function PlaygroundPage() {
             ))}
           </span>
           {mode === 'policy' && (
-            <label className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
               <span className="text-muted-foreground text-[12px] font-medium">Phạm vi:</span>
-              <select
+              <CustomSelect<PlaygroundScope>
                 value={scope}
-                onChange={(e) => setScope(e.target.value as PlaygroundScope)}
-                className="border-border bg-card text-foreground focus:border-primary focus:ring-ring/20 rounded-xl border px-2.5 py-1 text-[13px] outline-none focus:ring-2"
-              >
-                {Object.entries(SCOPE_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => setScope(val)}
+                options={Object.entries(SCOPE_LABELS).map(([value, label]) => ({
+                  value: value as PlaygroundScope,
+                  label,
+                }))}
+                ariaLabel="Phạm vi chính sách"
+                rounded="xl"
+              />
+            </div>
           )}
           <label className="flex items-center gap-1.5">
             <span className="text-muted-foreground text-[12px] font-medium">top_k:</span>

@@ -8,6 +8,7 @@ import type { AdminConversationRow, Page } from '@/types/Admin';
 import FilterBar from '@/components/admin/FilterBar';
 import { useAdminFilters } from '@/components/admin/useAdminFilters';
 import { AIRLINE_COLORS, INTENT_LABELS, fmtDateTime, fmtMs, fmtUsd } from '@/components/admin/format';
+import CustomSelect from '@/components/ui/CustomSelect';
 
 const SIZE = 30;
 
@@ -96,18 +97,18 @@ function ConversationList() {
         {chip('outcome', 'not_found', 'Không tìm thấy')}
         {chip('feedback', 'down', 'Bị 👎', <ThumbsDown size={13} />)}
         {chip('min_latency_ms', '8000', 'Chậm > 8 giây', <Timer size={13} />)}
-        <select
+        <CustomSelect
           value={params.get('intent') || ''}
-          onChange={(e) => set({ intent: e.target.value || undefined, page: undefined })}
-          className="border-border bg-card text-foreground focus:border-primary rounded-full border px-3 py-1 text-[12px] font-medium outline-none"
-        >
-          <option value="">Mọi ý định</option>
-          {Object.entries(INTENT_LABELS).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => set({ intent: val || undefined, page: undefined })}
+          options={[
+            { value: '', label: 'Mọi ý định' },
+            ...Object.entries(INTENT_LABELS).map(([k, v]) => ({ value: k, label: v })),
+          ]}
+          ariaLabel="Lọc theo ý định"
+          rounded="full"
+          size="sm"
+          highlightActive
+        />
       </div>
 
       {error && (
