@@ -1,7 +1,7 @@
 """
 app/ai_orchestrator/llm/local_extract.py — gọi model extract_intent đã finetune (Qwen3.5-2B) chạy local bằng llama-server.
 
-Ở bước đầu mỗi lượt chat (node extract_intent, EXTRACT_PROVIDER=llamacpp); lỗi → node quay về gpt-4o-mini.
+Ở bước đầu mỗi lượt chat (node extract_intent, EXTRACT_PROVIDER=llamacpp); lỗi → node quay về OpenAI (CHAT_MODEL).
 NGUỒN DUY NHẤT của định dạng prompt thô (render_chatml) + body /completion: node, eval_intent.py --provider llamacpp
 và scripts/finetune/tools/smoke_ollama.py cùng dùng — prompt phải khớp từng ký tự với lúc train
 (data/finetune/5_final/*.jsonl — ft-v2; ft-v1 train với 4_final, prompt cũ).

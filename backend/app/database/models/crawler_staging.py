@@ -40,6 +40,9 @@ class CrawlerStaging(SQLModel, table=True):
 
     # ── extract ──
     extracted_text: Optional[str] = Field(default=None, sa_column=Column(Text))
+    # tiêu đề trang của KHO (extract chọn / text tay) — format / chunk đọc cột này; crawler_urls.title chỉ là tiêu đề
+    # lúc discover (import ghi đè). Thêm 27/11/2026.
+    title: Optional[str] = Field(default=None, sa_column=Column(Text))
     content_hash: Optional[str] = Field(default=None, sa_column=Column(String(64), index=True))
     text_len: Optional[int] = None
     link_density: Optional[float] = Field(default=None, sa_column=Column(Float))

@@ -28,11 +28,9 @@ tìm vé (turn_facts.search_view found) → thêm phần [THÔNG TIN CHUYẾN KH
 """
 
 import logging
-import re
-import unicodedata
 from dataclasses import asdict
 
-from app.ai_orchestrator.graph import turn_facts
+from app.ai_orchestrator.graph import question_text, turn_facts
 from app.ai_orchestrator.graph.state import ChatState
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
@@ -66,42 +64,10 @@ def _target_airlines(task, state: ChatState) -> list[str]:
     return airlines or list(SUPPORTED_AIRLINES)
 
 
-def build_query(task, state: ChatState) -> str:
-    """Câu để TÌM: task.query_context (LLM đã tách khỏi câu nhiều ý, khách gõ không dấu thì model extract viết lại có dấu),
-    thêm topic_keyword phía trước nếu có."""
-    return _with_topic(task, question_text(task, state))
-
-
-def build_question(task, state: ChatState) -> str:
-    """Dòng "CÂU HỎI:" của context (final response đọc): như build_query nhưng giữ CÂU GỐC khách gõ — model extract có thể
-    viết sai dấu / đổi từ khi viết lại."""
-    return _with_topic(task, original_question(task, state))
-
-
-def _with_topic(task, text: str) -> str:
-    if task and task.entities and task.entities.topic_keyword:
-        return f"{task.entities.topic_keyword}. {text}"
-    return text
-
-
-def question_text(task, state: ChatState) -> str:
-    return (task.query_context if task else "") or state.get("user_message", "")
-
-
-def original_question(task, state: ChatState) -> str:
-    """Đoạn của user_message ứng với query_context (so sau bỏ dấu, hoa thường, khoảng trắng). Không tìm thấy (model đổi từ)
-    → cả tin nhắn; không có tin nhắn → query_context."""
-    context = question_text(task, state)
-    message = unicodedata.normalize("NFC", state.get("user_message") or "")
-    if not message.strip():
-        return context
-    # từng ký tự ↔ từng ký tự để vị trí tìm được cắt thẳng trên câu gốc (airports.fold cả câu thì lệch độ dài)
-    plain = "".join((fold(char) or char)[0] for char in message)
-    words = "".join((fold(char) or char)[0] for char in unicodedata.normalize("NFC", context)).split()
-    pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)"
-    match = re.search(pattern, plain) if words else None
-    original = message[match.start():match.end()] if match else message
-    return " ".join(original.split())                # 1 dòng: policy_by_airline đọc context theo dòng
+# câu TÌM / dòng "CÂU HỎI:" (graph/question_text — dùng chung với node khuyến mãi); giữ tên cũ vì script eval gọi build_query
+build_query = question_text.search_query
+build_question = question_text.question_line
+original_question = question_text.original_text
 
 
 async def policy_retrieval_node(state: ChatState) -> dict:

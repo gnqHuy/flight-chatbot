@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlmodel import Session, select
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_user
 from app.database.database import get_session
 from app.database.models.conversation import Conversation
 from app.database.models.user import User
@@ -24,12 +24,16 @@ from app.services.chat_service import ChatService, UIActionAlreadySubmitted, UIA
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 DB = Annotated[Session, Depends(get_session)]
 
 
-def owned_conversation(conversation_id: UUID, user: CurrentUser, db: DB) -> Conversation:
+def owned_conversation(conversation_id: UUID, user: OptionalUser, db: DB) -> Conversation:
     convo = ConversationRepository(db).get_by_id(conversation_id)
-    if convo is None or convo.user_id != user.id or not convo.is_active:
+    if convo is None or not convo.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    # Nếu hội thoại thuộc về một tài khoản đã đăng ký, bắt buộc đúng chủ sở hữu mới được truy cập
+    if convo.user_id is not None and (user is None or convo.user_id != user.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")  # 404 thay vì 403: không lộ sự tồn tại
     return convo
 
@@ -39,22 +43,24 @@ def chat_service(request: Request, db: DB) -> ChatService:
 
 
 @router.get("/", response_model=List[ConversationRead])
-def list_conversations(user: CurrentUser, db: DB, limit: int = 20, offset: int = 0):
+def list_conversations(user: OptionalUser, db: DB, limit: int = 20, offset: int = 0):
+    if user is None:
+        return []
     return ConversationRepository(db).get_by_user(user.id, limit, offset)
 
 
 @router.post("/", response_model=ConversationRead, status_code=status.HTTP_201_CREATED)
-def create_conversation(user: CurrentUser, db: DB, title: str = "New Chat"):
+def create_conversation(user: OptionalUser, db: DB, title: str = "New Chat"):
     from uuid import uuid4
-    return ConversationRepository(db).create(id=uuid4(), user_id=user.id, title=title)
+    return ConversationRepository(db).create(id=uuid4(), user_id=user.id if user else None, title=title)
 
 
 @router.get("/{conversation_id}/messages", response_model=List[MessageRead])
-def get_messages(convo: Annotated[Conversation, Depends(owned_conversation)], user: CurrentUser, db: DB):
+def get_messages(convo: Annotated[Conversation, Depends(owned_conversation)], user: OptionalUser, db: DB):
     messages = MessageRepository(db).get_by_conversation_id(convo.id)
     ids = [m.id for m in messages]
     ratings = dict(db.exec(select(MessageFeedback.message_id, MessageFeedback.rating).where(
-        MessageFeedback.user_id == user.id, MessageFeedback.message_id.in_(ids))).all()) if ids else {}
+        MessageFeedback.user_id == user.id, MessageFeedback.message_id.in_(ids))).all()) if (ids and user) else {}
     return [MessageRead(**m.model_dump(), my_feedback=ratings.get(m.id)) for m in messages]
 
 
@@ -95,11 +101,11 @@ def delete_feedback(message_id: UUID, convo: Annotated[Conversation, Depends(own
 
 
 @router.post("/{conversation_id}/messages", response_model=ChatResponse)
-async def send_message(conversation_id: UUID, body: MessageCreateBody, user: CurrentUser,
+async def send_message(conversation_id: UUID, body: MessageCreateBody, user: OptionalUser,
                        service: Annotated[ChatService, Depends(chat_service)]):
     try:
         result = await service.process_message(
-            conversation_id=conversation_id, user_id=user.id, user_message=body.message,
+            conversation_id=conversation_id, user_id=user.id if user else None, user_message=body.message,
             ui_context=body.ui_context.model_dump() if body.ui_context else None)
     except PermissionError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
@@ -107,22 +113,22 @@ async def send_message(conversation_id: UUID, body: MessageCreateBody, user: Cur
 
 
 @router.post("/{conversation_id}/resume", response_model=ChatResponse)
-async def resume(conversation_id: UUID, body: ResumeRequest, user: CurrentUser,
+async def resume(conversation_id: UUID, body: ResumeRequest, user: OptionalUser,
                  service: Annotated[ChatService, Depends(chat_service)]):
     try:
-        result = await service.resume_message(conversation_id, user.id, body.selected_flight_ids)
+        result = await service.resume_message(conversation_id, user.id if user else None, body.selected_flight_ids)
     except PermissionError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
     return ChatResponse(**result)
 
 
 @router.post("/{conversation_id}/ui-submit", response_model=ChatResponse)
-async def ui_submit(conversation_id: UUID, body: UISubmitRequest, user: CurrentUser,
+async def ui_submit(conversation_id: UUID, body: UISubmitRequest, user: OptionalUser,
                     service: Annotated[ChatService, Depends(chat_service)]):
     """Khách gửi form giao diện (chọn sân bay, ngày bay, tuổi trẻ em) → ghi thẳng vào state, tìm vé lại — không qua LLM tách ý.
     Trả ChatResponse như 1 tin nhắn bot mới."""
     try:
-        result = await service.submit_ui_action(conversation_id, user.id, body.action_id, body.type, body.values)
+        result = await service.submit_ui_action(conversation_id, user.id if user else None, body.action_id, body.type, body.values)
     except (PermissionError, UIActionNotFound):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy form trong hội thoại này")
     except UIActionAlreadySubmitted as e:

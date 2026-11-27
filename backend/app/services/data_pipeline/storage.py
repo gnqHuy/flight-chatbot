@@ -125,12 +125,37 @@ def write_manual_text(session: Session, url_row: CrawlerUrl, text: str, now: dat
         select(CrawlerStaging).where(CrawlerStaging.url_id == url_row.id)).first()
     staging = staging or CrawlerStaging(url_id=url_row.id)
     staging.status, staging.extracted_text, staging.text_len = "EXTRACTED", text, len(text)
+    # trang text tay không qua extract → tiêu đề kho = dòng "# …" đầu của text, không có thì giữ / tiêu đề URL
+    staging.title = _first_heading(text) or staging.title or url_row.title
     staging.extracted_at = staging.updated_at = now
     staging.error_stage = staging.error_message = staging.skip_reason = None
     if lock:
         staging.locked, staging.locked_by, staging.locked_at = True, user_id, now
     session.add(staging)
     return staging
+
+
+class MissingKbTitle(RuntimeError):
+    """Trang tới bước format / chunk mà chưa có crawler_staging.title (tiêu đề kho do extract / text tay ghi)."""
+
+
+MISSING_TITLE_SHOWN = 10
+
+
+def require_kb_titles(rows: list, step: str) -> None:
+    """rows: [(staging, url_row)]. Thiếu tiêu đề kho → lỗi, dừng cả bước (người dùng duyệt 27/11/2026): KHÔNG lấy
+    crawler_urls.title thay (tiêu đề lúc discover, import ghi đè)."""
+    missing = [url_row.url for staging, url_row in rows if not (staging.title or "").strip()]
+    if missing:
+        raise MissingKbTitle(f"[{step}] {len(missing)} trang chưa có crawler_staging.title — chạy lại extract: "
+                             + ", ".join(missing[:MISSING_TITLE_SHOWN]))
+
+
+def _first_heading(text: str) -> str | None:
+    for line in text.splitlines():
+        if line.startswith("# "):
+            return line[2:].strip() or None
+    return None
 
 
 def unlock(staging: CrawlerStaging) -> None:

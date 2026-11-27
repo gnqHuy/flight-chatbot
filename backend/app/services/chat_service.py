@@ -50,9 +50,10 @@ class ChatService:
         self.conversation_repo = conversation_repo
         self.message_repo = message_repo
 
-    async def process_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID,
+    async def process_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None,
                               user_message: str, ui_context: dict | None = None) -> dict:
-        self._ensure_conversation(conversation_id, user_id)
+        title_snippet = (user_message or "").strip()[:60] or "New Chat"
+        self._ensure_conversation(conversation_id, user_id, initial_title=title_snippet)
         self.message_repo.create(conversation_id=conversation_id, role=ChatRole.USER, content=user_message)
 
         inputs = {
@@ -71,14 +72,14 @@ class ChatService:
             inputs["search_filters"] = ui_submission.active_filters_update(ui_context["active_filters"])
         return await self._run(conversation_id, inputs, user_id)
 
-    async def resume_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID,
+    async def resume_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None,
                              selected_flight_ids: list[str]) -> dict:
         self._ensure_conversation(conversation_id, user_id, create=False)
         tasks = [Task(intent=ChatIntent.ANALYZE_FLIGHTS, query_context=RESUME_TEXT)]
         return await self._run_structured(conversation_id, user_id, RESUME_TEXT, tasks,
                                           {"action_targets": {"compare_flights": selected_flight_ids}})
 
-    async def submit_ui_action(self, conversation_id: uuid.UUID, user_id: uuid.UUID, action_id: str,
+    async def submit_ui_action(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None, action_id: str,
                                action_type: str, values: dict) -> dict:
         """Form giao diện → ghi thẳng search_filters → tìm vé lại. Lỗi: PermissionError (hội thoại không phải của
         user), UIActionNotFound, UIActionAlreadySubmitted, ui_submission.InvalidSubmission (giá trị sai)."""
@@ -101,7 +102,7 @@ class ChatService:
             "error_msg": None, "action_targets": {}})
 
     # ── private ──────────────────────────────────────────────────────────────
-    async def _run_structured(self, conversation_id: uuid.UUID, user_id: uuid.UUID, text: str, tasks: list[Task],
+    async def _run_structured(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None, text: str, tasks: list[Task],
                               extra: dict) -> dict:
         """Chạy graph với task CÓ SẴN — extract_intent thấy tasks khác rỗng thì bỏ qua (không gọi LLM tách ý)."""
         inputs = {
@@ -129,14 +130,17 @@ class ChatService:
                  final_state=final_state, trace=trace)
         return response
 
-    def _ensure_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID, create: bool = True) -> None:
+    def _ensure_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None, create: bool = True,
+                             initial_title: str = "New Chat") -> None:
         convo = self.conversation_repo.get_by_id(conversation_id)
         if convo is None:
             if not create:
                 raise PermissionError("Conversation không tồn tại")
-            self.conversation_repo.create(id=conversation_id, user_id=user_id, title="New Chat")
-        elif convo.user_id != user_id:
+            self.conversation_repo.create(id=conversation_id, user_id=user_id, title=initial_title or "New Chat")
+        elif convo.user_id is not None and convo.user_id != user_id:
             raise PermissionError("Không có quyền truy cập conversation này")
+        elif convo.title in ("New Chat", "New Conversation", "") and initial_title and initial_title != "New Chat":
+            self.conversation_repo.update_title(conversation_id, initial_title)
 
     def _format_and_save_response(self, conversation_id: uuid.UUID, final_state: dict) -> dict:
         content = final_state.get("response_text") or FALLBACK_REPLY

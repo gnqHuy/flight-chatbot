@@ -167,11 +167,11 @@ async def retrieve(query: str, categories: list[str], airlines: list[str], scope
                    question: str | None = None) -> RetrievalResult:
     """categories == ["promotion"] → luồng khuyến mãi; còn lại → luồng chính sách (scope chỉ dùng ở đây).
     top_k (playground) ghi đè settings.top_k; luồng khuyến mãi chỉ đổi số chương trình khi truyền top_k.
-    question (chính sách): câu ghi ở dòng "CÂU HỎI:" của context cho final response khi khác câu dùng để TÌM `query`
-    (node policy tìm bằng query_context model extract viết lại có dấu, final response vẫn thấy câu gốc của khách)."""
+    question: câu ghi ở dòng "CÂU HỎI:" (chính sách) / "- CÂU HỎI:" (khuyến mãi) của context cho final response khi khác câu
+    dùng để TÌM `query` (node tìm bằng query_context model extract viết lại có dấu, final response vẫn thấy câu gốc của khách)."""
     settings = settings or current_settings()
     if list(categories) == PROMO_CATEGORIES:
-        return await _retrieve_promotions(query, airlines, top_k or PROMO_TOP_K, settings)
+        return await _retrieve_promotions(query, airlines, top_k or PROMO_TOP_K, settings, question or query)
     if top_k:
         settings = replace(settings, top_k=top_k)
     return await _retrieve_policy(query, list(categories), airlines, scope, settings, question or query)
@@ -477,8 +477,8 @@ def load_promotions(url_ids: list[int]) -> dict[int, FlightPromotion]:
         return {row.url_id: row for row in rows}
 
 
-async def _retrieve_promotions(query: str, airlines: list[str], top_k: int,
-                               settings: RetrievalSettings) -> RetrievalResult:
+async def _retrieve_promotions(query: str, airlines: list[str], top_k: int, settings: RetrievalSettings,
+                               question: str) -> RetrievalResult:
     """1 hãng → 1 lần tìm như trước. Không hãng / nhiều hãng → tìm riêng từng hãng rồi chia suất (_merge_programs)."""
     result = RetrievalResult(query=query, categories=list(PROMO_CATEGORIES), airlines=airlines, scope=None,
                              status="ok", context="")
@@ -514,7 +514,7 @@ async def _retrieve_promotions(query: str, airlines: list[str], top_k: int,
         result.context = f"{PROMO_NOT_FOUND_PREFIX}{scope_text}."
         result.trace = {"retrieved": []}
         return result
-    result.context = _promo_context(query, order, chunks, promos)
+    result.context = _promo_context(question, order, chunks, promos)
     result.programs = [(chunks[uid][0].get("airline") or "", promos[uid]) for uid in order if uid in promos]
     result.trace = {"retrieved": [
         {"chunk_id": payload.get("chunk_id"), "airline": payload.get("airline"), "section": payload.get("section"),
@@ -576,10 +576,10 @@ def _format_day(day) -> str:
     return day.strftime("%d/%m/%Y") if day else "không ghi"
 
 
-def _promo_context(query: str, order: list[int], chunks: dict[int, list[dict]],
+def _promo_context(question: str, order: list[int], chunks: dict[int, list[dict]],
                    promos: dict[int, FlightPromotion]) -> str:
     today = now().date()
-    lines = [ContextTag.PROMO_INFO, f"- CÂU HỎI: {query}", f"- NGÀY HỆ THỐNG: {now_str()}"]
+    lines = [ContextTag.PROMO_INFO, f"- CÂU HỎI: {question}", f"- NGÀY HỆ THỐNG: {now_str()}"]
     for i, uid in enumerate(order, 1):
         payloads = chunks[uid]
         first = payloads[0]

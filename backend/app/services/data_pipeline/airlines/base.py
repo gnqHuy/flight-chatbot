@@ -2,6 +2,8 @@
 Giao diện adapter của 1 website hãng bay — MỌI logic riêng website nằm trong airlines/<hãng>.py, pipeline chỉ gọi
 qua get_adapter(code) (registry.py). Chỉ hỗ trợ VN, VJ; KHÔNG có adapter "chung" cho hãng khác.
 
+drop_widget_blocks (dùng trong clean của adapter): bỏ khối widget nhận ra bằng tiêu đề ("Tin liên quan", "Tìm chuyến bay").
+
 Adapter trả lời các câu hỏi:
   URL         normalize_url, is_vietnamese_url, needs_browser, categorize (luật riêng; None → luật chung)
   nội dung    clean (dọn riêng trước khi trích), main_content = pick_main(main_selectors) + drop_shared_blocks
@@ -69,6 +71,47 @@ class AirlineAdapter:
     def drop_shared_blocks(self, main: Tag) -> None:
         """Bỏ khối dùng chung (header / popup…) còn nằm trong vùng chính."""
 
+    # dòng giao diện lặp nhiều trang, người dùng đã duyệt bỏ (so nguyên dòng, chữ thường) — steps/extractor.drop_boilerplate
+    boilerplate_lines: list[str] = []
+    # trang nhiều ảnh nhưng chữ đủ ý → không gắn IMAGE_ONLY: đoạn nhận ra URL (mã bài…) → lý do
+    image_only_exceptions: dict[str, str] = {}
+    # ngược lại: chữ không đủ ý, nội dung thật nằm trong ảnh → luôn IMAGE_ONLY (đọc ảnh ở D2): đoạn URL → lý do
+    image_only_required: dict[str, str] = {}
+    faq_heading: str = "câu hỏi thường gặp"     # tiêu đề mục FAQ cuối trang (steps/shared_faq)
+
+    # trùng nội dung: trang được giữ trước luật chung (steps/extractor.canonical_rank) — đoạn URL → lý do
+    duplicate_preferred: dict[str, str] = {}
+
+    def boilerplate_for(self, url: str) -> list[str]:
+        """Dòng giao diện bỏ cho 1 trang (adapter thêm theo host / mục, vd chân trang SkyJoy)."""
+        return self.boilerplate_lines
+
+    def prefers_in_duplicates(self, url: str) -> bool:
+        return url_ends_with_any(url, self.duplicate_preferred)
+
+    def image_only_exempt(self, url: str) -> bool:
+        return url_ends_with_any(url, self.image_only_exceptions)
+
+    def image_only_forced(self, url: str) -> bool:
+        return url_ends_with_any(url, self.image_only_required)
+
+    def page_notes(self, url: str) -> list[str]:
+        """Dòng ghi chú thêm vào đầu nội dung (sau H1), vd ngày đăng bài."""
+        return []
+
+    def fixed_title(self, url: str, h1: str, lead: str) -> str | None:
+        """Tiêu đề do adapter quyết (ghi tay đã duyệt / dựng từ URL); None = luật chung (extractor.choose_title).
+        h1: H1 đã bỏ câu chung của website; lead: tiêu đề mục / dòng đầu nội dung (extractor.first_lead)."""
+        return None
+
+    def faq_group(self, url: str) -> str | None:
+        """Nhóm trang dùng chung 1 danh sách câu hỏi thường gặp (steps/shared_faq cắt theo bài); None = không thuộc nhóm."""
+        return None
+
+    def faq_index(self, url: str) -> bool:
+        """Trang mục lục của nhóm FAQ (nhận các câu hỏi không có trang riêng)."""
+        return False
+
     # ── khuyến mãi ──
     async def list_promos(self, page, list_url: str) -> list[PromoItem]:
         """page: trang Playwright (phiên trình duyệt dùng lại cho cả hãng). Trả khuyến mãi trên 1 trang danh sách."""
@@ -77,6 +120,40 @@ class AirlineAdapter:
     def promo_exclude(self, url: str, title: str) -> str | None:
         """Lý do bỏ 1 khuyến mãi (không phải chương trình giảm giá vé thật) — None = giữ."""
         return None
+
+def url_ends_with_any(url: str, keys) -> bool:
+    """Khoá danh sách ghi tay = ĐUÔI URL (mã bài VJ, đường dẫn VN), không phân biệt hoa thường — so "nằm trong" sẽ bắt
+    nhầm trang con (ticket-purchase-contact → ticket-purchase-contact/agency)."""
+    tail = url.rstrip("/").lower()
+    return any(tail.endswith(key.lower().rstrip("/")) for key in keys)
+
+
+# ════ Widget nhận ra bằng tiêu đề ═══════════════════════════════════════════════════════════════════════════════════
+
+WIDGET_MAX_SHARE = 0.4               # khối widget chiếm ≤ 40% chữ của vùng chứa bài; lớn hơn = đã leo tới chính bài viết
+WIDGET_HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+
+
+def drop_widget_blocks(soup: BeautifulSoup, titles: list[str]) -> int:
+    """Bỏ khối có tiêu đề đúng bằng 1 trong titles (so chữ thường). Khối = tổ tiên lớn nhất của tiêu đề mà chưa chứa
+    <h1> và chưa quá WIDGET_MAX_SHARE chữ của trang (VJ: "Tin liên quan" → hộp trượt bài viết, không leo lên bài chính)."""
+    wanted = {title.lower() for title in titles}
+    page_size = len((soup.body or soup).get_text(" ", strip=True)) or 1
+    dropped = 0
+    for heading in soup.find_all(WIDGET_HEADINGS):
+        if getattr(heading, "decomposed", False) or heading.get_text(" ", strip=True).lower() not in wanted:
+            continue
+        block = heading
+        for parent in heading.parents:
+            if parent.name in ("body", "html", "[document]") or parent.find("h1") is not None:
+                break
+            if len(parent.get_text(" ", strip=True)) > WIDGET_MAX_SHARE * page_size:
+                break
+            block = parent
+        block.decompose()
+        dropped += 1
+    return dropped
+
 
 # ════ Trình duyệt: mở trang danh sách khuyến mãi ══════════════════════════════════════════════════════════════════════
 

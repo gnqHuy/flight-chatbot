@@ -5,7 +5,7 @@ Hướng dẫn chạy chung, kiến trúc, quy ước và biến môi trường 
 ## Chạy model extract local
 
 Bước tách ý (node `extract_intent`) có thể dùng model Qwen3.5-2B đã finetune, chạy local bằng llama-server.
-Lỗi (server tắt, quá giờ, JSON hỏng, sai schema) → lượt đó tự quay về gpt-4o-mini.
+Lỗi (server tắt, quá giờ, JSON hỏng, sai schema) → lượt đó tự quay về OpenAI (`CHAT_MODEL`, gpt-4.1-mini).
 
 1. Trong `.env`:
    ```

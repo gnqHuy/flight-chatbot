@@ -18,7 +18,10 @@ def get_env(name: str, default: str | None = None, required: bool = False) -> st
 
 
 OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
-CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-4o-mini")
+# model OpenAI của bước tách ý (extract_intent: chính, hoặc dự phòng khi model local lỗi). gpt-4o-mini → gpt-4.1-mini
+# 27/11/2026 (golden_test, prompt extract-v4): frame EM 0.665 → 0.820, state EM 0.895 → 0.955, latency TB 1,47 → 1,37 s;
+# đổi lại: topic_ok 0.656 → 0.469, thêm dấu query_context 0.749 → 0.424 (hay chép nguyên văn câu không dấu)
+CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-4.1-mini")
 # model soạn câu trả lời cuối (final_response_node, playground). Tách khỏi CHAT_MODEL (extract) để thử model mạnh hơn cho
 # phần chính sách mà không đổi bước tách ý; eval_final --model ghi đè cho từng lần chạy
 FINAL_MODEL = get_env("FINAL_MODEL", default="gpt-4.1-mini")

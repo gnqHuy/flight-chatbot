@@ -18,6 +18,16 @@ CATEGORY_PRIORITY = {"policy": 1, "service": 2, "notice": 2, "loyalty": 3, "prom
 CATEGORY_LABEL = {"policy": "Chính sách", "service": "Dịch vụ & hướng dẫn", "travel_tip": "Cẩm nang thủ tục bay",
               "notice": "Thông báo", "loyalty": "Hội viên", "promotion": "Khuyến mãi",
               "airport_guide": "Sân bay", "destination": "Cẩm nang điểm đến", "route": "Chặng bay"}
+# Chủ đề (topic) của TỪNG section (format kb-format-v6.1, 27/11/2026). Loại trang (page_type) là chuyện khác: lấy từ
+# crawler_urls.category như cũ (policy / service / …), KHÔNG để LLM chọn ở mức section — v6 cho LLM chọn cả loại trang
+# lẫn chủ đề thì 38% section rơi vào "policy" chung chung (chạy thử D2 27/11/2026). Mã → nhãn; schema Literal.
+SECTION_TOPICS = {
+    "baggage": "Hành lý", "change_refund": "Đổi / hoàn vé", "special_service": "Dịch vụ đặc biệt",
+    "children": "Trẻ em", "payment": "Thanh toán", "check_in": "Thủ tục / làm thủ tục",
+    "disruption": "Chậm / hủy chuyến", "travel_documents": "Giấy tờ / nhập cảnh",
+    "restricted_items": "Vật phẩm hạn chế", "ancillary": "Dịch vụ bổ trợ", "loyalty": "Hội viên",
+    "legal": "Văn bản pháp luật / điều lệ", "promotion": "Khuyến mãi", "other": "Khác",
+}
 SCOPE_LABEL = {"domestic": "nội địa", "international": "quốc tế", "both": "nội địa + quốc tế", "unknown": ""}
 
 # ── fetch ──
@@ -44,6 +54,9 @@ IMAGE_ONLY_MAX_CHARS = 300
 # ── format (LLM) ──
 FORMAT_MODEL = os.getenv("FORMAT_MODEL") or os.getenv("KB_FORMAT_MODEL", "gpt-4o-mini")   # tên cũ KB_FORMAT_MODEL
 FORMAT_CONCURRENCY = int(os.getenv("KB_FORMAT_CONCURRENCY", "5"))
+# giá standard (USD / 1 triệu token vào, ra) — trang giá OpenAI, đọc 27/11/2026 (gpt-5.6: giá khuyến mãi tới 30/11/2026)
+MODEL_PRICES = {"gpt-5.6-luna": (0.20, 1.20), "gpt-5.6-terra": (2.00, 12.00), "gpt-6-luna": (0.10, 0.50),
+                "gpt-4.1-mini": (0.40, 1.60), "gpt-4.1": (2.00, 8.00), "gpt-4o-mini": (0.15, 0.60)}
 FORMAT_PART_CHARS = 6_000          # ~2k token/lần gọi; trang dài hơn được chia theo tiêu đề (16k: LLM hay bỏ dở)
 FORMAT_RETRY_PART_CHARS = 2_500    # kết quả quá ngắn (< LENGTH_RATIO_RANGE[0]) → format lại với phần nhỏ hơn
 FORMAT_RETRY_MIN_CHARS = 1_500     # chỉ thử lại với trang từ ngần này ký tự

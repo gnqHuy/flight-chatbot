@@ -28,7 +28,7 @@ from app.services.data_pipeline.config import (
     CATEGORY_LABEL, CATEGORY_PRIORITY,
 )
 from app.services.data_pipeline.options import PipelineOptions
-from app.services.data_pipeline import runs
+from app.services.data_pipeline import runs, storage
 from app.services.data_pipeline.promo import sync as promo_sync   # module: promo/sync import ngược chunker
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,8 @@ class Chunker:
 
     def run(self) -> dict:
         rows = self.session.exec(self._query()).all()
+        storage.require_kb_titles([(staging, url_row) for staging, url_row in rows
+                                   if self._wanted(staging, url_row, url_row.airline.code)], "chunk")
         for number, (staging, url_row) in enumerate(rows):
             runs.raise_if_cancelled(self.run_id)          # mỗi trang commit riêng → dừng giữa 2 trang an toàn
             code = url_row.airline.code
@@ -86,7 +88,7 @@ class Chunker:
         promotion = self._promotion_of(url_row)
         # admin sửa khuyến mãi → thẻ "Thông tin chương trình" + valid_until dùng giá trị admin, không phải của LLM
         doc = promo_sync.with_overrides(staging.formatted, promotion.manual_overrides if promotion else None)
-        chunks = build_chunks(doc, url_row, code, "page")
+        chunks = build_chunks(doc, url_row, code, "page", staging.title or "")
         if promo_sync.is_hidden(url_row.is_active, bool(promotion and promotion.hidden)):
             for chunk in chunks:
                 chunk["meta"]["hidden"] = True       # chỉ thêm khi ẩn: chunk thường giữ payload như cũ
@@ -94,7 +96,7 @@ class Chunker:
         for chunk in chunks:
             self.session.add(KbChunk(url_id=url_row.id, airline=code, category=url_row.category, **chunk))
         if url_row.category == "promotion":
-            written = _upsert_promotion(self.session, url_row, doc, staging.extracted_text or "")
+            written = _upsert_promotion(self.session, url_row, doc, staging.extracted_text or "", staging.title or "")
             self.stats["promotions" if written else "promo_no_data"] += 1
         staging.status, staging.n_chunks, staging.indexed_at = "CHUNKED", len(chunks), None
         staging.pipeline_run_id = self.run_id or staging.pipeline_run_id
@@ -112,9 +114,10 @@ class Chunker:
 
 # ── dựng chunk ────────────────────────────────────────────────────────────────────────────────────────────────
 
-def build_chunks(doc: dict, url_row: CrawlerUrl, code: str, doc_type: str) -> list[dict]:
-    """JSON 1 trang → danh sách chunk (cột của kb_chunks: id, text, parent_text, embed_text, meta…)."""
-    title = doc.get("title") or url_row.title or ""
+def build_chunks(doc: dict, url_row: CrawlerUrl, code: str, doc_type: str, page_title: str = "") -> list[dict]:
+    """JSON 1 trang → danh sách chunk (cột của kb_chunks: id, text, parent_text, embed_text, meta…).
+    page_title: crawler_staging.title (KHÔNG dùng crawler_urls.title — tiêu đề lúc discover, import ghi đè)."""
+    title = doc.get("title") or page_title
     scope = doc.get("scope") or "unknown"
     if url_row.category == "promotion":
         valid_until = promo_valid_until(doc)
@@ -311,7 +314,7 @@ def promo_valid_until(doc: dict) -> str | None:
     return _date_str(doc.get("valid_until"))
 
 
-def _upsert_promotion(session: Session, url_row: CrawlerUrl, doc: dict, text: str = "") -> bool:
+def _upsert_promotion(session: Session, url_row: CrawlerUrl, doc: dict, text: str = "", page_title: str = "") -> bool:
     """1 trang khuyến mãi = 1 dòng flight_promotions. LLM không điền khối promo (coi trang không phải 1 chương
     trình) → vẫn tạo dòng từ tiêu đề + tóm tắt: trang nào ở luồng khuyến mãi cũng là 1 ưu đãi. Thiếu ngày → lấy
     "Thời gian áp dụng: dd/mm/yyyy – dd/mm/yyyy" trong văn bản (popup VN luôn có dòng này).
@@ -321,7 +324,7 @@ def _upsert_promotion(session: Session, url_row: CrawlerUrl, doc: dict, text: st
     if doc.get("is_substantive") is False:
         return False
     promo = dict(doc.get("promo") or {})
-    promo["promo_name"] = promo.get("promo_name") or url_row.title or doc.get("title")
+    promo["promo_name"] = promo.get("promo_name") or page_title or doc.get("title")
     if not promo["promo_name"]:
         return False
     if not promo.get("booking_end"):

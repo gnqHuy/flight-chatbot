@@ -18,12 +18,16 @@ Lỗi bản cũ:
 Đợt admin 4: lõi tìm + gom chương trình + dựng context tách sang rag/retrieval.py (dùng chung với trang thử
 truy vấn của admin). Admin ẩn khuyến mãi → retrieval bỏ chương trình đó.
 
+Câu TÌM = query_context của task (khách gõ không dấu thì model extract viết lại có dấu); dòng "- CÂU HỎI:" của context giữ
+câu gốc khách gõ (graph/question_text, như node policy — bản viết lại có thể sai dấu / đổi từ).
+
 Generative UI (đợt A-1): chương trình có dòng flight_promotions → thẻ SHOW_PROMO_CARD trong tin nhắn (đã bỏ bản
 ẩn; trường admin sửa tay đã nằm trong cột).
 """
 
 import logging
 
+from app.ai_orchestrator.graph import question_text
 from app.ai_orchestrator.graph.state import ChatState
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES
@@ -57,11 +61,10 @@ def _target_airlines(task, state: ChatState) -> list[str]:
 async def promo_retrieval_node(state: ChatState) -> dict:
     task = _current_task(state)
     remaining = consume_task(state.get("tasks"), ChatIntent.PROMO_SEARCH)
-    query = (task.query_context if task else "") or state.get("user_message", "")
-    if task and task.entities and task.entities.topic_keyword:
-        query = f"{task.entities.topic_keyword}. {query}"
+    query = question_text.search_query(task, state)
     # gọi qua tên module: test thay retrieval.retrieve / hybrid_search / load_promotions bằng hàm giả
-    result = await retrieval.retrieve(query, PROMO_CATEGORIES, _target_airlines(task, state))
+    result = await retrieval.retrieve(query, PROMO_CATEGORIES, _target_airlines(task, state),
+                                      question=question_text.question_line(task, state))
     output = {"node_results": [result.context], "tasks": remaining}
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace

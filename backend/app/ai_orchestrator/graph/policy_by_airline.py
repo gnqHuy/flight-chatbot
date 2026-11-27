@@ -17,6 +17,7 @@ thiếu dữ liệu). Hàm thuần: không gọi LLM, không đọc state / DB.
 import re
 from dataclasses import dataclass, field
 
+from app.ai_orchestrator.graph import question_text
 from app.ai_orchestrator.rag import retrieval
 from app.core.constants import AIRLINE_NAMES, ContextTag
 
@@ -33,7 +34,7 @@ SECTION_LINE = re.compile(rf"^{re.escape(retrieval.AIRLINE_SECTION_PREFIX)}([A-Z
 MISSING_LINE = re.compile(rf"^{re.escape(retrieval.MISSING_AIRLINES_PREFIX)}([^—)]+?)\s*—.*$", re.MULTILINE)
 # topic_keyword của extract là "cụm chủ đề 2-6 từ"; phần trước ". " dài hơn → coi như không có chủ đề (câu hỏi gốc)
 TOPIC_MAX_WORDS = 6
-TOPIC_SEPARATOR = ". "           # policy_retrieval_node.build_query: f"{topic_keyword}. {câu hỏi}"
+TOPIC_SEPARATOR = question_text.TOPIC_SEPARATOR   # dòng "CÂU HỎI: <topic_keyword>. <câu hỏi>" (graph/question_text)
 POLITE_PREFIX = "Dạ, "
 HEADING = re.compile(r"^### ", re.MULTILINE)
 

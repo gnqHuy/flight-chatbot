@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlmodel import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_user
 from app.database.database import get_session
 from app.database.models.user import User
 from app.repositories.conversation_repo import ConversationRepository
@@ -16,6 +16,7 @@ from app.services.redis_service import redis_service
 router = APIRouter(prefix="/flights", tags=["Flights"])
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 DB = Annotated[Session, Depends(get_session)]
 
 
@@ -26,12 +27,14 @@ def _graph(request: Request):
     return graph
 
 
-def _check_owner(thread_id: str, user: User, db: Session) -> dict:
+def _check_owner(thread_id: str, user: User | None, db: Session) -> dict:
     try:
         convo = ConversationRepository(db).get_by_id(UUID(thread_id))
     except ValueError:
         convo = None
-    if convo is None or convo.user_id != user.id:
+    if convo is None or not convo.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    if convo.user_id is not None and (user is None or convo.user_id != user.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
     return {"configurable": {"thread_id": thread_id}}
 
@@ -51,13 +54,13 @@ def _match(flight: dict, key: str) -> bool:
 
 
 @router.get("/cache/{search_id}")
-def get_cached_flights(search_id: str, user: CurrentUser):
+def get_cached_flights(search_id: str, user: OptionalUser):
     return {"search_id": search_id, "flights": _load_flights(search_id)}
 
 
 @router.post("/save")
 async def save_flight_to_cart(request: Request, thread_id: str, search_id: str, flight_number: str,
-                              user: CurrentUser, db: DB):
+                              user: OptionalUser, db: DB):
     """flight_number: mã chuyến (VD VN213) hoặc id offer Duffel."""
     config = _check_owner(thread_id, user, db)
     selected = next((f for f in _load_flights(search_id) if _match(f, flight_number)), None)
@@ -68,14 +71,14 @@ async def save_flight_to_cart(request: Request, thread_id: str, search_id: str, 
 
 
 @router.get("/saved/{thread_id}")
-async def get_saved_flights(request: Request, thread_id: str, user: CurrentUser, db: DB):
+async def get_saved_flights(request: Request, thread_id: str, user: OptionalUser, db: DB):
     config = _check_owner(thread_id, user, db)
     snapshot = await _graph(request).aget_state(config)
     return {"flights": (snapshot.values or {}).get("saved_flights") or []}
 
 
 @router.delete("/saved/{thread_id}")
-async def clear_saved_flights(request: Request, thread_id: str, user: CurrentUser, db: DB):
+async def clear_saved_flights(request: Request, thread_id: str, user: OptionalUser, db: DB):
     config = _check_owner(thread_id, user, db)
     await _graph(request).aupdate_state(config, {"saved_flights": ["CLEAR"]})
     return {"msg": "Đã xoá giỏ hàng."}

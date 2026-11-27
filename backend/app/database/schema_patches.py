@@ -21,7 +21,8 @@ PIPELINE_COLUMNS = {
         "queued_at": "TIMESTAMPTZ",
         "heartbeat_at": "TIMESTAMPTZ",
     },
-    "crawler_staging": {                    # Admin đợt 2: text sửa tay + khoá
+    "crawler_staging": {                    # Admin đợt 2: text sửa tay + khoá; D1 (27/11/2026): tiêu đề của kho
+        "title": "TEXT",
         "locked": "BOOLEAN NOT NULL DEFAULT false",
         "locked_by": "UUID",
         "locked_at": "TIMESTAMPTZ",

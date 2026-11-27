@@ -65,3 +65,49 @@ class PromoPageDoc(BaseModel):
 
 class PartDoc(BaseModel):
     sections: list[Section]
+
+# ── kb-format-v6.1 (27/11/2026): chủ đề + nguồn cho TỪNG section ─────────────────────────────────────────────────
+# danh sách chủ đề cố định ở data_pipeline/config.SECTION_TOPICS (prompt in kèm nhãn tiếng Việt); loại trang (page_type)
+# do code gắn từ crawler_urls.category, không nằm trong schema LLM
+from app.services.data_pipeline.config import SECTION_TOPICS  # noqa: E402 — tách khối v6 cho dễ so với v5
+
+SectionTopic = Literal[tuple(SECTION_TOPICS)]
+
+
+class SectionV6(BaseModel):
+    path: list[str] = Field(description="Tên mục từ lớn đến nhỏ, KHÔNG gồm tiêu đề trang, KHÔNG có ký hiệu Markdown "
+                                        "(#, *, **). Ví dụ ['Tiêu chuẩn hành lý xách tay', 'Hạng Phổ thông']")
+    topic: SectionTopic = Field(description="Chủ đề của RIÊNG mục này, chọn 1 mã trong danh sách chủ đề của prompt; "
+                                            "không thuộc chủ đề nào → other")
+    source: Literal["text", "image"] = Field(description="image nếu nội dung mục lấy từ khối [ẢNH: …] … [/ẢNH]; "
+                                                         "còn lại text")
+    text: str = Field(description="TOÀN BỘ nội dung mục (không tóm tắt), mỗi ý một dòng bắt đầu bằng '- ', mỗi ý "
+                                  "tự hiểu được khi đứng một mình. Câu hỏi thường gặp: 'Hỏi: ...\nĐáp: ...'")
+
+
+class PageDocV6(BaseModel):
+    title: str
+    summary: str = Field(description="1–2 câu (≤ 40 từ): trang nói về gì, của hãng nào")
+    is_substantive: bool = Field(description="false nếu trang không có thông tin thực chất (chỉ danh sách link, "
+                                             "lời chào, trang lỗi) — khi đó sections = []")
+    scope: Literal["domestic", "international", "both", "unknown"]
+    effective_date: Optional[str] = Field(description="Ngày bắt đầu hiệu lực YYYY-MM-DD nếu trang ghi rõ; null")
+    valid_until: Optional[str] = Field(description="Ngày hết hiệu lực YYYY-MM-DD nếu trang ghi rõ; null")
+    sections: list[SectionV6]
+
+
+class PromoPageDocV6(BaseModel):
+    """Như PromoPageDoc (promo BẮT BUỘC, trước sections), section dạng v6."""
+    title: str
+    summary: str = Field(description="1–2 câu (≤ 40 từ): trang nói về gì, của hãng nào")
+    is_substantive: bool = Field(description="false nếu trang không có thông tin thực chất (chỉ danh sách link, "
+                                             "lời chào, trang lỗi) — khi đó sections = []")
+    scope: Literal["domestic", "international", "both", "unknown"]
+    effective_date: Optional[str] = Field(description="Ngày bắt đầu hiệu lực YYYY-MM-DD nếu trang ghi rõ; null")
+    valid_until: Optional[str] = Field(description="Ngày hết hiệu lực YYYY-MM-DD nếu trang ghi rõ; null")
+    promo: Promo = Field(description="Thông tin chương trình ưu đãi của trang (luôn điền)")
+    sections: list[SectionV6]
+
+
+class PartDocV6(BaseModel):
+    sections: list[SectionV6]

@@ -27,7 +27,7 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
-from app.services.data_pipeline.airlines.base import AirlineAdapter, PromoItem, load_list_page
+from app.services.data_pipeline.airlines.base import AirlineAdapter, PromoItem, drop_widget_blocks, load_list_page
 
 HOST = "www.vietnamairlines.com"
 MAIN_SELECTORS = ["main", "#main-content", ".root.responsivegrid"]
@@ -37,6 +37,59 @@ SHARED_BLOCKS = [".experiencefragment", ".cmp-experiencefragment",
 FRAGMENT_SELECTORS = {".experiencefragment", ".cmp-experiencefragment"}
 FRAGMENT_PATH = re.compile(r"/content/experience-fragments/[^\"'\s,}]*?/site/([^/\"'\s,}]+)/")
 CHROME_FRAGMENT = re.compile(r"header|footer|nav|menu|search|popup|more-support", re.I)
+
+# ô tìm chuyến bay cuối các bài cẩm nang sân bay (38 trang, 25/11/2026) — chỉ còn dòng tiêu đề sau khi bỏ form
+WIDGET_TITLES = ["Tìm chuyến bay"]
+# dòng giao diện lặp ≥ 5 trang (link "Tìm hiểu thêm…" mất URL khi trích, nút liên hệ chi nhánh, banner ứng dụng) —
+# người dùng duyệt bỏ 26/11/2026 (chạy thử D1). Câu hỏi FAQ / câu hướng dẫn lặp ở help-desk là NỘI DUNG → không ở đây
+# (steps/shared_faq cắt theo bài).
+BOILERPLATE_LINES = [
+    "Liên hệ với các chi nhánh của Vietnam Airlines",
+    "- Liên hệ với các chi nhánh của Vietnam Airlines .",
+    "Ứng dụng di động Vietnam Airlines_PC",
+    "Tìm hiểu thêm Làm thủ tục tại Kiosk",
+    "- Tìm hiểu thêm Làm thủ tục tại sân bay .",
+    "Tìm hiểu thêm Quy định giấy tờ cho phụ nữ mang thai .",
+    "Tìm hiểu thêm về Vận chuyển động vật cảnh .",
+    "Tìm hiểu thêm Điều kiện cho người đi cùng trẻ em .",
+    "common detail page",              # chữ mẫu AEM đầu 206 trang (D1c 27/11/2026)
+    "- 1",                             # nút phân trang / chấm carousel (51 trang; "- 2", "Trang", "/ 1" chưa bỏ)
+    "Mục lục",                         # nhãn mục lục đầu bài (25 trang)
+]
+# Ép IMAGE_ONLY (đọc ảnh ở D2), người dùng duyệt 27/11/2026: bảng thuế / phí của nhóm D.O.T là ảnh
+# Thue-Phi-Phuthu.jpg; phần chữ gần trùng buy-tickets-other-products/fare-conditions/taxes-fee-charges-surcharges
+IMAGE_ONLY_REQUIRED = {"travel-information/DOT/taxes-fee-charges-surcharges": "bảng thuế / phí D.O.T là ảnh; chữ gần trùng "
+                                                                              "trang thuế, phí chung"}
+# Không IMAGE_ONLY dù ít chữ + ≥ 3 ảnh (người dùng duyệt 27/11/2026): trang về HUB như trước khi bỏ phân trang
+IMAGE_ONLY_EXCEPTIONS = {"vn/vi/ticket-purchase-contact": "4 ảnh là ảnh đại diện của thẻ link"}
+# Trung tâm trợ giúp: mỗi trang = bài của nó + "Câu hỏi thường gặp" gồm bài của các trang cùng chủ đề
+FAQ_GROUP = re.compile(r"/help-desk/common-topics/([^/]+)", re.I)
+FAQ_INDEX = re.compile(r"/help-desk/common-topics/[^/]+$", re.I)      # trang mục lục của nhóm
+
+# ── tiêu đề (fixed_title) — đường dẫn sau /vn/vi/, chữ thường ──
+# người dùng duyệt 27/11/2026 (danh sách "tiêu đề cần xem" của chạy thử D1b)
+TITLE_OVERRIDES = {"additional-services/sky-pass": "Sky Pass", "feed-back": "Góp ý",
+                   "lotusmiles/redeem-miles/buy-and-transfer": "Mua & chuyển nhượng dặm"}
+TITLE_PREFIX_LEAD = {"lotusmiles/co-branded-cards/acb": "ACB"}           # "ACB – " + dòng đầu nội dung
+# Thông tin chuyến bay Mỹ (D.O.T): <title> của cả nhóm chép sai ("Tiêu Chuẩn Hành Lý Miễn Cước" ở general-info…) →
+# không dùng tiêu đề cũ; H1 khớp nghĩa slug → H1, không thì nghĩa của slug
+DOT_PATH = "travel-information/dot/"
+DOT_SLUG_TITLES = {"general-info": "Thông tin chung", "special-service-charges": "Phí dịch vụ đặc biệt",
+                   "taxes-fee-charges-surcharges": "Thuế, phí, lệ phí và phụ thu",
+                   "baggage-allowance": "Hành lý miễn cước", "excess-baggage": "Hành lý tính cước"}
+# Điều kiện giá vé: H1 của vài trang chép từ trang khác (fare-Others-pre ghi "Nội địa", fare-VN-Others-pre ghi
+# "Châu Âu/Úc") → tiêu đề dựng từ mã trong URL: fare-<khu vực>-<hạng>[-popup]
+FARE_TYPE = re.compile(r"/fare-types/fare-(?P<region>[a-z-]+?)-(?P<cabin>buz|eco|pre)(-popup)?$", re.I)
+FARE_CABINS = {"buz": "Thương gia", "eco": "Phổ thông", "pre": "Phổ thông đặc biệt"}
+FARE_REGIONS = {
+    "dom": "nội địa Việt Nam", "au": "từ Úc", "cn": "từ Trung Quốc", "eu": "từ châu Âu", "jp": "từ Nhật Bản",
+    "kr": "từ Hàn Quốc", "ru": "từ Nga", "tw": "từ Đài Loan", "us": "từ Mỹ",
+    "sea": "từ Đông Nam Á / các quốc gia còn lại (trừ Việt Nam)", "other-nea": "từ Hồng Kông, Macao",
+    "others": "từ các điểm khác",
+    "vn-eu-au": "từ Việt Nam đi châu Âu / Úc", "vn-hk-tw": "từ Việt Nam đi Hồng Kông, Đài Loan",
+    "vn-nea": "từ Việt Nam đi Đông Bắc Á (trừ Hồng Kông, Đài Loan)", "vn-sea": "từ Việt Nam đi Đông Nam Á",
+    "vn-us": "từ Việt Nam đi Mỹ", "vn-others": "từ Việt Nam đi các nước khác",
+}
 
 VI_PATH = re.compile(r"^/(vn/vi|vi(?:-[a-z]{2})?)(/|$)", re.I)   # /vn/vi/…; trang đích khuyến mãi /vi-vn/…, /vi-sg/…
 NOT_PAGE = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|gif|svg|webp|html?)$|/(login|logout|payment|checkout)(/|$)",
@@ -60,12 +113,35 @@ class VietnamAirlines(AirlineAdapter):
     host = HOST
     promo_list_pages = PROMO_PAGES
     main_selectors = MAIN_SELECTORS
+    boilerplate_lines = BOILERPLATE_LINES
+    image_only_required = IMAGE_ONLY_REQUIRED
+    image_only_exceptions = IMAGE_ONLY_EXCEPTIONS
 
     def canonical_host(self, host: str) -> str:
         return HOST if host in ("vietnamairlines.com", HOST) else host
 
     def is_vietnamese_url(self, url: str) -> bool:
         return bool(VI_PATH.match(urlsplit(url).path))
+
+    def clean(self, soup: BeautifulSoup) -> None:
+        drop_widget_blocks(soup, WIDGET_TITLES)
+
+    def faq_group(self, url: str) -> str | None:
+        match = FAQ_GROUP.search(urlsplit(url).path)
+        return match.group(1).lower() if match else None
+
+    def faq_index(self, url: str) -> bool:
+        return bool(FAQ_INDEX.search(urlsplit(url).path.rstrip("/")))
+
+    def fixed_title(self, url: str, h1: str, lead: str) -> str | None:
+        path = VI_PATH.sub("", urlsplit(url).path.rstrip("/")).lower()
+        if path in TITLE_OVERRIDES:
+            return TITLE_OVERRIDES[path]
+        if path in TITLE_PREFIX_LEAD and lead:
+            return f"{TITLE_PREFIX_LEAD[path]} – {lead}"
+        if path.startswith(DOT_PATH):
+            return dot_title(path[len(DOT_PATH):], h1)
+        return fare_type_title(url)
 
     def drop_shared_blocks(self, main: Tag) -> None:
         """Bỏ khối dùng chung trong vùng chính (giữ khối chứa <h1> và fragment nội dung)."""
@@ -126,6 +202,24 @@ class VietnamAirlines(AirlineAdapter):
 
 
 # ── experience fragment ───────────────────────────────────────────────────────────────────────────────────────
+
+def dot_title(slug: str, h1: str) -> str | None:
+    # import trong hàm: steps/extractor import airlines.registry (→ file này) → import ở đầu file sẽ vòng
+    from app.services.data_pipeline.steps.extractor import shares_word
+    meaning = DOT_SLUG_TITLES.get(slug)
+    if h1 and (meaning is None or shares_word(h1, meaning)):
+        return h1
+    return meaning
+
+
+def fare_type_title(url: str) -> str | None:
+    """"Điều kiện giá vé – hạng <hạng> – <khu vực>" từ mã URL; mã khu vực lạ → None (luật chung)."""
+    match = FARE_TYPE.search(urlsplit(url).path.rstrip("/"))
+    if not match or match.group("region").lower() not in FARE_REGIONS:
+        return None
+    return (f"Điều kiện giá vé – hạng {FARE_CABINS[match.group('cabin').lower()]} – "
+            f"{FARE_REGIONS[match.group('region').lower()]}")
+
 
 def is_content_fragment(el: Tag) -> bool:
     """Fragment chứa nội dung trang (không phải khung trang / widget): có đường dẫn fragment, và không tên fragment nào

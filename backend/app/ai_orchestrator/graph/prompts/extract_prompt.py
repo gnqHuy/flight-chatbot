@@ -2,7 +2,8 @@
 app/ai_orchestrator/graph/prompts/extract_prompt.py — prompt bóc tách intent (phiên bản extract-v4).
 
 Nguồn: doc "Hướng dẫn gán nhãn extract_intent". Sửa quy tắc ở doc trước, rồi cập nhật 2 prompt dưới đây.
-  EXTRACT_PROMPT_MINI  gpt-4o-mini (baseline / fallback): đủ quy tắc + bảng sân bay + ví dụ.
+  EXTRACT_PROMPT_MINI  model OpenAI CHAT_MODEL (gpt-4.1-mini từ 27/11/2026; dự phòng của model local): đủ quy tắc + bảng
+                       sân bay + ví dụ.
   EXTRACT_PROMPT_FT    Qwen đã finetune: chỉ phần cốt lõi. PHẢI giống hệt prompt dùng lúc train.
   USER_TEMPLATE        phần user, giống nhau cho mọi model, lúc train / test / chạy thật.
 
