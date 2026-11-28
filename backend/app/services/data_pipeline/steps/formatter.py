@@ -25,6 +25,8 @@ import contextvars
 import logging
 import re
 import time
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
@@ -53,6 +55,12 @@ ERROR_MESSAGE_MAX_CHARS = 2000
 LOG_ERROR_CHARS = 200
 PROGRESS_EVERY = 20            # log tiến độ sau mỗi N trang
 HEADING_MAX_CHARS = 80         # tiêu đề mục nhắc lại cho phần sau (đủ để LLM nhận ra mục)
+HEADING_KEY_CHARS = 40         # so tiêu đề trong path với bản extract theo 40 ký tự đầu (LLM hay cắt / sửa đuôi)
+HEADING_MIN_MATCH = 8          # so tiền tố tiêu đề path ↔ extract chỉ khi khoá ≥ 8 ký tự
+SIBLING_RUN_DROP = 3           # ≥ 3 mục anh em lồng thành chuỗi → 1 section gồm nhiều mục, bỏ cả chuỗi khỏi path
+MENTION_WORDS = 2              # mục thay thế cuối path: nội dung phải nhắc 2 từ đầu tên mục
+DECIMAL_PREFIX = re.compile(r"^\s*\d{1,2}(?:\.\d{1,2})*[.)]?\s*")
+MAJOR_KINDS = ("legal", "roman")   # mục lớn: Phần / Chương / Mục / Điều, số La Mã (tiêu đề markdown xét riêng)
 FORMATTED_STATES = ["FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED"]   # đã qua format (làm lại khi force)
 LONG_PAGE_CHARS = 40_000       # trang dài hơn: tách theo mục lớn trước khi chia phần (người dùng duyệt D2c)
 SHORT_PART_SHARE = 4           # phần < limit / 4 (vd phần đầu trang trước "Điều 1") không gọi LLM riêng
@@ -60,9 +68,23 @@ MISSING_HINT_LINES = 40        # gọi lại vì thiếu số: tối đa ngần 
 
 # dòng mở đầu một mục: tiêu đề markdown, hoặc mục đánh số/chữ La Mã ("I. QUY ĐỊNH CHUNG", "2. Cung cấp…", "5.1. …")
 SECTION_START = re.compile(r"^(#{1,3} |[IVX]{1,5}\. \S|\d{1,2}(\.\d{1,2})*\. \S)")
-TOP_LEVEL_SECTION = re.compile(r"^(## |[IVX]{1,5}\. )")      # "## …" / "I. …" = mục cấp 1; còn lại cấp 2
-# mục lớn của văn bản dài: "Điều 13. …", "Chương II", "1. ĐỊNH NGHĨA…" (chữ hoa), "# / ## …", "I. …"
-MAJOR_SECTION = re.compile(r"^(#{1,2} |(Điều|Chương|Phần) [\dIVXLC]+[.:]? |[IVX]{1,5}\. \S|\d{1,2}\. [A-ZÀ-Ỹ]{2})")
+# mục lớn của văn bản dài: "Điều 13. …", "Chương II", "1. …", "# / ## …", "I. …". Trước 28/11/2026 "N." phải theo sau
+# 2 chữ HOA ("1. ĐỊNH NGHĨA") → "9. Phí sân bay…" không phải mục lớn (trang Phí và lệ phí VJ)
+MAJOR_SECTION = re.compile(r"^(#{1,2} |(Điều|Chương|Phần) [\dIVXLC]+[.:]? |[IVX]{1,5}\. \S|\d{1,2}\. \S)")
+# cấp tiêu đề theo KIỂU đánh số (heading_level): cùng kiểu + cùng độ sâu = anh em, không lồng (28/11/2026: kiểu cũ
+# coi mọi "N." là cấp 2 dưới mục "N." đầu tiên → lời nhắc "1. Phụ thu hành lý > 9. Phí sân bay" → LLM lồng mục 9–12)
+MARKDOWN_HEADING = re.compile(r"^(#{2,6}) +(\S.*)$")
+# cả chữ HOA ("PHẦN I. ĐỊNH NGHĨA", "PHẦN B." — quy-tac-bao-hiem VJ 28/11/2026) và mục chữ cái ("PHẦN B.")
+LEGAL_HEADING = re.compile(r"^(Phần|Chương|Mục|Điều|PHẦN|CHƯƠNG|MỤC|ĐIỀU) ([\dIVXLC]+|[A-Z])[.:]?(\s|$)")
+# "I. …", "II – ĐỊNH NGHĨA BỔ SUNG", "I - BẢNG QUYỀN LỢI"
+ROMAN_HEADING = re.compile(r"^[IVX]{1,5}(\. | ?[–-] )\S")
+DECIMAL_HEADING = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)\. \S")
+# "1 Mua trước qua Website…" (VJ, không dấu chấm) — chỉ là mục khi có dòng anh em N±1 cùng từ đầu ("2 Mua…"): dòng
+# "1 Cân nặng tối đa/kiện 32kg" / "1 Kiện chính" là dữ liệu, không có anh em cùng từ đầu
+NO_DOT_HEADING = re.compile(r"^(\d{1,2}) ([A-ZÀ-Ỹ]\w*)\b")
+LEGAL_ORDER = {"Phần": 1, "Chương": 2, "Mục": 3, "Điều": 4}
+# 1 phần tử path chứa cả đường dẫn "A > B" / "1. A > 4.1.4. B" → tách; bên phải là con số ("Giá > 100kg" — so sánh) → giữ
+PATH_JOINED = re.compile(r"\s+>\s+(?=\D|\d{1,2}(?:\.\d{1,2})*\.\s)")
 DOC_URL = re.compile(r"\((https?://[^\s)]+)\)")             # link tài liệu "tên (https://...)"
 MARKDOWN_IN_PATH = re.compile(r"^[#*_\s]+|(?<!\()[*_]{1,3}(?!\))|[#*_\s]+$")   # giữ "(*)" (chú thích của trang)
 # chữ mẫu thay cho nội dung (v6 cấm; LLM vẫn có thể viết) → section bị bỏ
@@ -157,7 +179,7 @@ class Formatter:
         head = _page_header(url_row, staging.title or "")
         source = staging.extracted_text or ""
         doc, tokens = await self._format_parts(source, system, head, is_promo, FORMAT_PART_CHARS)
-        doc = enforce_faq(clean_doc(doc), source)
+        doc = enforce_faq(clean_doc(doc, source), source)
         limit = FORMAT_PART_CHARS
         # gpt-4o-mini hay "lười" với trang dài nhiều mục: trả vài section rồi dừng → kết quả quá ngắn.
         # Gọi lại với phần nhỏ hơn (mỗi lần ít việc hơn), giữ bản dài hơn.
@@ -167,7 +189,7 @@ class Formatter:
                         len(source))
             retry_doc, retry_tokens = await self._format_parts(source, system, head, is_promo, FORMAT_RETRY_PART_CHARS)
             tokens += retry_tokens
-            retry_doc = enforce_faq(clean_doc(retry_doc), source)
+            retry_doc = enforce_faq(clean_doc(retry_doc, source), source)
             if _sections_length(retry_doc) > out_len:
                 doc, limit = retry_doc, FORMAT_RETRY_PART_CHARS
         doc, retry_tokens = await self._retry_missing(doc, source, system, head, is_promo, limit)
@@ -183,7 +205,7 @@ class Formatter:
             return doc, 0
         lines = list(dict.fromkeys(line for line in missing.values() if line))
         retry_doc, tokens = await self._format_parts(source, system, head, is_promo, limit, lines)
-        retry_doc = enforce_faq(clean_doc(retry_doc), source)
+        retry_doc = enforce_faq(clean_doc(retry_doc, source), source)
         after = number_check.compare(source, retry_doc).missing
         chosen = retry_doc if len(after) < len(missing) else doc
         chosen["missing_retry"] = {"before": len(missing), "after": len(after), "used": chosen is retry_doc,
@@ -201,7 +223,8 @@ class Formatter:
         doc = first.model_dump()
         seen = parts[0]
         for number, part in enumerate(parts[1:], start=2):
-            prompt = _part_prompt(head + _missing_note(part, missing_lines), number, len(parts), seen, part)
+            last_path = (doc["sections"][-1].get("path") or []) if doc["sections"] else []
+            prompt = _part_prompt(head + _missing_note(part, missing_lines), number, len(parts), seen, part, last_path)
             more, used = await self.call(PartDocV6, system, prompt)
             seen += "\n" + part
             doc["sections"] += [section.model_dump() for section in more.sections]
@@ -295,13 +318,17 @@ def usage_summary(entries: list[tuple]) -> dict:
             "cost_usd": round(tokens_in / 1e6 * price_in + tokens_out / 1e6 * price_out, 6)}
 
 
-def clean_doc(doc: dict) -> dict:
-    """Sau LLM (v6): path bỏ ký hiệu Markdown; text bỏ dòng "[ẢNH: …]" / "[/ẢNH]"; bỏ section rỗng / chữ mẫu
-    ("Nội dung không có"). Ghi số section đã sửa / bỏ vào doc["cleanup"]."""
+def clean_doc(doc: dict, source: str | None = None) -> dict:
+    """Sau LLM (v6): path bỏ ký hiệu Markdown, tách phần tử chứa " > " (LLM ghép cả đường dẫn vào 1 phần tử —
+    customer-service-plan, quy-tac-bao-hiem 28/11/2026), có `source` (bản extract) → bỏ mục cùng cấp bị lồng
+    (drop_sibling_nesting); text bỏ dòng "[ẢNH: …]" / "[/ẢNH]"; bỏ section rỗng / chữ mẫu ("Nội dung không có").
+    Ghi số section đã sửa / bỏ vào doc["cleanup"]."""
     kept, fixed_paths, dropped = [], 0, 0
+    levels = source_heading_levels(source) if source else {}
     for section in doc.get("sections") or []:
-        path = [MARKDOWN_IN_PATH.sub("", part).strip() for part in section.get("path") or []]
-        path = [part for part in path if part]
+        parts = [piece for part in section.get("path") or [] for piece in PATH_JOINED.split(part)]
+        path = [MARKDOWN_IN_PATH.sub("", part).strip() for part in parts]
+        path = drop_sibling_nesting([part for part in path if part], levels, section.get("text") or "")
         fixed_paths += path != list(section.get("path") or [])
         lines = [line for line in (section.get("text") or "").splitlines()
                  if not IMAGE_MARKER_LINE.match(line) and not IMAGE_FILE_NAME.search(line)]
@@ -428,10 +455,12 @@ def split_parts(text: str, limit: int = FORMAT_PART_CHARS) -> list[str]:
 
 
 def _section_blocks(text: str) -> list[str]:
-    """Tách văn bản thành các khối, mỗi khối bắt đầu ở 1 dòng SECTION_START (khối đầu có thể không)."""
+    """Tách văn bản thành các khối, mỗi khối bắt đầu ở 1 dòng SECTION_START hoặc mục "N Chữ…" không dấu chấm có anh
+    em (no_dot_headings) — khối đầu có thể không."""
     blocks, current = [], []
-    for line in text.split("\n"):
-        if SECTION_START.match(line) and current:
+    no_dot = no_dot_headings(text)
+    for index, line in enumerate(text.split("\n")):
+        if (SECTION_START.match(line) or index in no_dot) and current:
             blocks.append("\n".join(current))
             current = []
         current.append(line)
@@ -453,13 +482,137 @@ def _cut_point(block: str, limit: int) -> int:
 
 
 def _open_headings(text: str) -> list[str]:
-    """Tiêu đề mục gần nhất (theo cấp) trước điểm cắt — để phần sau biết mình đang ở mục nào."""
-    headings: list[str] = []
-    for line in text.split("\n"):
-        if SECTION_START.match(line) and not line.startswith("# "):
-            level = 1 if TOP_LEVEL_SECTION.match(line) else 2
-            headings = headings[: level - 1] + [line.lstrip("# ").strip()[:HEADING_MAX_CHARS]]
+    """Tiêu đề các mục đang mở (từ ngoài vào trong) ở cuối `text` — để phần sau biết mình đang ở mục nào."""
+    return [heading.text for heading in _heading_stack(text)]
+
+
+@dataclass(frozen=True)
+class Heading:
+    kind: str        # md | legal | roman | decimal | nodot
+    depth: int       # md: số "#"; legal: Phần 1 < Chương 2 < Mục 3 < Điều 4; decimal: số cấp ("4.1." = 2); khác: 1
+    text: str        # tiêu đề (bỏ "#", cắt HEADING_MAX_CHARS)
+
+
+def heading_level(line: str, is_no_dot_heading: bool = False) -> Heading | None:
+    """Kiểu + độ sâu của 1 dòng tiêu đề; không phải tiêu đề → None. "# " (tên trang) không tính.
+    is_no_dot_heading: dòng "N Chữ…" đã được no_dot_headings xác nhận có anh em."""
+    stripped = line.strip()
+    markdown = MARKDOWN_HEADING.match(stripped)
+    if markdown:
+        return Heading("md", len(markdown.group(1)), markdown.group(2).strip()[:HEADING_MAX_CHARS])
+    text = stripped[:HEADING_MAX_CHARS]
+    legal = LEGAL_HEADING.match(stripped)
+    if legal:
+        return Heading("legal", LEGAL_ORDER[legal.group(1).capitalize()], text)
+    if ROMAN_HEADING.match(stripped):
+        return Heading("roman", 1, text)
+    decimal = DECIMAL_HEADING.match(stripped)
+    if decimal:
+        return Heading("decimal", decimal.group(1).count(".") + 1, text)
+    if is_no_dot_heading:
+        return Heading("nodot", 1, text)
+    return None
+
+
+def no_dot_headings(text: str) -> set[int]:
+    """Chỉ số dòng "N Chữ…" (không dấu chấm) là mục: có dòng N-1 hoặc N+1 cùng từ đầu ("1 Mua…" / "2 Mua…")."""
+    numbered: dict[tuple[str, int], list[int]] = defaultdict(list)
+    for index, line in enumerate(text.split("\n")):
+        match = NO_DOT_HEADING.match(line.strip())
+        if match:
+            numbered[(match.group(2).lower(), int(match.group(1)))].append(index)
+    headings: set[int] = set()
+    for (word, number), indexes in numbered.items():
+        if (word, number - 1) in numbered or (word, number + 1) in numbered:
+            headings.update(indexes)
     return headings
+
+
+def _heading_stack(text: str) -> list[Heading]:
+    """Các mục đang mở (từ ngoài vào trong) ở cuối `text`."""
+    stack: list[Heading] = []
+    no_dot = no_dot_headings(text)
+    for index, line in enumerate(text.split("\n")):
+        heading = heading_level(line, index in no_dot)
+        if heading:
+            stack = _parents_of(stack, heading) + [heading]
+    return stack
+
+
+def _parents_of(stack: list[Heading], heading: Heading) -> list[Heading]:
+    """Các mục trong `stack` là cha của `heading`: tiêu đề markdown → chỉ tiêu đề markdown cấp cao hơn (tiêu đề HTML
+    thật không nằm dưới dòng chữ đánh số); còn lại → cắt tại mục đầu tiên cùng kiểu mà độ sâu ≥ (anh em / sâu hơn)."""
+    if heading.kind == "md":
+        return [open_heading for open_heading in stack if open_heading.kind == "md" and open_heading.depth < heading.depth]
+    for index, open_heading in enumerate(stack):
+        if open_heading.kind == heading.kind and open_heading.depth >= heading.depth:
+            return stack[:index]
+    return stack
+
+
+def source_heading_levels(source: str) -> dict[str, tuple[str, int]]:
+    """{khoá tiêu đề: (kiểu, độ sâu)} của mọi tiêu đề trong bản extract — so cấp 2 phần tử path (drop_sibling_nesting)."""
+    no_dot = no_dot_headings(source)
+    levels = {}
+    for index, line in enumerate(source.split("\n")):
+        heading = heading_level(line, index in no_dot)
+        if heading:
+            levels.setdefault(_heading_key(heading.text), (heading.kind, heading.depth))
+    return levels
+
+
+def drop_sibling_nesting(path: list[str], levels: dict[str, tuple[str, int]], text: str = "") -> list[str]:
+    """Phần tử path liền sau CÙNG kiểu + độ sâu với phần tử trước (theo bản extract) là mục anh em bị lồng → thay
+    phần tử trước: ["1. Phụ thu hành lý", "9. Phí sân bay", "Quốc nội"] → ["9. Phí sân bay", "Quốc nội"]. So cấp trong
+    văn bản gốc, không so con số: "## 3. Toàn cảnh" > "### 33. Các dịch vụ" (trang Tân Sơn Nhất VJ ghi "33." thay "3.3")
+    là cha – con thật. Không tìm thấy tiêu đề trong bản extract → giữ nguyên.
+    Chuỗi ≥ SIBLING_RUN_DROP mục anh em ("9. Cơm dừa > 10. Bún xào > … > 13. Cơm chiên" — 1 section gồm nhiều món,
+    Vikkafe 28/11/2026) → bỏ cả chuỗi; mục thay thế đứng CUỐI path mà `text` không nhắc tên ("1. Bánh mì > 88. Túi
+    xách" cho đoạn hình thức thanh toán) → bỏ: header sai nội dung tệ hơn header thiếu mục."""
+    kept: list[str] = []
+    run = 1                                   # độ dài chuỗi anh em đang lồng ở cuối `kept`
+    dropping = None                           # cấp của chuỗi đang bỏ (mọi mục anh em tiếp theo cũng bỏ)
+    for part in path:
+        level = _level_of(part, levels)
+        if dropping is not None and level == dropping:
+            continue
+        dropping = None
+        if kept and level is not None and _level_of(kept[-1], levels) == level:
+            kept.pop()
+            run += 1
+        else:
+            run = 1
+        kept.append(part)
+        if run >= SIBLING_RUN_DROP:
+            kept.pop()                        # cả chuỗi bỏ (các phần tử trước của chuỗi đã bị thay)
+            dropping, run = level, 0
+    if run == 2 and kept and not _mentions(text, kept[-1]):
+        kept.pop()
+    return kept
+
+
+def _mentions(text: str, heading: str) -> bool:
+    """Nội dung có nhắc tên mục (bỏ số thứ tự đầu, so 2 từ đầu, chữ thường)?"""
+    name = " ".join(DECIMAL_PREFIX.sub("", heading).lower().split()[:MENTION_WORDS])
+    return bool(name) and name in " ".join(text.lower().split())
+
+
+def _level_of(part: str, levels: dict[str, tuple[str, int]]) -> tuple[str, int] | None:
+    """Cấp của 1 phần tử path theo bản extract: khớp khoá, hoặc 1 khoá là đầu của khoá kia (LLM bỏ đuôi "(*) 🌶" của
+    tên món — Vikkafe 28/11/2026). Khoá ngắn hơn HEADING_MIN_MATCH ký tự không so tiền tố (dễ khớp nhầm)."""
+    key = _heading_key(part)
+    if key in levels:
+        return levels[key]
+    if len(key) < HEADING_MIN_MATCH:
+        return None
+    for source_key, level in levels.items():
+        if len(source_key) >= HEADING_MIN_MATCH and (source_key.startswith(key) or key.startswith(source_key)):
+            return level
+    return None
+
+
+def _heading_key(text: str) -> str:
+    return " ".join(MARKDOWN_IN_PATH.sub("", text).lower().split())[:HEADING_KEY_CHARS]
 
 
 # ── dựng prompt người dùng ────────────────────────────────────────────────────────────────────────────────────
@@ -473,14 +626,48 @@ def _page_header(url_row: CrawlerUrl, title: str) -> str:
             f"URL: {url_row.url}\nTIÊU ĐỀ: {title}\n")
 
 
-def _part_prompt(head: str, number: int, total: int, seen: str, part: str) -> str:
-    """Phần thứ number/total: phần không bắt đầu bằng 1 mục → nhắc mục đang mở để LLM ghi path đúng."""
-    # phần bắt đầu bằng mục (kể cả mục lớn "Điều 8." của trang dài) → không nhắc mục đang mở: chạy thử D2c nhắc sai
-    # "nằm tiếp trong 2.1… > 7.10" cho phần "Điều 8." → LLM dồn 8.1, 8.2.1 vào path của Điều 7
-    starts_section = SECTION_START.match(part) or MAJOR_SECTION.match(part)
-    context = _open_headings(seen) if not starts_section else []
-    note = f" Phần này nằm tiếp trong mục: {' > '.join(context)} — dùng làm path." if context else ""
+def _part_prompt(head: str, number: int, total: int, seen: str, part: str, last_path: list[str] | None = None) -> str:
+    """Phần thứ number/total: nhắc các mục CHA của chỗ bắt đầu phần này để LLM ghi path đúng."""
+    note = _part_note(seen, part, last_path or [])
     return f"{head}PHẦN {number}/{total} của trang (chỉ trả sections).{note}\n\nVĂN BẢN:\n{part}"
+
+
+def _part_note(seen: str, part: str, last_path: list[str]) -> str:
+    """Phần bắt đầu bằng 1 mục → chỉ nhắc cha của mục đó (mục cùng kiểu + cùng cấp là anh em: chạy thử D2c nhắc
+    "nằm tiếp trong … > 7.10" cho phần "Điều 8." → LLM dồn 8.x vào Điều 7; 28/11/2026 nhắc "1. Phụ thu hành lý > 9. Phí
+    sân bay" → LLM lồng mục 9–12 dưới mục 1); không bắt đầu bằng mục → nhắc mọi mục đang mở.
+    Không xác định được cha từ tiêu đề mà phần mở đầu bằng mục "N Chữ…" không dấu chấm (trang VJ: tiêu đề mục cha là
+    dòng chữ thường, vd "Hành lý ký gửi quá khổ") hoặc trang không có tiêu đề nào → đưa path section cuối LLM đã ghi
+    ở phần trước để LLM tự gắn mục cha (28/11/2026: "1 Mua trước…" giá quá khổ mất mục cha)."""
+    stack = _heading_stack(seen)
+    first_line = next((line for line in part.split("\n") if line.strip()), "")
+    first = heading_level(first_line, 0 in no_dot_headings(part.lstrip("\n")) or _continues_no_dot(seen, first_line))
+    parents = _part_parents(stack, first)
+    if parents:
+        return f" Phần này nằm tiếp trong mục: {' > '.join(heading.text for heading in parents)} — dùng làm path."
+    weak_structure = (first is not None and first.kind == "nodot") or (first is None and not stack)
+    if last_path and weak_structure:
+        return (f" Section cuối của phần trước có path: {' > '.join(last_path)}. Mục ở đầu phần này nằm dưới mục cha phù "
+                "hợp gần nhất trong path đó (nếu có) — ghi path = [mục cha đó, …, tên mục]; mục mới cùng cấp thì không "
+                "lồng vào.")
+    return ""
+
+
+def _part_parents(stack: list[Heading], first: Heading | None) -> list[Heading]:
+    """Cha của dòng mở đầu phần: không phải tiêu đề → mọi mục đang mở; tiêu đề markdown (tiêu đề HTML thật) → chỉ
+    tiêu đề markdown cấp cao hơn ("### Điều kiện vé" không nằm dưới dòng chữ "12. Phụ thu…"); mục lớn kiểu chưa mở
+    (Phần / Chương / Điều, số La Mã — "Điều 8." sau "## 2. … > 7.10") → cấp gốc; còn lại → _parents_of."""
+    if first is None:
+        return stack
+    if first.kind in MAJOR_KINDS and not any(heading.kind == first.kind for heading in stack):
+        return []
+    return _parents_of(stack, first)
+
+
+def _continues_no_dot(seen: str, line: str) -> bool:
+    """Dòng "N Chữ…" mở đầu phần sau là mục nếu phần trước có anh em cùng từ đầu (N±1)."""
+    match = NO_DOT_HEADING.match(line.strip())
+    return bool(match) and bool(no_dot_headings(f"{seen}\n{line}") & {len(seen.split("\n"))})
 
 
 def _sections_length(doc: dict) -> int:

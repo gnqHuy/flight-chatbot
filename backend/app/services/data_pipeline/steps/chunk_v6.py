@@ -19,7 +19,7 @@ Luật (đếm token bằng tokenizer THẬT của reranker, truyền vào qua `
 import math
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Callable
 
@@ -31,6 +31,9 @@ HEADER_SEPARATOR = " › "
 NAMESPACE = uuid.UUID("2b0c7c5e-4c1e-4f53-9d7e-1f0a5e7d6c21")   # id = uuid5(NAMESPACE, "<doc_key>#<số thứ tự>")
 
 FAQ_PREFIX = "Hỏi:"
+FAQ_PAIR = re.compile(r"^Hỏi:\s*(.*?)\s*\nĐáp:\s*(.*)$", re.S)
+# tên mục chỉ là số bước ("01", "2.", "Bước 3") — section con của nó được gộp với các bước anh em ở cấp ông
+STEP_NUMBER = re.compile(r"(bước\s*)?\d{1,2}[.)]?", re.I)
 TABLE_PREFIX = "|"
 TABLE_RULE = re.compile(r"^\|\s*-{3}")
 SENTENCE_END = re.compile(r"(?<=[.!?;:])\s+")
@@ -55,6 +58,8 @@ class SectionInput:
     source: str                   # text | image | pdf | legal
     label: str | None = None      # dòng tên mục khi gộp với section anh em; None → phần tử cuối của path
     mergeable: bool = True        # False: luôn 1 chunk riêng (Điều luật trọn vẹn — header phải giữ tên Điều)
+    # cha dùng để gộp (None → path[:-1]); bước có cha là số bước "01" / "2." → cha = cấp ông (lift_step_sections)
+    parent: tuple[str, ...] | None = None
 
 
 @dataclass
@@ -118,7 +123,7 @@ class DroppedChunk:
 
 def chunk_page(page: PageInput, count_tokens: CountTokens, today: date) -> tuple[list[Chunk], list[DroppedChunk]]:
     units = []
-    for section in page.sections:
+    for section in lift_step_sections(page.sections):
         if section.text.strip():                  # section rỗng sau khi dọn (chỉ có tên file) → không tạo chunk
             units += _section_units(page, section, count_tokens)
     groups = _merge_units(units, page.title, count_tokens)
@@ -175,6 +180,20 @@ def _same_question(echoed: str, question: str) -> bool:
     return echoed.strip().lower().startswith(question.strip().rstrip("?").lower())
 
 
+def lift_step_sections(sections: list[SectionInput]) -> list[SectionInput]:
+    """Section có cha chỉ là số bước ([…, "3 bước…", "01", "Đăng ký tài khoản"]) → cha gộp = cấp ông, nhãn khi gộp =
+    "01. Đăng ký tài khoản": các bước anh em (01, 02, 03) gộp được thành 1 chunk trước khi lọc ngắn (duyệt 28/11/2026:
+    các bước SkyJoy mỗi bước 1 dòng bị lọc "quá ngắn" vì mỗi bước có cha riêng)."""
+    lifted = []
+    for section in sections:
+        path = section.path
+        if len(path) >= 2 and STEP_NUMBER.fullmatch(path[-2].strip()) and section.parent is None:
+            label = f"{path[-2].strip().rstrip('.')}. {path[-1]}"
+            section = replace(section, parent=tuple(path[:-2]), label=section.label or label)
+        lifted.append(section)
+    return lifted
+
+
 def make_header(title: str, path: list[str]) -> str:
     return HEADER_SEPARATOR.join([title] + [name for name in path if name])
 
@@ -188,9 +207,25 @@ def drop_rule(chunk: Chunk, today: date) -> str | None:
         return "expired"
     if is_advert(chunk.content):
         return "advert"
-    if chunk.words < MIN_CONTENT_WORDS and chunk.source != "legal" and not has_fact(chunk.content):
+    short = chunk.words < MIN_CONTENT_WORDS and chunk.source != "legal"
+    if short and not has_fact(chunk.content) and not has_distinct_answer(chunk.content):
         return "too_short"
     return None
+
+
+def has_distinct_answer(content: str) -> bool:
+    """Cặp Hỏi–Đáp có phần Đáp KHÁC câu hỏi (sau chuẩn hoá) → câu trả lời thật dù ngắn, không lọc (duyệt 28/11/2026:
+    "Nâng hạng có được hoàn/đổi không? — Nâng hạng không được hoàn đổi." bị lọc vì < 20 từ). Đáp rỗng hoặc chép lại
+    câu hỏi ("Lấy vé thưởng… / Đáp: Lấy vé thưởng…") → vẫn lọc."""
+    match = FAQ_PAIR.match(content.strip())
+    if not match:
+        return False
+    question, answer = _normalized(match.group(1)), _normalized(match.group(2))
+    return bool(answer) and answer != question
+
+
+def _normalized(text: str) -> str:
+    return " ".join(WORD.findall(text.lower()))
 
 
 def has_fact(content: str) -> bool:
@@ -297,6 +332,8 @@ def _mergeable(unit: _Unit) -> bool:
 
 
 def _parent(unit: _Unit) -> tuple[str, ...]:
+    if unit.section.parent is not None:
+        return unit.section.parent
     return tuple(unit.section.path[:-1])
 
 
@@ -335,7 +372,7 @@ def _is_short(unit: _Unit) -> bool:
 
 def _group_path(group: list[_Unit]) -> list[str]:
     """1 section → path của nó; nhóm gộp → path cha chung."""
-    return list(group[0].section.path[:-1]) if len(group) > 1 else list(group[0].section.path)
+    return list(_parent(group[0])) if len(group) > 1 else list(group[0].section.path)
 
 
 def _group_text(group: list[_Unit], title: str) -> str:
