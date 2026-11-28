@@ -6,7 +6,8 @@ Quản trị bảng pipeline kho tri thức. GHI / XOÁ DỮ LIỆU — bắt bu
 
 AN TOÀN: DB thật (tên không chứa "test") → reset_tables từ chối (RuntimeError) trừ khi allow_non_test_db=True; main() chỉ
 đặt cờ đó sau khi in cảnh báo đỏ + người dùng gõ lại đúng tên DB ở terminal tương tác (stdin là TTY).
-create_all() KHÔNG sửa bảng đã có → phải drop rồi tạo lại khi đổi cột.
+create_all() KHÔNG sửa bảng đã có. Thêm cột cho DB đang có dữ liệu → schema_patches.PIPELINE_COLUMNS (ADD COLUMN), không
+dùng công cụ này; chỉ xoá khi thật sự cần và đã backup (schema_patches.BACKUP_COMMAND).
 Ghi: DROP + CREATE các bảng TABLES, seed bảng airlines; (--qdrant) xoá collection Qdrant.
 """
 import argparse
@@ -17,6 +18,7 @@ from sqlalchemy import text
 from sqlmodel import Session, SQLModel, select
 
 import app.database.models  # noqa: F401  (đăng ký mọi model)
+from app.database.schema_patches import BACKUP_COMMAND
 from app.database.database import engine
 from app.database.models.airline import Airline
 from app.services.data_pipeline.config import AIRLINES
@@ -110,6 +112,7 @@ def _print_reset_plan(name: str, row_counts: dict[str, int | None], qdrant_colle
         lines.append(f"  - bảng {table}: {'chưa có bảng' if count is None else f'{count:,} dòng'}")
     if qdrant_collection:
         lines.append(f"  - collection Qdrant {qdrant_collection}")
+    lines.append(f"Backup TRƯỚC khi xác nhận: {BACKUP_COMMAND}")
     print("\n".join(lines))
 
 
