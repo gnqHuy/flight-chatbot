@@ -35,11 +35,13 @@ VJ_LINK_HOST = "newweb.vietjetair.com"
 # gạch đầu dòng, không ngoặc ("VN-1"), không dấu ("Nguon")
 SOURCES_LINE = re.compile(r"^[\s*_>#-]*ngu(?:ồ|ô|o)n[\s*_]*:(.*)$", re.IGNORECASE)
 REF_CODE = re.compile(r"\b([A-Z0-9]{2})\s*-\s*(\d+)\b")
-# final-v2: mã đoạn LLM ghi cuối mỗi ý — "[VN-6]", "[VN-6, VJ-2]", "[vn - 6]"
-CITATION = re.compile(r"[ \t]*\[\s*((?:VN|VJ)\s*-\s*\d+(?:\s*[,;]\s*(?:VN|VJ)\s*-\s*\d+)*)\s*\]", re.IGNORECASE)
+# final-v2: mã đoạn LLM ghi cuối mỗi ý — "[VN-6]", "[VN-6, VJ-2]", "[vn - 6]"; "QD-n" = đoạn QUY ĐỊNH CHUNG (văn bản
+# luật, retrieval.LEGAL_CODE_PREFIX — 28/11/2026)
+CITATION = re.compile(r"[ \t]*\[\s*((?:VN|VJ|QD)\s*-\s*\d+(?:\s*[,;]\s*(?:VN|VJ|QD)\s*-\s*\d+)*)\s*\]", re.IGNORECASE)
 # 2 mã liền nhau "[VN-1] [VN-6]" / "[VN-1], [VN-6]" → gộp "[VN-1, VN-6]" TRƯỚC khi đổi thành link, để giới hạn số link
 # tính trên cả cụm (lookahead: dấu "[" sau phải mở đầu 1 mã)
-ADJACENT_CODES = re.compile(r"((?:VN|VJ)\s*-\s*\d+)\s*\][ \t]*,?[ \t]*\[\s*(?=(?:VN|VJ)\s*-\s*\d+)", re.IGNORECASE)
+ADJACENT_CODES = re.compile(r"((?:VN|VJ|QD)\s*-\s*\d+)\s*\][ \t]*,?[ \t]*\[\s*(?=(?:VN|VJ|QD)\s*-\s*\d+)",
+                            re.IGNORECASE)
 # tối đa chừng này link trong 1 cặp ngoặc — 6 link liền nhau làm câu khó đọc (eval 23/11/2026, real-14); link dư bị bỏ
 # (URL đó chưa tính là đã gắn → lần dẫn sau vẫn được gắn)
 MAX_LINKS_PER_GROUP = 3

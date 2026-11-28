@@ -28,6 +28,11 @@ logger = logging.getLogger("kb")
 
 STAGES = ["import", "fetch", "extract", "format", "chunk", "index"]
 PROMO_STAGES = STAGES[1:]          # run promo: tìm khuyến mãi (thay cho import) → fetch → … → index (promo/run.py)
+# chốt kho v2 (refuse_v2_page_chunking): tên collection kho v2 (alias airline_kb_vi_v2 → airline_kb_vi_v2_b) và các bước
+# của worker còn ghi định dạng v1
+V2_COLLECTION_PREFIX = "airline_kb_vi_v2"
+GUARDED_STAGES = {"chunk", "index"}
+PROMO_CATEGORY = "promotion"
 
 # Ước tính chi phí ghi vào pipeline_runs: gpt-4o-mini ~0.15–0.6 USD/1M token (vào/ra) → lấy 0.3
 LLM_USD_PER_MILLION_TOKENS = 0.3
@@ -67,6 +72,7 @@ def _execute(session: Session, stages: list[str], opts: PipelineOptions, promo: 
     promo_run = None
     with runs.monitor_run(run.id):
         try:
+            refuse_v2_page_chunking(stages, opts)
             if promo:
                 runs.enter_stage(run.id, "promo")
                 promo_run = _prepare_promotions(session, opts)
@@ -104,6 +110,27 @@ def _execute(session: Session, stages: list[str], opts: PipelineOptions, promo: 
             _finish_run(session, run, stats)
             logger.info("Kết thúc lần chạy %s: %s", run.id, run.status)
     return RunResult(run_id=str(run.id), status=run.status, stats=stats)
+
+
+class V2KbGuardError(RuntimeError):
+    """Run chunk / index trang không phải khuyến mãi khi chatbot trỏ kho v2."""
+
+
+def refuse_v2_page_chunking(stages: list[str], opts: PipelineOptions) -> None:
+    """Kho v2 (KB_COLLECTION bắt đầu bằng V2_COLLECTION_PREFIX) chỉ dựng bằng chunk_v6 / E2 / E4 (scripts/kb/e1…e4):
+    chunker / indexer của worker vẫn là định dạng v1 (kb_chunks, payload cũ) → chunk / index trang chính sách sẽ trộn
+    point v1 vào v2. Từ chối trước khi chạy bước nào. Run chỉ khuyến mãi (categories == {"promotion"}) vẫn chạy —
+    luồng khuyến mãi chưa có bản v2, point khuyến mãi định dạng v1 là đúng ý (duyệt 28/11/2026)."""
+    # import trong hàm: qdrant_store đọc KB_COLLECTION lúc import — giữ pipeline import nhẹ như trước
+    from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME
+
+    touches_index = any(stage in GUARDED_STAGES for stage in stages)
+    promo_only = opts.categories is not None and set(opts.categories) == {PROMO_CATEGORY}
+    if COLLECTION_NAME.startswith(V2_COLLECTION_PREFIX) and touches_index and not promo_only:
+        raise V2KbGuardError(
+            f"Kho v2 chỉ dựng bằng chunk_v6 / E2 / E4 (KB_COLLECTION={COLLECTION_NAME}): worker không chạy bước "
+            f"chunk / index cho trang không phải khuyến mãi. Chạy lại với chỉ category promotion, hoặc dùng "
+            f"scripts/kb/e1_chunk → e2_context → e3_dedup → e4_index.")
 
 
 def _get_run(session: Session, run_id: str) -> PipelineRun:

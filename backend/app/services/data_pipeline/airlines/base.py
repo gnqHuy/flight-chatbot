@@ -86,6 +86,11 @@ class AirlineAdapter:
         """Dòng giao diện bỏ cho 1 trang (adapter thêm theo host / mục, vd chân trang SkyJoy)."""
         return self.boilerplate_lines
 
+    def boilerplate_patterns_for(self, url: str) -> tuple[re.Pattern, ...]:
+        """Mẫu dòng giao diện có phần thay đổi (số khách, hạng…) — so line_key (chữ thường, gộp khoảng trắng) với
+        re.fullmatch. Mặc định không có."""
+        return ()
+
     def prefers_in_duplicates(self, url: str) -> bool:
         return url_ends_with_any(url, self.duplicate_preferred)
 

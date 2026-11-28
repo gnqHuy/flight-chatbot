@@ -56,6 +56,12 @@ BOILERPLATE_LINES = [
     "- 1",                             # nút phân trang / chấm carousel (51 trang; "- 2", "Trang", "/ 1" chưa bỏ)
     "Mục lục",                         # nhãn mục lục đầu bài (25 trang)
 ]
+# Trang khuyến mãi VN (/vi-vn/<slug>, /vi-sg/<slug>…): ô đặt vé "### 1 Hành khách, Phổ thông expand_more" + dòng
+# "expand_more" (chữ của icon mũi tên) — người dùng duyệt bỏ 28/11/2026 (run khuyến mãi: 33 dòng ở các trang khuyến
+# mãi; số "1" làm máy kiểm số báo thiếu → mua-som-gia-tot NEEDS_REVIEW nhầm). Số khách / hạng thay đổi → so theo mẫu.
+PROMO_PAGE = re.compile(r"vietnamairlines\.com/vi-[a-z]{2}/", re.I)
+PROMO_BOILERPLATE_LINES = ["expand_more"]
+PROMO_BOILERPLATE_PATTERNS = (re.compile(r"(#+ )?\d+ hành khách, .+ expand_more"),)
 # Ép IMAGE_ONLY, người dùng duyệt 27/11/2026, sửa lý do 28/11/2026: phần chữ trùng
 # buy-tickets-other-products/fare-conditions/taxes-fee-charges-surcharges (đã FORMATTED, chi tiết ở 2 trang con);
 # ảnh Thue-Phi-Phuthu.jpg chỉ là banner (bộ lọc ảnh D2 chấm KHÔNG) — không phải bảng thuế / phí
@@ -116,6 +122,14 @@ class VietnamAirlines(AirlineAdapter):
     boilerplate_lines = BOILERPLATE_LINES
     image_only_required = IMAGE_ONLY_REQUIRED
     image_only_exceptions = IMAGE_ONLY_EXCEPTIONS
+
+    def boilerplate_for(self, url: str) -> list[str]:
+        if PROMO_PAGE.search(url):
+            return self.boilerplate_lines + PROMO_BOILERPLATE_LINES
+        return self.boilerplate_lines
+
+    def boilerplate_patterns_for(self, url: str) -> tuple[re.Pattern, ...]:
+        return PROMO_BOILERPLATE_PATTERNS if PROMO_PAGE.search(url) else ()
 
     def canonical_host(self, host: str) -> str:
         return HOST if host in ("vietnamairlines.com", HOST) else host

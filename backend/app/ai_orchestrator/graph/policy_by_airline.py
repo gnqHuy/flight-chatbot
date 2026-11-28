@@ -11,8 +11,11 @@ final_response_node gọi LLM SONG SONG mỗi hãng có dữ liệu 1 lần (pro
 câu dẫn mẫu → "### Vietnam Airlines" + phần VN → "### Vietjet" + phần VJ (thứ tự AIRLINE_NAMES); hãng "Không tìm thấy dữ
 liệu" → câu mẫu "Hiện mình chưa có thông tin về <chủ đề> của <hãng>.", không gọi LLM. Mã đoạn VN-x / VJ-x giữ nguyên →
 link_citations chạy 1 lần trên bản ghép.
-Đọc: context do rag/retrieval._policy_context dựng (dòng "CÂU HỎI: <chủ đề>. <câu hỏi>", "▶ HÃNG XX:", ghi chú hãng
-thiếu dữ liệu). Hàm thuần: không gọi LLM, không đọc state / DB.
+QUY ĐỊNH CHUNG (văn bản luật, mục "▶ QUY ĐỊNH CHUNG (áp dụng mọi hãng):" — 28/11/2026): khách hỏi về luật / không có đoạn
+riêng của hãng nào và KHÔNG gọi tên hãng → 1 lần gọi (quy định chung, không tách theo hãng); khi tách, mục chung đi kèm
+phần của MỌI hãng, hãng chỉ có quy định chung ("Không có quy định riêng của hãng") vẫn gọi LLM — không dùng câu mẫu.
+Đọc: context do rag/retrieval._policy_context dựng (dòng "CÂU HỎI: <chủ đề>. <câu hỏi>", "▶ HÃNG XX:", "▶ QUY ĐỊNH
+CHUNG…", ghi chú hãng thiếu dữ liệu / chỉ có quy định chung). Hàm thuần: không gọi LLM, không đọc state / DB.
 """
 import re
 from dataclasses import dataclass, field
@@ -31,7 +34,11 @@ AIRLINE_MENTIONS = {
 }
 NAMED_ONE_AIRLINE = 1
 SECTION_LINE = re.compile(rf"^{re.escape(retrieval.AIRLINE_SECTION_PREFIX)}([A-Z0-9]+):[ \t]*$", re.MULTILINE)
+GENERAL_LINE = re.compile(rf"^{re.escape(retrieval.GENERAL_SECTION_LINE)}[ \t]*$", re.MULTILINE)
 MISSING_LINE = re.compile(rf"^{re.escape(retrieval.MISSING_AIRLINES_PREFIX)}([^—)]+?)\s*—.*$", re.MULTILINE)
+GENERAL_ONLY_LINE = re.compile(rf"^{re.escape(retrieval.GENERAL_ONLY_AIRLINES_PREFIX)}([^—)]+?)\s*—.*$", re.MULTILINE)
+# khách hỏi đích danh văn bản pháp luật (chữ thường) → trả lời 1 lần theo quy định chung khi không gọi tên hãng
+LEGAL_QUESTION = re.compile(r"nghị định|thông tư|\bnđ\b|pháp luật|\bluật\b|quy định của nhà nước|bộ xây dựng")
 # topic_keyword của extract là "cụm chủ đề 2-6 từ"; phần trước ". " dài hơn → coi như không có chủ đề (câu hỏi gốc)
 TOPIC_MAX_WORDS = 6
 TOPIC_SEPARATOR = question_text.TOPIC_SEPARATOR   # dòng "CÂU HỎI: <topic_keyword>. <câu hỏi>" (graph/question_text)
@@ -65,16 +72,22 @@ def split_by_airline(llm_parts: list[str], question: str) -> PolicySplit | None:
     text = (question or "").lower()
     if COMPARE_QUESTION.search(text) or len(named_airlines(text)) == NAMED_ONE_AIRLINE:
         return None
-    header, sections = _sections(policy[0])
-    codes = set(sections) | _missing_airlines(header)
-    if not sections or len(codes) < MIN_AIRLINES:
+    header, sections, general = _sections(policy[0])
+    if general and _general_answer_once(text, sections):
         return None
-    header_without_missing = MISSING_LINE.sub("", header).rstrip()
+    general_only = _listed_airlines(GENERAL_ONLY_LINE, header) if general else set()
+    codes = set(sections) | _listed_airlines(MISSING_LINE, header) | general_only
+    if not (sections or general) or len(codes) < MIN_AIRLINES:
+        return None
+    header_clean = GENERAL_ONLY_LINE.sub("", MISSING_LINE.sub("", header)).rstrip()
+    shared = f"{header_clean}\n\n{general}" if general else header_clean
     airlines = []
     for code in _ordered(codes):
         part = AirlinePart(code, airline_name(code))
         if code in sections:
-            part.parts = [f"{header_without_missing}\n\n{sections[code]}", *_asked_for(asked, part.name)]
+            part.parts = [f"{shared}\n\n{sections[code]}", *_asked_for(asked, part.name)]
+        elif code in general_only:
+            part.parts = [shared, *_asked_for(asked, part.name)]
         airlines.append(part)
     return PolicySplit(topic_of(header), airlines)
 
@@ -135,20 +148,33 @@ def airline_name(code: str) -> str:
 
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _sections(context: str) -> tuple[str, dict[str, str]]:
-    """(phần đầu: thẻ + CÂU HỎI + ghi chú, {mã hãng: "▶ HÃNG XX:" + các đoạn của hãng})."""
-    matches = list(SECTION_LINE.finditer(context))
+def _sections(context: str) -> tuple[str, dict[str, str], str]:
+    """(phần đầu: thẻ + CÂU HỎI + ghi chú, {mã hãng: "▶ HÃNG XX:" + các đoạn của hãng},
+    "▶ QUY ĐỊNH CHUNG…" + các đoạn luật — "" nếu không có)."""
+    matches = sorted([*SECTION_LINE.finditer(context), *GENERAL_LINE.finditer(context)], key=lambda match: match.start())
     if not matches:
-        return context, {}
-    sections = {}
+        return context, {}, ""
+    sections, general = {}, ""
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(context)
-        sections[match.group(1)] = context[match.start():end].rstrip()
-    return context[:matches[0].start()].rstrip(), sections
+        block = context[match.start():end].rstrip()
+        if match.re is GENERAL_LINE:
+            general = block
+        else:
+            sections[match.group(1)] = block
+    return context[:matches[0].start()].rstrip(), sections, general
 
 
-def _missing_airlines(header: str) -> set[str]:
-    match = MISSING_LINE.search(header)
+def _general_answer_once(question_lower: str, sections: dict[str, str]) -> bool:
+    """Có quy định chung, khách không gọi tên hãng nào, và hỏi về luật hoặc không hãng nào có đoạn riêng → 1 lần gọi."""
+    if named_airlines(question_lower):
+        return False
+    return bool(LEGAL_QUESTION.search(question_lower)) or not sections
+
+
+def _listed_airlines(pattern: re.Pattern, header: str) -> set[str]:
+    """Mã hãng liệt kê trong dòng ghi chú "(… hãng: VN, VJ — …)"."""
+    match = pattern.search(header)
     if not match:
         return set()
     return {code.strip() for code in match.group(1).split(",") if code.strip()}

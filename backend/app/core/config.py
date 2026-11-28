@@ -43,6 +43,8 @@ if EXTRACT_PROVIDER not in EXTRACT_PROVIDERS:
 # gốc server, không kèm /completion. 127.0.0.1 chứ không localhost: Windows thử IPv6 ::1 trước → chậm ~2 s mỗi request
 LLAMACPP_URL = get_env("LLAMACPP_URL", default="http://127.0.0.1:8080").rstrip("/")
 LLAMACPP_TIMEOUT = float(get_env("LLAMACPP_TIMEOUT", default="10"))    # giây; quá → fallback OpenAI cho lượt đó
+# 1 = demo / eval: llama-server không sẵn sàng lúc khởi động → server dừng (llm/extract_health) thay vì âm thầm fallback
+EXTRACT_REQUIRE_LOCAL = get_env("EXTRACT_REQUIRE_LOCAL", default="0").strip() == "1"
 
 # ── truy xuất kho tri thức (rag/retrieval.py) — đổi qua .env để thử cấu hình, script đánh giá ghi đè từng lần chạy ──
 RAG_CANDIDATES = int(get_env("RAG_CANDIDATES", default="50"))            # ứng viên hybrid đưa vào rerank (trước: 30)

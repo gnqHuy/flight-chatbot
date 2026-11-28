@@ -699,7 +699,7 @@ def html_to_lines(html: str, adapter: "AirlineAdapter", base_url: str = "",
             walker.flush()
     lines = merge_numbered_questions(drop_slug_headings(walker.lines))
     lines = drop_redundant_toc(drop_pagination(lines))      # trước drop_boilerplate: cần dòng "Mục lục", dãy đủ dài
-    lines = drop_boilerplate(lines, adapter.boilerplate_for(base_url))
+    lines = drop_boilerplate(lines, adapter.boilerplate_for(base_url), adapter.boilerplate_patterns_for(base_url))
     lines = add_page_notes(lines, adapter.page_notes(base_url))
     return lines, n_images, title
 
@@ -751,10 +751,16 @@ def drop_redundant_toc(lines: list[Line]) -> list[Line]:
     return out
 
 
-def drop_boilerplate(lines: list[Line], boilerplate: list[str]) -> list[Line]:
-    """Bỏ dòng giao diện lặp nhiều trang do người dùng duyệt (adapter.boilerplate_lines, so line_key)."""
+def drop_boilerplate(lines: list[Line], boilerplate: list[str], patterns: tuple = ()) -> list[Line]:
+    """Bỏ dòng giao diện lặp nhiều trang do người dùng duyệt (adapter.boilerplate_lines, so line_key; mẫu có phần
+    thay đổi — adapter.boilerplate_patterns_for — so re.fullmatch trên line_key)."""
     keys = {line_key(text) for text in boilerplate}
-    return [line for line in lines if line.kind == IMAGE_KIND or line_key(line.text) not in keys]
+    return [line for line in lines if line.kind == IMAGE_KIND or not _is_boilerplate(line_key(line.text), keys,
+                                                                                     patterns)]
+
+
+def _is_boilerplate(key: str, keys: set[str], patterns: tuple) -> bool:
+    return key in keys or any(pattern.fullmatch(key) for pattern in patterns)
 
 
 def add_page_notes(lines: list[Line], notes: list[str]) -> list[Line]:

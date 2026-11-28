@@ -43,7 +43,7 @@ from pydantic import ValidationError
 from app.ai_orchestrator.graph import turn_facts
 from app.ai_orchestrator.graph.prompts.extract_prompt import EXTRACT_PROMPT_MINI, PROMPT_VERSION, USER_TEMPLATE
 from app.ai_orchestrator.graph.state import ActionTargetsState, ChatState, SearchFiltersState
-from app.ai_orchestrator.llm import local_extract
+from app.ai_orchestrator.llm import extract_health, local_extract
 from app.core.constants import ContextTag, now
 from app.core.enums import ChatIntent
 from app.core.llm_setup import extract_llm
@@ -159,10 +159,12 @@ async def _run_extraction(state: ChatState, current_time: str) -> Extraction:
         except local_extract.LocalServerDown as error:
             # server tắt: local_extract đã log 1 lần lúc chuyển trạng thái — không log mỗi lượt
             logger.debug("Extract local bỏ qua (%s) → OpenAI", error.reason)
+            extract_health.record_fallback(error.reason)
             provider = PROVIDER_FALLBACK
         except local_extract.LocalExtractError as error:
             # in TOÀN BỘ output thô (không cắt): cần nguyên văn để xem model sai ở đâu / thêm mẫu train
             logger.warning("Extract local lỗi (%s) → OpenAI. Output: %r", error.reason, error.output)
+            extract_health.record_fallback(error.reason)
             provider = PROVIDER_FALLBACK
     result = await extraction_chain.ainvoke(openai_messages(user_text))
     return Extraction(openai_output(result), provider, PROMPT_VERSION, _ms_since(started))

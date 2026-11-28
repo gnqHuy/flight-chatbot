@@ -69,6 +69,14 @@ POLICY_NOT_FOUND = f"{ContextTag.SYS_NOT_FOUND}: Chưa có dữ liệu chính s�
 POLICY_QUESTION_PREFIX = "CÂU HỎI: "
 AIRLINE_SECTION_PREFIX = "▶ HÃNG "
 MISSING_AIRLINES_PREFIX = "(Không tìm thấy dữ liệu cho hãng: "
+# văn bản luật (NĐ 208, TT 48 — payload doc_type "legal") áp dụng mọi hãng → 1 mục chung, mã đoạn QD-n (2 chữ như mã hãng:
+# rag/sources.REF_CODE / CITATION đọc được)
+LEGAL_DOC_TYPE = "legal"
+LEGAL_CODE_PREFIX = "QD"
+GENERAL_SECTION_NAME = "QUY ĐỊNH CHUNG"
+GENERAL_SECTION_LINE = f"▶ {GENERAL_SECTION_NAME} (áp dụng mọi hãng):"
+# hãng không có đoạn riêng nhưng có quy định chung — thay cho MISSING_AIRLINES_PREFIX (không phải "không có dữ liệu")
+GENERAL_ONLY_AIRLINES_PREFIX = "(Không có quy định riêng của hãng: "
 POLICY_ERROR = f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu chính sách đang gặp sự cố."
 PROMO_ERROR = f"{ContextTag.SYS_ERROR}: Hệ thống tra cứu khuyến mãi đang gặp sự cố."
 # đầu câu "không có khuyến mãi" (phần sau tuỳ hãng) — graph/response_templates.py nhận ra → để LLM trả lời
@@ -470,36 +478,73 @@ def _context_text(payload: dict) -> str:
 
 
 def _policy_context(query: str, scope: str | None, airlines: list[str], chosen: list) -> tuple[str, list[PolicyRef]]:
-    """(đoạn văn đưa LLM, mã đoạn → trang). Gom chunk theo hãng, mỗi đoạn cha chỉ 1 lần, kèm nguồn.
-    `scope` là phạm vi node phát hiện từ câu hỏi (ghi chú cho LLM), không phải phạm vi lọc cuối cùng."""
-    grouped, used_contexts = defaultdict(list), set()
-    for hit in chosen:
-        payload = hit.payload
-        context = _context_text(payload)
-        if context in used_contexts:                 # 2 chunk cùng đoạn cha → chỉ đưa 1 lần
-            continue
-        used_contexts.add(context)
-        grouped[payload.get("airline", "?")].append(payload)
+    """(đoạn văn đưa LLM, mã đoạn → trang). Chunk văn bản luật (doc_type "legal") → 1 mục QUY ĐỊNH CHUNG (mã QD-n);
+    chunk còn lại gom theo hãng, mỗi đoạn cha chỉ 1 lần / hãng, kèm nguồn.
+    `scope` là phạm vi node phát hiện từ câu hỏi (ghi chú cho LLM), không phải phạm vi lọc cuối cùng.
+    Vì sao tách luật: kho v2 nạp mỗi chunk luật thành 1 point / hãng (cùng content_hash) → trước 28/11/2026 bản của hãng
+    xếp sau bị coi là trùng đoạn của hãng đầu và rơi mất, hãng đó thành "Không tìm thấy dữ liệu" (e8 câu 5, NĐ 208)."""
+    legal = _unique_legal([hit.payload for hit in chosen if _is_legal(hit.payload)])
+    grouped = _group_by_airline([hit.payload for hit in chosen if not _is_legal(hit.payload)])
 
     lines = [ContextTag.POLICY_INFO, f"{POLICY_QUESTION_PREFIX}{query}"]
     if scope:
         lines.append(f"(Câu hỏi về chặng {'quốc tế' if scope == 'international' else 'nội địa'}.)")
-    if airlines:
-        missing = set(airlines) - set(grouped)
-        if missing:
-            lines.append(f"{MISSING_AIRLINES_PREFIX}{', '.join(sorted(missing))} — nói rõ với khách.)")
+    without_own = sorted(set(airlines or []) - set(grouped))
+    if without_own and legal:
+        lines.append(f"{GENERAL_ONLY_AIRLINES_PREFIX}{', '.join(without_own)} — trả lời theo {GENERAL_SECTION_NAME}.)")
+    elif without_own:
+        lines.append(f"{MISSING_AIRLINES_PREFIX}{', '.join(without_own)} — nói rõ với khách.)")
     refs: list[PolicyRef] = []
+    if legal:
+        lines.append(f"\n{GENERAL_SECTION_LINE}")
+        refs += _context_entries(lines, LEGAL_CODE_PREFIX, legal)
     for airline, items in grouped.items():
         lines.append(f"\n{AIRLINE_SECTION_PREFIX}{airline}:")
-        for i, payload in enumerate(items, 1):
-            where = " > ".join(x for x in [payload.get("title"), payload.get("section")] if x)
-            note = CATEGORY_NOTE.get(payload.get("category"), "")
-            lines.append(f"  [{airline}-{i}] {where}{f' ({note})' if note else ''}\n  {_context_text(payload)}"
-                         f"\n  Nguồn: {payload.get('source_url', '')}")
-            refs.append(PolicyRef(code=f"{airline}-{i}", airline=airline,
-                                  title=payload.get("title") or payload.get("section") or "",
-                                  url=payload.get("source_url") or ""))
+        refs += _context_entries(lines, airline, items)
     return "\n".join(lines), refs
+
+
+def _is_legal(payload: dict) -> bool:
+    return payload.get("doc_type") == LEGAL_DOC_TYPE
+
+
+def _unique_legal(payloads: list[dict]) -> list[dict]:
+    """Bản đầu của mỗi content_hash (mỗi chunk luật có 1 bản / hãng); thiếu content_hash → so nội dung."""
+    seen, unique = set(), []
+    for payload in payloads:
+        key = payload.get("content_hash") or _context_text(payload)
+        if key not in seen:
+            seen.add(key)
+            unique.append(payload)
+    return unique
+
+
+def _group_by_airline(payloads: list[dict]) -> dict[str, list[dict]]:
+    """{hãng: đoạn}; 2 chunk cùng đoạn cha của 1 hãng → chỉ đưa 1 lần (đoạn của hãng khác không tính)."""
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    used_contexts: dict[str, set[str]] = defaultdict(set)
+    for payload in payloads:
+        airline = payload.get("airline", "?")
+        context = _context_text(payload)
+        if context in used_contexts[airline]:
+            continue
+        used_contexts[airline].add(context)
+        grouped[airline].append(payload)
+    return grouped
+
+
+def _context_entries(lines: list[str], code_prefix: str, payloads: list[dict]) -> list[PolicyRef]:
+    """Ghi các đoạn "[<mã>-i] <tiêu đề> > <mục>" vào `lines`, trả mã đoạn → trang."""
+    refs = []
+    for i, payload in enumerate(payloads, 1):
+        where = " > ".join(x for x in [payload.get("title"), payload.get("section")] if x)
+        note = CATEGORY_NOTE.get(payload.get("category"), "")
+        lines.append(f"  [{code_prefix}-{i}] {where}{f' ({note})' if note else ''}\n  {_context_text(payload)}"
+                     f"\n  Nguồn: {payload.get('source_url', '')}")
+        refs.append(PolicyRef(code=f"{code_prefix}-{i}", airline=code_prefix,
+                              title=payload.get("title") or payload.get("section") or "",
+                              url=payload.get("source_url") or ""))
+    return refs
 
 
 # ── khuyến mãi ────────────────────────────────────────────────────────────────────────────────────────────────

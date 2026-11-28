@@ -16,13 +16,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import SQLModel, text
 
 from app.ai_orchestrator.graph.flight_graph import build_flight_graph
-from app.ai_orchestrator.llm import local_extract
+from app.ai_orchestrator.llm import extract_health, local_extract
 from app.ai_orchestrator.rag import embeddings
 from app.api.api import api_router
-from app.database import models  # noqa: F401 — đăng ký toàn bộ model với SQLModel.metadata
+from app.database import models, schema_patches  # noqa: F401 — đăng ký toàn bộ model với SQLModel.metadata
 from app.database.checkpointer import checkpointer_lifespan
 from app.database.database import engine
-from app.database.schema_patches import ensure_pipeline_schema
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
                     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -30,18 +29,12 @@ logger = logging.getLogger("app")
 
 
 def _init_db() -> None:
-    with engine.begin() as conn:
-        # Bảng pipeline kho tri thức đổi schema (đợt kb) — create_all KHÔNG sửa bảng đã có
-        old_schema = conn.execute(text(
-            "SELECT 1 FROM information_schema.columns WHERE table_name='crawler_urls' AND column_name='tier' "
-            "UNION SELECT 1 FROM information_schema.tables WHERE table_name='crawler_urls' AND NOT EXISTS ("
-            "SELECT 1 FROM information_schema.columns WHERE table_name='crawler_urls' AND column_name='kind')"
-        )).first()
-    if old_schema:
-        logger.warning("Bảng crawler_urls/crawler_staging/flight_promotions đang là schema CŨ. Chạy: "
-                       "python -m app.services.data_pipeline.tools.reset_tables --yes  (xoá & tạo lại các bảng pipeline)")
     SQLModel.metadata.create_all(engine)  # tạo các bảng MỚI; TODO giai đoạn 2: chuyển sang Alembic
-    ensure_pipeline_schema(engine)        # cột mới của bảng pipeline (admin: hàng đợi, khoá text, sửa khuyến mãi)
+    schema_patches.ensure_pipeline_schema(engine)  # cột mới của bảng pipeline (admin: hàng đợi, khoá text, sửa khuyến mãi)
+    # sau khi đã thêm cột: model còn cột DB thiếu → cảnh báo (gợi ý backup + ADD COLUMN, không bao giờ xoá bảng)
+    missing = schema_patches.missing_pipeline_columns(engine)
+    if missing:
+        logger.warning(schema_patches.missing_columns_message(missing))
     with engine.begin() as conn:
         # create_all không thêm cột vào bảng đã có → thêm tay cột role cho database đang chạy
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'"))
@@ -68,15 +61,19 @@ def _warm_up_rag_models() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await run_in_threadpool(_init_db)
-    await run_in_threadpool(_warm_up_rag_models)
     # EXTRACT_PROVIDER=llamacpp: client dùng chung + /health + warm-up; server chưa chạy chỉ cảnh báo (fallback từng lượt)
     await local_extract.startup()
     try:
+        # /health lỗi → log ERROR nổi bật; EXTRACT_REQUIRE_LOCAL=1 → raise TRƯỚC khi nạp model RAG (khỏi chờ 1–2 phút)
+        await extract_health.startup_check()
+        await run_in_threadpool(_warm_up_rag_models)
+        extract_health.start_monitor()              # kiểm /health mỗi 30 s, log khi llama-server tắt / bật lại
         async with checkpointer_lifespan() as saver:
             app.state.flight_graph = build_flight_graph(saver)
             logger.info("Server sẵn sàng")
             yield
     finally:
+        await extract_health.stop_monitor()
         await local_extract.shutdown()
     engine.dispose()
 
