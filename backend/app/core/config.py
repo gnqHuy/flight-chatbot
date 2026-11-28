@@ -78,6 +78,17 @@ RAG_MERGE_CONTAINED = get_env("RAG_MERGE_CONTAINED", default="1").strip() == "1"
 # / trang và top_k. auto = bật khi collection là kho v2 (tên bắt đầu airline_kb_vi_v2); 1 = luôn bật; 0 = tắt.
 # Kho v1 không có content_hash → không đổi gì.
 RAG_DEDUP_CONTENT_HASH = get_env("RAG_DEDUP_CONTENT_HASH", default="auto").strip().lower()
+# truy hồi chính sách (28/11/2026 — câu 1 e8: chunk số kg xách tay VN ở RRF hạng 53 bị cắt, top-10 bị 8 trang
+# fare-types chiếm). 0 (mặc định) = như cũ: theo RAG_CANDIDATES (prefetch mỗi nhánh max(40, …), giữ sau RRF = …).
+RAG_PREFETCH = int(get_env("RAG_PREFETCH", default="0"))      # điểm mỗi nhánh dense / sparse lấy trước khi gộp RRF
+RAG_RRF_KEEP = int(get_env("RAG_RRF_KEEP", default="0"))      # ứng viên giữ sau RRF (= số cặp đưa vào rerank)
+# tối đa chunk / "họ trang" (cùng đường dẫn cha của URL, vd …/fare-types/) trong context; 0 = tắt
+RAG_MAX_PER_FAMILY = int(get_env("RAG_MAX_PER_FAMILY", default="0"))
+# chỉ áp RAG_MAX_PER_FAMILY cho họ có URL chứa 1 trong các đoạn này (cách nhau dấu phẩy, vd
+# "/fare-conditions/fare-types/"); rỗng = áp mọi họ. Vì sao (dev100 28/11/2026): cap mọi họ chặn cả bài cẩm nang VJ
+# (cùng thư mục cam-nang-du-lich) → câu check-in VJ đúng → sai; ~40 trang fare-types mới là họ chiếm hết top-10
+RAG_FAMILY_CAP_PREFIXES = tuple(item.strip() for item in get_env("RAG_FAMILY_CAP_PREFIXES", default="").split(",")
+                                if item.strip())
 DUFFEL_ACCESS_TOKEN = get_env("DUFFEL_ACCESS_TOKEN", required=True)
 # Duffel trả giá bằng USD (đã kiểm tra 11/2026: SGN–BKK, HAN–DAD đều USD) → flight_parser đổi sang VND lúc parse, để
 # max_price (VNĐ, do extract ghi), thẻ vé và câu trả lời của bot cùng 1 đơn vị. Tỷ giá cố định (không gọi API tỷ giá).

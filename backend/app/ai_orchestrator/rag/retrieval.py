@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from difflib import SequenceMatcher
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session, select
@@ -97,9 +98,18 @@ class RetrievalSettings:
     rerank_with_title: bool = False   # rerank chấm "<tiêu đề> > <mục>\n<nội dung>" (RAG_RERANK_WITH_TITLE) — xem rerank_document
     rel_threshold: float = 0.0    # giữ chunk có điểm rerank ≥ rel × điểm top-1 của nhóm hãng (RAG_REL_THRESHOLD); 0 = tắt
     dedup_content_hash: bool = False  # sau rerank, cùng content_hash chỉ giữ bản điểm cao nhất (RAG_DEDUP_CONTENT_HASH)
+    prefetch: int = 0             # điểm mỗi nhánh dense / sparse trước RRF (RAG_PREFETCH); 0 = max(MIN_PREFETCH, candidates)
+    rrf_keep: int = 0             # ứng viên giữ sau RRF, đưa vào bỏ trùng + rerank (RAG_RRF_KEEP); 0 = candidates
+    max_per_family: int = 0       # tối đa chunk / họ trang (đường dẫn cha của URL — url_family) (RAG_MAX_PER_FAMILY); 0 = tắt
+    family_cap_prefixes: tuple[str, ...] = ()   # chỉ cap họ có URL chứa 1 đoạn này (RAG_FAMILY_CAP_PREFIXES); () = mọi họ
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+    def search_sizes(self) -> tuple[int, int]:
+        """(giữ sau RRF, prefetch mỗi nhánh) — 0 → theo candidates như trước khi có 2 tham số này."""
+        keep = self.rrf_keep or self.candidates
+        return keep, max(MIN_PREFETCH, self.prefetch or self.candidates)
 
 
 _override: ContextVar[RetrievalSettings | None] = ContextVar("retrieval_settings", default=None)
@@ -113,7 +123,10 @@ def settings_from_config() -> RetrievalSettings:
                              merge_contained=config.RAG_MERGE_CONTAINED, rerank_with_title=config.RAG_RERANK_WITH_TITLE,
                              rel_threshold=config.RAG_REL_THRESHOLD,
                              dedup_content_hash=content_hash_dedup_enabled(config.RAG_DEDUP_CONTENT_HASH,
-                                                                           COLLECTION_NAME))
+                                                                           COLLECTION_NAME),
+                             prefetch=config.RAG_PREFETCH, rrf_keep=config.RAG_RRF_KEEP,
+                             max_per_family=config.RAG_MAX_PER_FAMILY,
+                             family_cap_prefixes=config.RAG_FAMILY_CAP_PREFIXES)
 
 
 def content_hash_dedup_enabled(flag: str, collection: str) -> bool:
@@ -256,8 +269,8 @@ async def _pick_policy_chunks(query: str, query_vector: list[float], categories:
                               scope: str | None, settings: RetrievalSettings, fallback: bool) -> _PolicyPick | None:
     """hybrid → bỏ trùng → rerank → chọn chunk. Không có ứng viên → None. Lỗi → ném (caller trả status=error).
     fallback=False (nhiều hãng): không chunk nào qua ngưỡng → chosen rỗng (caller quyết định)."""
-    search = {"limit": settings.candidates, "candidates": max(MIN_PREFETCH, settings.candidates),
-              "query_vector": query_vector}
+    keep, prefetch = settings.search_sizes()
+    search = {"limit": keep, "candidates": prefetch, "query_vector": query_vector}
     used_scope = scope
     hits = await hybrid_search(query, categories, airlines, scope, **search)
     if not hits and scope:                       # lọc phạm vi quá chặt → thử lại không lọc
@@ -315,7 +328,8 @@ def _per_group_settings(settings: RetrievalSettings, group_count: int) -> Retrie
     if group_count <= 1:
         return settings
     return replace(settings, context_max_tokens=max(1, settings.context_max_tokens // group_count),
-                   candidates=math.ceil(settings.candidates / group_count))
+                   candidates=math.ceil(settings.candidates / group_count),
+                   prefetch=math.ceil(settings.prefetch / group_count), rrf_keep=math.ceil(settings.rrf_keep / group_count))
 
 
 def _pick_report(pick: _PolicyPick, settings: RetrievalSettings) -> tuple[list[Candidate], list[dict]]:
@@ -411,17 +425,44 @@ def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: Retri
     ranked = above_relative_threshold(ranked, settings.rel_threshold)
     chosen: list = []
     per_url: Counter = Counter()
+    per_family: Counter = Counter()
     for index, score in ranked:
         if len(chosen) >= settings.top_k or score < settings.min_rerank:   # ranked giảm dần → dừng được
             break
         url = (unique[index].payload or {}).get("source_url")
         if per_url[url] >= settings.max_per_url:
             continue
+        family = url_family(url or "")
+        if family_capped(url or "", settings) and per_family[family] >= settings.max_per_family:
+            continue
         per_url[url] += 1
+        per_family[family] += 1
         chosen.append(unique[index])
     if chosen or not fallback:
         return chosen
     return [unique[i] for i, _ in ranked[:POLICY_FALLBACK_CHUNKS]]
+
+
+def family_capped(url: str, settings: RetrievalSettings) -> bool:
+    """Chunk của URL này có bị giới hạn theo họ không: max_per_family > 0 VÀ (không có danh sách họ, hoặc URL — bỏ
+    #anchor — chứa 1 đoạn trong family_cap_prefixes)."""
+    if not settings.max_per_family:
+        return False
+    if not settings.family_cap_prefixes:
+        return True
+    page = url.split("#", 1)[0]
+    return any(prefix in page for prefix in settings.family_cap_prefixes)
+
+
+def url_family(url: str) -> str:
+    """Họ trang = scheme + host + đường dẫn cha (bỏ #anchor, query): …/fare-types/fare-US-eco → …/fare-types.
+    Đường dẫn cha rỗng (trang chỉ khác nhau ở query — 2 văn bản luật trên chinhphu.vn) → họ = cả URL (bỏ #anchor), để
+    mỗi trang như vậy là 1 họ riêng."""
+    parts = urlsplit(url.strip())
+    parent = parts.path.rstrip("/").rsplit("/", 1)[0] if "/" in parts.path.strip("/") else ""
+    if not parent:
+        return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path, parts.query, ""))
+    return urlunsplit((parts.scheme, parts.netloc.lower(), parent, "", ""))
 
 
 def drop_same_content_hash(unique: list, ranked: list[tuple[int, float]]) -> list[tuple[int, float]]:
