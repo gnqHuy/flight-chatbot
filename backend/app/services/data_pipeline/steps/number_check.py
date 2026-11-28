@@ -16,11 +16,23 @@ QA_PREFIX = re.compile(r"^(Hỏi|Đáp):\s*")
 # số thứ tự mục đầu dòng: "1. ", "2) ", "a) ", "IV. ", "- 3. " — ký hiệu, không phải số liệu
 LIST_MARKER = re.compile(r"^\s*(?:[-*•+]\s*)?(?:\d{1,2}(?:\.\d{1,2})*[.)]|[a-zA-Zđ][.)]|[IVXLC]{1,5}\.)\s+")
 # số thứ tự giữa dòng sau dấu ; , : ("…; 2) 20USD", "…: a) …") — liệt kê trên cùng dòng
-INLINE_MARKER = re.compile(r"(?<=[;,:])\s*(?:\d{1,2}|[a-zA-Zđ])\)\s+")
+INLINE_MARKER = re.compile(r"(?:(?<=[;,])|(?<=[^\d]:))\s*(?:\d{1,2}|[a-zA-Zđ])\)\s+")
 # số hiệu mục: "Điều 13.", "Chương II", "8.1 Từ chối…", "8.2.1 Trẻ em" (nhiều cấp, KHÔNG dấu chấm cuối, sau là chữ hoa)
 SECTION_NUMBER = re.compile(r"^\s*(?:[-*•+]\s*)?(?:(?:Điều|Chương|Mục|Phần|Khoản)\s+[\dIVXLC]+[.:]?\s*|\d{1,2}(?:\.\d{1,2})+\s+(?=[A-ZÀ-Ỹ]))")
 # dòng không phải nội dung: đánh dấu khối ảnh "[ẢNH: <sha1>.jpg]" (chữ số trong tên file), dòng bản quyền (được bỏ)
 SKIPPED_LINE = re.compile(r"^\s*\[/?ẢNH(:[^\]]*)?\]\s*$|©|bản quyền|copyright|all rights reserved", re.I)
+# D2 toàn bộ 28/11/2026 — mẫu báo nhầm chung trong 30 trang NEEDS_REVIEW:
+#  - dòng chỉ là tên file ảnh (alt = tên file: "4.jpeg", "638x444_huongdan-muave.jpg", "DSC00834.JPG");
+IMAGE_FILE_LINE = re.compile(r"^[\s\-*]*[^\s|]*(\s[^\s|]+){0,8}\.(png|jpe?g|gif|webp|svg)\s*$", re.I)
+#  - tên file sha1 của ảnh LLM chép từ dòng "[ẢNH: …]" vào nội dung ("Tên tệp hình ảnh: 1816d1…png");
+IMAGE_FILE_NAME = re.compile(r"\b[0-9a-f]{40}\.(png|jpe?g|gif|webp|avif)\b", re.I)
+#  - số mục nhiều cấp viết liền chữ ("5.2.1.Cá nhân…", "11.8.3.Bảo đảm…");
+#    (cả 1 cấp "1.Nhấp vào đây") — chèn khoảng trắng để luật số mục / nhãn danh sách xử lý như bản LLM viết tách
+GLUED_SECTION_NUMBER = re.compile(
+    r"^\s*(?:[-*•+]\s*)?(?:\d{1,2}(?:\.\d{1,2})*\.|\d{1,2}(?:\.\d{1,2})+)(?=[A-ZÀ-Ỹ])")
+#  - nhãn bước LLM đặt cho danh sách các bước ("Bước 1:") — số thứ tự, không phải số liệu.
+#    (có hoặc không dấu ":" — "Bước 6" làm tiêu đề mục / path)
+STEP_LABEL = re.compile(r"\bBước\s+\d{1,2}\b(?![.,]\d)\s*[:.]?", re.I)
 DATE_DMY = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b")
 DATE_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 TIME = re.compile(r"\b(\d{1,2})(?::|h)(\d{2})\b")
@@ -47,9 +59,12 @@ def numbers(text: str, keep_markers: bool = False) -> set[str]:
 
 
 def line_numbers(line: str, keep_markers: bool = False) -> set[str]:
-    if SKIPPED_LINE.search(line):
+    if SKIPPED_LINE.search(line) or IMAGE_FILE_LINE.match(line):
         return set()
+    line = IMAGE_FILE_NAME.sub(" ", line)
+    line = STEP_LABEL.sub(" ", line)
     line = QA_PREFIX.sub("", URL.sub(" ", line.lstrip("#").strip()))     # "Hỏi: 8.4. …" (formatter.enforce_faq)
+    line = GLUED_SECTION_NUMBER.sub(lambda match: match.group(0) + " ", line)
     if not keep_markers:
         line = LIST_MARKER.sub("", line)
         line = SECTION_NUMBER.sub("", line)
@@ -78,14 +93,17 @@ def normalize_number(raw: str) -> str:
     return str(int(digits)) if digits.isdigit() else raw
 
 
-def compare(source: str, doc: dict) -> NumberDiff:
+def compare(source: str, doc: dict, title: str = "") -> NumberDiff:
     """source: bản extract (đã chèn chữ ảnh); doc: JSON format (sections[path, text]). Không đối xứng (người dùng duyệt
     D2e 27/11/2026): THỪA = số của bản format không có trong MỌI số của extract (kể cả số thứ tự / số hiệu mục — "Sản phẩm
     68." hợp lệ vì extract có "68."); THIẾU = số NỘI DUNG của extract (đã bỏ số thứ tự / số mục) không còn trong format."""
-    every_source = numbers(source, keep_markers=True)
+    # title = tiêu đề kho (staging.title, đưa cho LLM ở dòng "TIÊU ĐỀ:") — số trong đó coi là có trong nguồn
+    # (người dùng duyệt 28/11/2026: skyjoy vietject-booking-terms-conditions)
+    every_source = numbers(source, keep_markers=True) | numbers(title, keep_markers=True)
     wanted = numbers(source)
     diff = NumberDiff()
-    produced: set[str] = set()
+    # số trong tiêu đề trang (dòng "# …" của extract) nằm ở doc["title"], không ở sections
+    produced: set[str] = numbers(doc.get("title") or "", keep_markers=True)
     for section in doc.get("sections") or []:
         path = " > ".join(section.get("path") or []) or "(đầu trang)"
         found = (numbers(section.get("text") or "", keep_markers=True)

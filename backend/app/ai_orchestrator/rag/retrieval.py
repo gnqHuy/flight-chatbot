@@ -40,6 +40,7 @@ from sqlmodel import Session, select
 
 from app.ai_orchestrator.rag.embeddings import aembed_query, arerank
 from app.ai_orchestrator.rag.kb_search import PROMO_CATEGORIES, hybrid_search
+from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME
 from app.core import config
 from app.core.constants import SUPPORTED_AIRLINES, ContextTag, now, now_str
 from app.database.database import engine
@@ -49,6 +50,7 @@ from app.services.data_pipeline.config import CHARS_PER_TOKEN
 logger = logging.getLogger(__name__)
 
 # ── chính sách ──
+V2_COLLECTION_PREFIX = "airline_kb_vi_v2"   # kho mới (E4): payload có content_hash, context_line
 POLICY_FALLBACK_CHUNKS = 2   # không chunk nào qua ngưỡng (nhiều hãng: không hãng nào) → vẫn đưa 2 chunk rerank cao nhất
 # mỗi nhánh dense / sparse của hybrid_search lấy ít nhất chừng này điểm trước khi gộp RRF (= mặc định cũ của kb_search)
 MIN_PREFETCH = 40
@@ -86,6 +88,7 @@ class RetrievalSettings:
     merge_contained: bool = False  # cùng URL + nội dung chứa nhau → giữ bản dài hơn (RAG_MERGE_CONTAINED)
     rerank_with_title: bool = False   # rerank chấm "<tiêu đề> > <mục>\n<nội dung>" (RAG_RERANK_WITH_TITLE) — xem rerank_document
     rel_threshold: float = 0.0    # giữ chunk có điểm rerank ≥ rel × điểm top-1 của nhóm hãng (RAG_REL_THRESHOLD); 0 = tắt
+    dedup_content_hash: bool = False  # sau rerank, cùng content_hash chỉ giữ bản điểm cao nhất (RAG_DEDUP_CONTENT_HASH)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -100,7 +103,16 @@ def settings_from_config() -> RetrievalSettings:
                              context_max_tokens=config.RAG_CONTEXT_MAX_TOKENS,
                              near_dup_ratio=config.RAG_NEAR_DUP_RATIO, min_chunk_words=config.RAG_MIN_CHUNK_WORDS,
                              merge_contained=config.RAG_MERGE_CONTAINED, rerank_with_title=config.RAG_RERANK_WITH_TITLE,
-                             rel_threshold=config.RAG_REL_THRESHOLD)
+                             rel_threshold=config.RAG_REL_THRESHOLD,
+                             dedup_content_hash=content_hash_dedup_enabled(config.RAG_DEDUP_CONTENT_HASH,
+                                                                           COLLECTION_NAME))
+
+
+def content_hash_dedup_enabled(flag: str, collection: str) -> bool:
+    """auto → bật cho kho v2 (payload có content_hash); "1" / "0" → bật / tắt."""
+    if flag == "auto":
+        return collection.startswith(V2_COLLECTION_PREFIX)
+    return flag == "1"
 
 
 def current_settings() -> RetrievalSettings:
@@ -265,6 +277,10 @@ def rerank_document(payload: dict, with_title: bool) -> str:
     with_title: "<tiêu đề> > <mục>\\n<nội dung>". Đo trên bộ eval dev 23/11/2026: chunk FAQ có câu hỏi nằm trong tên mục,
     phần text chỉ còn câu trả lời → rerank chỉ nội dung cho ~0.007 (rag-040, rag-049); kèm tiêu đề Hit@1 0.50 → 0.64."""
     text = payload.get("text") or ""
+    # kho v2 biến thể b / c (E4): câu ngữ cảnh đứng trước nội dung — chỉ cho embed / BM25 / rerank, LLM không thấy
+    context_line = payload.get("rerank_context")
+    if context_line:
+        text = f"{context_line}\n{text}"
     if not with_title:
         return text
     where = " > ".join(part for part in (payload.get("title"), payload.get("section")) if part)
@@ -382,6 +398,8 @@ def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: Retri
     tối đa top_k chunk. (max_per_url lớn, rel 0 → đúng như cũ: các chunk ≥ ngưỡng trong top_k vị trí đầu.)
     Không chunk nào qua ngưỡng: fallback → POLICY_FALLBACK_CHUNKS chunk đầu (trong số còn lại sau ngưỡng tương đối);
     không fallback → []. `ranked` là của 1 nhóm hãng → ngưỡng tương đối tính riêng từng hãng."""
+    if settings.dedup_content_hash:
+        ranked = drop_same_content_hash(unique, ranked)
     ranked = above_relative_threshold(ranked, settings.rel_threshold)
     chosen: list = []
     per_url: Counter = Counter()
@@ -396,6 +414,22 @@ def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: Retri
     if chosen or not fallback:
         return chosen
     return [unique[i] for i, _ in ranked[:POLICY_FALLBACK_CHUNKS]]
+
+
+def drop_same_content_hash(unique: list, ranked: list[tuple[int, float]]) -> list[tuple[int, float]]:
+    """Kho v2: 1 nội dung có thể nằm ở nhiều chunk (cùng đoạn ở trang khác tiêu đề — E3 không gộp, hoặc chunk luật
+    nạp cho từng hãng). `ranked` giảm dần → giữ lần gặp đầu (điểm rerank cao nhất) của mỗi content_hash. Chunk không
+    có content_hash (kho v1) luôn giữ."""
+    seen: set[str] = set()
+    kept = []
+    for index, score in ranked:
+        content_hash = (unique[index].payload or {}).get("content_hash")
+        if content_hash and content_hash in seen:
+            continue
+        if content_hash:
+            seen.add(content_hash)
+        kept.append((index, score))
+    return kept
 
 
 def above_relative_threshold(ranked: list[tuple[int, float]], rel_threshold: float) -> list[tuple[int, float]]:

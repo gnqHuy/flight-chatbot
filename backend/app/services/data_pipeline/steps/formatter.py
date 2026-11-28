@@ -71,6 +71,8 @@ PLACEHOLDER = re.compile(r"^\W*(nội dung không có|không có (thông tin|n�
 # dòng "###" là câu hỏi: kết thúc "?" hoặc cụm hỏi tiếng Việt ("Hành trình nối chuyến là gì")
 QUESTION = re.compile(r"\?$|\b(là gì|bao nhiêu|như thế nào|thế nào|ra sao|không|chưa|ở đâu|khi nào|bao lâu|bao xa|"
                       r"làm sao|tại sao|vì sao|mấy|nào)\s*$", re.I)
+# LLM chép tên file ảnh (sha1) từ dòng "[ẢNH: …]" thành 1 ý ("Tên tệp hình ảnh: 1816d1…png") — D2 toàn bộ 28/11/2026
+IMAGE_FILE_NAME = re.compile(r"\b[0-9a-f]{40}\.(png|jpe?g|gif|webp|avif)\b", re.I)
 IMAGE_MARKER_LINE = re.compile(r"^\s*\[/?ẢNH(:[^\]]*)?\]\s*$")
 
 LlmCall = Callable[[type[BaseModel], str, str], Awaitable[tuple[BaseModel, int]]]
@@ -226,7 +228,7 @@ class Formatter:
 
     def _save_doc(self, staging: CrawlerStaging, doc: dict, tokens: int, now: datetime) -> None:
         source = staging.extracted_text or ""
-        validation = validate(source, doc)
+        validation = validate(source, doc, staging.title or "")
         empty = not doc.get("is_substantive", True) or not doc.get("sections")
         if empty:   # trang ngắn → bỏ; trang dài mà LLM bảo rỗng → soát tay, không bỏ âm thầm
             long_page = len(source) >= LLM_EMPTY_MAX_CHARS
@@ -301,7 +303,8 @@ def clean_doc(doc: dict) -> dict:
         path = [MARKDOWN_IN_PATH.sub("", part).strip() for part in section.get("path") or []]
         path = [part for part in path if part]
         fixed_paths += path != list(section.get("path") or [])
-        lines = [line for line in (section.get("text") or "").splitlines() if not IMAGE_MARKER_LINE.match(line)]
+        lines = [line for line in (section.get("text") or "").splitlines()
+                 if not IMAGE_MARKER_LINE.match(line) and not IMAGE_FILE_NAME.search(line)]
         text = "\n".join(lines).strip()
         if not text or PLACEHOLDER.match(text):
             dropped += 1
@@ -335,10 +338,10 @@ def _question_key(text: str) -> str:
     return re.sub(r"[\W_]+", " ", text.lower()).strip()
 
 
-def validate(source: str, doc: dict) -> dict:
+def validate(source: str, doc: dict, title: str = "") -> dict:
     """Kiểm tra sau format: tỉ lệ độ dài (nghi LLM tóm tắt / làm dở) + số liệu HAI CHIỀU (v6, steps/number_check —
     v5 đã bỏ vì so thô báo nhầm; v6 chuẩn hoá 1.000 / 1,000, ngày, giờ, bỏ số thứ tự mục). source: bản extract đã
-    chèn chữ ảnh."""
+    chèn chữ ảnh; title: staging.title (số trong tiêu đề kho không tính là thừa)."""
     out_text = "\n".join(section["text"] for section in doc.get("sections", []))
     ratio = round(len(out_text) / max(len(source), 1), 2)
     issues = []
@@ -348,7 +351,7 @@ def validate(source: str, doc: dict) -> dict:
     # link tài liệu bị LLM bỏ: chỉ ghi lại để soát (không chặn — link nằm ở phần menu/footer sót thì bỏ là đúng)
     links_dropped = sorted(set(DOC_URL.findall(source)) - set(DOC_URL.findall(out_text)))
     sections = doc.get("sections") or []
-    numbers = number_check.compare(source, doc)
+    numbers = number_check.compare(source, doc, title)
     if numbers.extra:
         issues.append("numbers_extra")
     if numbers.missing:

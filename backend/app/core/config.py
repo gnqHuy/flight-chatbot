@@ -72,6 +72,10 @@ RAG_NEAR_DUP_RATIO = float(get_env("RAG_NEAR_DUP_RATIO", default="0.9"))
 RAG_MIN_CHUNK_WORDS = int(get_env("RAG_MIN_CHUNK_WORDS", default="15"))
 # cùng trang (URL) + nội dung trùng / nằm trọn trong chunk khác → giữ 1 (bản dài hơn). 0 = tắt
 RAG_MERGE_CONTAINED = get_env("RAG_MERGE_CONTAINED", default="1").strip() == "1"
+# sau rerank: chunk cùng payload content_hash (kho v2 — scripts/kb/e3_dedup) chỉ giữ bản điểm cao nhất, trước luật tối đa
+# / trang và top_k. auto = bật khi collection là kho v2 (tên bắt đầu airline_kb_vi_v2); 1 = luôn bật; 0 = tắt.
+# Kho v1 không có content_hash → không đổi gì.
+RAG_DEDUP_CONTENT_HASH = get_env("RAG_DEDUP_CONTENT_HASH", default="auto").strip().lower()
 DUFFEL_ACCESS_TOKEN = get_env("DUFFEL_ACCESS_TOKEN", required=True)
 # Duffel trả giá bằng USD (đã kiểm tra 11/2026: SGN–BKK, HAN–DAD đều USD) → flight_parser đổi sang VND lúc parse, để
 # max_price (VNĐ, do extract ghi), thẻ vé và câu trả lời của bot cùng 1 đơn vị. Tỷ giá cố định (không gọi API tỷ giá).

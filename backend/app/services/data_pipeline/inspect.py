@@ -105,7 +105,7 @@ def review(staging: CrawlerStaging, url_row: CrawlerUrl) -> PageReview:
     source, doc = staging.extracted_text or "", staging.formatted or {}
     sections = doc.get("sections", [])
     output = "\n".join(section["text"] for section in sections)
-    validation = validate(source, doc)
+    validation = validate(source, doc, staging.title or "")
     saved = staging.validation or {}
     return PageReview(url=url_row.url, status=staging.status, saved_issues=saved.get("issues"),
                       issues=validation["issues"], prompt=saved.get("prompt"), src_len=len(source),

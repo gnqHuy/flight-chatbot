@@ -56,10 +56,10 @@ BOILERPLATE_LINES = [
     "- 1",                             # nút phân trang / chấm carousel (51 trang; "- 2", "Trang", "/ 1" chưa bỏ)
     "Mục lục",                         # nhãn mục lục đầu bài (25 trang)
 ]
-# Ép IMAGE_ONLY (đọc ảnh ở D2), người dùng duyệt 27/11/2026: bảng thuế / phí của nhóm D.O.T là ảnh
-# Thue-Phi-Phuthu.jpg; phần chữ gần trùng buy-tickets-other-products/fare-conditions/taxes-fee-charges-surcharges
-IMAGE_ONLY_REQUIRED = {"travel-information/DOT/taxes-fee-charges-surcharges": "bảng thuế / phí D.O.T là ảnh; chữ gần trùng "
-                                                                              "trang thuế, phí chung"}
+# Ép IMAGE_ONLY, người dùng duyệt 27/11/2026, sửa lý do 28/11/2026: phần chữ trùng
+# buy-tickets-other-products/fare-conditions/taxes-fee-charges-surcharges (đã FORMATTED, chi tiết ở 2 trang con);
+# ảnh Thue-Phi-Phuthu.jpg chỉ là banner (bộ lọc ảnh D2 chấm KHÔNG) — không phải bảng thuế / phí
+IMAGE_ONLY_REQUIRED = {"travel-information/DOT/taxes-fee-charges-surcharges": "trùng nội dung trang chính; ảnh là banner"}
 # Không IMAGE_ONLY dù ít chữ + ≥ 3 ảnh (người dùng duyệt 27/11/2026): trang về HUB như trước khi bỏ phân trang
 IMAGE_ONLY_EXCEPTIONS = {"vn/vi/ticket-purchase-contact": "4 ảnh là ảnh đại diện của thẻ link"}
 # Trung tâm trợ giúp: mỗi trang = bài của nó + "Câu hỏi thường gặp" gồm bài của các trang cùng chủ đề
