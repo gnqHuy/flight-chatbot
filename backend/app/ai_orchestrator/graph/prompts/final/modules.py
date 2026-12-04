@@ -28,7 +28,7 @@ Dạ, <trả lời trực tiếp câu hỏi> [<mã>].
 ### <chủ đề 2>
 - <ý> [<mã>]"""
 
-# sinh riêng từng hãng (graph/policy_by_airline): 1 lần gọi cho cả 2 hãng thì gpt-4.1-mini dồn ý cho hãng đầu rồi bỏ /
+# sinh riêng từng hãng (graph/policy_by_airline): 1 lần gọi cho cả 2 hãng thì LLM dồn ý cho hãng đầu rồi bỏ /
 # nói "chưa có thông tin" về hãng sau dù dữ liệu có (eval 23/11/2026, real-14). Code đặt câu dẫn + "### <Hãng>"; LLM chỉ
 # viết phần thân của 1 hãng. AIRLINE_PLACEHOLDER → tên hãng (compose.build_airline_prompt). Tiêu đề "###" LLM lỡ viết
 # trong phần thân thì code hạ thành "####" (dưới tiêu đề hãng).

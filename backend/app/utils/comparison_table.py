@@ -452,7 +452,7 @@ def _condition_step(label: str, lower: dict | None, higher: dict | None) -> str 
     if not lower or not higher:
         return None
     # viết theo hạng ĐANG XÉT + ngoặc cho hạng dưới (như "đổi vé miễn phí (hạng dưới có phí)") — dạng mũi tên
-    # "không được → được" bị gpt-4.1-mini đọc ngược thành "không được hoàn vé" (eval 23/11/2026, an-fares)
+    # "không được → được" bị LLM đọc ngược thành "không được hoàn vé" (eval 23/11/2026, an-fares)
     if lower["allowed"] != higher["allowed"]:
         return f"được {label} (hạng dưới không được)" if higher["allowed"] else f"không được {label} (hạng dưới được)"
     if not higher["allowed"]:

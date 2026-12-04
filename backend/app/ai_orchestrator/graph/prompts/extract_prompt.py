@@ -2,7 +2,7 @@
 app/ai_orchestrator/graph/prompts/extract_prompt.py — prompt bóc tách intent (phiên bản extract-v4).
 
 Nguồn: doc "Hướng dẫn gán nhãn extract_intent". Sửa quy tắc ở doc trước, rồi cập nhật 2 prompt dưới đây.
-  EXTRACT_PROMPT_MINI  model OpenAI CHAT_MODEL (gpt-4.1-mini từ 27/11/2026; dự phòng của model local): đủ quy tắc + bảng
+  EXTRACT_PROMPT_MINI  model OpenAI CHAT_MODEL (gpt-5.6-luna; dự phòng của model local): đủ quy tắc + bảng
                        sân bay + ví dụ.
   EXTRACT_PROMPT_FT    Qwen đã finetune: chỉ phần cốt lõi. PHẢI giống hệt prompt dùng lúc train.
   USER_TEMPLATE        phần user, giống nhau cho mọi model, lúc train / test / chạy thật.
@@ -13,8 +13,9 @@ Dựng tin nhắn trực tiếp: [SystemMessage(EXTRACT_PROMPT_...), HumanMessag
 
 # v3 = bản thử 16/11/2026, kết quả kém → bỏ (không dùng lại tên: data/eval/out/v3_* còn kết quả cũ).
 # v4 (25/11/2026): query_context viết lại có dấu khi khách gõ không dấu — tìm kho tri thức bằng câu không dấu gần như
-# không ra (Recall@10 0.08 so với 0.75, eval oracle dev 24/11/2026). Đổi cả EXTRACT_PROMPT_FT: model local phải train
-# lại bằng data/finetune/5_final (ft-v2); model ft-v1 train với prompt cũ (scripts/eval/prompts/v2_extract_prompt.py)
+# không ra (Recall@10 0.08 so với 0.75, eval oracle dev 24/11/2026). Đổi cả EXTRACT_PROMPT_FT: model local train lại
+# bằng prompt này — ft-v2 (data/finetune/5_final), rồi ft-v3 (6_final, đang dùng từ 28/11/2026; cùng prompt FT).
+# Model ft-v1 train với prompt cũ (scripts/eval/prompts/v2_extract_prompt.py)
 PROMPT_VERSION = "extract-v4"
 
 USER_TEMPLATE = (

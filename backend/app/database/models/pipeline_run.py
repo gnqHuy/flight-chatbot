@@ -81,5 +81,5 @@ class PipelineWorker(SQLModel, table=True):
     id: str = Field(primary_key=True)                            # "<máy>:<pid>"
     started_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))
     heartbeat_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))
-    current_run_id: Optional[str] = None
+    current_run_id: Optional[str] = Field(default=None, foreign_key="pipeline_runs.id", ondelete="SET NULL")
     stopped_at: Optional[datetime] = Field(default=None, sa_column=Column(TIMESTAMP(timezone=True), nullable=True))

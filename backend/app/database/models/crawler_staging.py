@@ -24,7 +24,9 @@ class CrawlerStaging(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     url_id: int = Field(sa_column=Column(Integer, ForeignKey("crawler_urls.id", ondelete="CASCADE"),
                                          unique=True, nullable=False))
-    pipeline_run_id: Optional[str] = Field(default=None, index=True, max_length=36)
+    # lần chạy pipeline ghi dòng này gần nhất (script gọi thẳng bước pipeline truyền run_id None → giữ giá trị cũ)
+    pipeline_run_id: Optional[str] = Field(default=None, index=True, max_length=36, foreign_key="pipeline_runs.id",
+                                           ondelete="SET NULL")
 
     status: str = Field(default="FETCHED", max_length=20, index=True)      # StageStatus
     skip_reason: Optional[str] = Field(default=None, max_length=30)        # SkipReason

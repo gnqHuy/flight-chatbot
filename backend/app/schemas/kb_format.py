@@ -50,7 +50,7 @@ class PageDoc(BaseModel):
 
 
 class PromoPageDoc(BaseModel):
-    """Trang khuyến mãi. `promo` BẮT BUỘC (không Optional) và đứng TRƯỚC sections: khi được phép null, gpt-4o-mini
+    """Trang khuyến mãi. `promo` BẮT BUỘC (không Optional) và đứng TRƯỚC sections: khi được phép null, model
     trả null cho hầu hết ưu đãi thanh toán / đối tác (VN 11/2026: 28/34 trang) dù trang ghi rõ mức hoàn, đầu BIN…"""
     title: str
     summary: str = Field(description="1–2 câu (≤ 40 từ): trang nói về gì, của hãng nào")

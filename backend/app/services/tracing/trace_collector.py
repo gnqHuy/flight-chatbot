@@ -10,24 +10,20 @@ Node muốn ghi thêm thông tin (vd chunk đã truy xuất) thì trả về kho
 LangGraph bỏ qua khoá không có trong state (đã kiểm chứng), nhưng sự kiện on_chain_end vẫn chứa nó.
 """
 import logging
-import os
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
 from langgraph.errors import GraphRecursionError
 
+from app.core import llm_models
 from app.core.constants import ContextTag
 from app.services.tracing import step_timer
 
 logger = logging.getLogger(__name__)
 
-# Giá USD / 1 triệu token (input, output). KIỂM TRA LẠI trên trang giá OpenAI trước khi báo cáo số liệu.
-PRICES = {
-    "gpt-4o-mini": (float(os.getenv("PRICE_4O_MINI_IN", "0.15")), float(os.getenv("PRICE_4O_MINI_OUT", "0.60"))),
-    "gpt-4o": (float(os.getenv("PRICE_4O_IN", "2.50")), float(os.getenv("PRICE_4O_OUT", "10.00"))),
-    "gpt-4.1-mini": (float(os.getenv("PRICE_41_MINI_IN", "0.40")), float(os.getenv("PRICE_41_MINI_OUT", "1.60"))),
-}
+# giá USD / 1 triệu token: core/llm_models.MODEL_PRICES (1 nguồn chung, 29/11/2026 — bảng cũ ở đây thiếu gpt-5.6 / gpt-6
+# → cost_usd = 0). KIỂM TRA LẠI trên trang giá OpenAI trước khi báo cáo số liệu.
 
 
 @dataclass
@@ -67,9 +63,7 @@ def _add_usage(trace: TurnTrace, ev: dict) -> None:
     trace.tokens_in += tin
     trace.tokens_out += tout
     model = (ev.get("metadata") or {}).get("ls_model_name", "")
-    price = next((p for name, p in sorted(PRICES.items(), key=lambda x: -len(x[0])) if model.startswith(name)), None)
-    if price:
-        trace.cost_usd += tin / 1e6 * price[0] + tout / 1e6 * price[1]
+    trace.cost_usd += llm_models.cost_usd(model, tin, tout)
 
 
 async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnTrace]:

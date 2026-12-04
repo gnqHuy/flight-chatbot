@@ -11,8 +11,8 @@ from dataclasses import asdict
 from app.ai_orchestrator.graph.nodes import final_response_node
 from app.ai_orchestrator.rag import retrieval
 from app.ai_orchestrator.rag.kb_search import POLICY_CATEGORIES, detect_scope
+from app.core import llm_models
 from app.core.config import FINAL_MODEL
-from app.services.tracing.trace_collector import PRICES
 
 SCOPE_AUTO = "auto"        # như node: tự đoán nội địa / quốc tế từ câu hỏi
 SCOPE_NONE = "none"        # không lọc phạm vi
@@ -69,11 +69,8 @@ def token_usage(message) -> tuple[int, int]:
 
 
 def token_cost(tokens_in: int, tokens_out: int) -> float:
-    # tên model dài nhất khớp trước (gpt-4o-mini trước gpt-4o), giống trace_collector
-    price = next((p for name, p in sorted(PRICES.items(), key=lambda x: -len(x[0])) if FINAL_MODEL.startswith(name)), None)
-    if not price:
-        return 0.0
-    return tokens_in / 1e6 * price[0] + tokens_out / 1e6 * price[1]
+    # cùng bảng giá + cách khớp tên (dài nhất trước) với trace_collector — core/llm_models
+    return llm_models.cost_usd(FINAL_MODEL, tokens_in, tokens_out)
 
 
 def _ms_since(started: float) -> int:

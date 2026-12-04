@@ -31,9 +31,12 @@ class ChatTurnLog(SQLModel, table=True):
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    message_id: Optional[uuid.UUID] = Field(default=None, index=True)       # tin nhắn trả lời của bot
-    conversation_id: uuid.UUID = Field(index=True)
-    user_id: Optional[uuid.UUID] = Field(default=None, index=True)
+    # khoá ngoại (thêm 04/12/2026 — trước đó chỉ có index, ERD không thấy liên kết). Xoá cuộc chat hiện là xoá MỀM
+    # (is_active = False) → CASCADE / SET NULL chỉ tác dụng khi xoá cứng / dọn dữ liệu
+    message_id: Optional[uuid.UUID] = Field(default=None, index=True, foreign_key="messages.id",
+                                            ondelete="SET NULL")                   # tin nhắn trả lời của bot
+    conversation_id: uuid.UUID = Field(index=True, foreign_key="conversations.id", ondelete="CASCADE")
+    user_id: Optional[uuid.UUID] = Field(default=None, index=True, foreign_key="users.id", ondelete="SET NULL")
     created_at: datetime = _ts(index=True)
 
     user_message: str = Field(sa_column=Column(Text, nullable=False))
@@ -61,8 +64,8 @@ class MessageFeedback(SQLModel, table=True):
     __table_args__ = (UniqueConstraint("message_id", "user_id", name="uq_feedback_message_user"),)
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    message_id: uuid.UUID = Field(index=True)
-    user_id: uuid.UUID = Field(index=True)
+    message_id: uuid.UUID = Field(index=True, foreign_key="messages.id", ondelete="CASCADE")
+    user_id: uuid.UUID = Field(index=True, foreign_key="users.id", ondelete="CASCADE")
     rating: int                                   # +1 / -1
     comment: Optional[str] = Field(default=None, sa_column=Column(Text))
     created_at: datetime = _ts(index=True)
@@ -74,7 +77,8 @@ class AuditLog(SQLModel, table=True):
     __tablename__ = "audit_logs"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(index=True)
+    # không CASCADE: nhật ký thao tác phải còn khi user bị xoá → chặn xoá cứng user còn nhật ký
+    user_id: uuid.UUID = Field(index=True, foreign_key="users.id")
     action: str = Field(index=True)          # "staging.approve", "pipeline.run", "promotion.update", "pii.reveal"
     target: Optional[str] = None             # id / url bị tác động
     detail: dict = _json(dict)

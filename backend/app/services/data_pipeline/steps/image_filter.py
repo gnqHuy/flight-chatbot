@@ -17,6 +17,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+# is_reasoning_model ở core (dùng chung với llm_setup, 29/11/2026); giữ tên ở đây vì formatter, scripts/kb/e2_context,
+# e6_judge import từ module này
+from app.core.llm_models import is_reasoning_model
 from app.services.data_pipeline.config import KB_DIR
 
 MIN_OCR_CHARS = 15                   # người dùng chọn: dưới ngần này ký tự chữ / số Tesseract đọc được → ảnh không có chữ
@@ -75,15 +78,10 @@ def classify(file: str, client, model: str) -> FilterResult:
     return result
 
 
-def is_reasoning_model(model: str) -> bool:
-    """Dòng gpt-5* / gpt-6* / o*: KHÔNG nhận temperature (API trả 400 — đã thử 27/11/2026 với gpt-5.6-luna/terra,
-    gpt-6-luna, gpt-6.1-terra), có reasoning_effort (thấp nhất "none"; "minimal" bị từ chối)."""
-    return model.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
-
-
 def request_options(model: str, max_tokens: int = FILTER_MAX_TOKENS) -> dict:
     """Tham số gọi theo dòng model: suy luận → reasoning_effort thấp nhất + max_completion_tokens (gồm token suy luận,
-    để dư); còn lại → temperature 0 + max_tokens."""
+    để dư), không gửi temperature (lọc ảnh D2 chạy như vậy — giữ nguyên; effort "none" + temperature 0 API cũng nhận,
+    effort khác "none" + temperature 0 → 400 — đo 29/11/2026, core/llm_models); còn lại → temperature 0 + max_tokens."""
     if is_reasoning_model(model):
         return {"model": model, "reasoning_effort": REASONING_EFFORT,
                 "max_completion_tokens": max(max_tokens, REASONING_MAX_TOKENS)}

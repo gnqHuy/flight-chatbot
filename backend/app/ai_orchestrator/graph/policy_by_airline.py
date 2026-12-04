@@ -4,7 +4,7 @@ policy_by_airline — sinh câu trả lời chính sách RIÊNG từng hãng (fi
 Khi nào (split_by_airline): lượt CHỈ có phần chính sách (± [THÔNG TIN CHUYẾN KHÁCH HỎI]), context nói về ≥ 2 hãng (mục
 "▶ HÃNG" + hãng "Không tìm thấy dữ liệu"), ít nhất 1 hãng có dữ liệu, khách KHÔNG hỏi so sánh (so sánh → 1 lần gọi như
 cũ: module POLICY lập bảng, cần thấy cả 2 hãng cùng lúc) và KHÔNG hỏi đích danh đúng 1 hãng (→ như cũ, không thêm mục
-hãng kia). Vì sao: 1 lần gọi cho cả 2 hãng thì gpt-4.1-mini dồn ý cho hãng đầu rồi bỏ / nói "chưa có thông tin" về hãng
+hãng kia). Vì sao: 1 lần gọi cho cả 2 hãng thì LLM dồn ý cho hãng đầu rồi bỏ / nói "chưa có thông tin" về hãng
 sau dù dữ liệu có (eval 23/11/2026, real-14); hãng thiếu dữ liệu để LLM tự viết thì lời lẽ lộn xộn ("Không tìm thấy dữ
 liệu về …", "Hãng không có thông tin về dịch vụ này cho Vietjet" — health-clearance).
 final_response_node gọi LLM SONG SONG mỗi hãng có dữ liệu 1 lần (prompt: compose.build_airline_prompt) rồi assemble():

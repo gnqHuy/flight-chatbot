@@ -2,7 +2,7 @@
 reply_cleanup — dọn phần LLM viết (final-v2) trước khi gắn link nguồn: bỏ đoạn kết là câu hỏi / lời mời chung chung.
 
 Gọi từ final_response_node.compose_reply (chỉ final-v2) và services/admin/playground (cùng hậu xử lý). Không đọc / ghi
-state hay DB. Base prompt đã cấm câu kết chung chung nhưng gpt-4.1-mini vẫn viết ở ~3/8 câu trả lời chính sách
+state hay DB. Base prompt đã cấm câu kết chung chung nhưng LLM vẫn viết ở ~3/8 câu trả lời chính sách
 (eval 23/11/2026: "Bạn bay hãng nào … mình sẽ tư vấn cụ thể hơn nhé!") → code bỏ, nhưng CHẶT: chỉ đoạn cuối, chỉ khi
 là câu hỏi / lời mời, không có số / mã đoạn / link, không phải tiêu đề / gạch đầu dòng (mục "### Lưu ý" giữ nguyên).
 """

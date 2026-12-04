@@ -4,7 +4,7 @@ D2a — đọc chữ trong ảnh nội dung (trang IMAGE_ONLY + ảnh của tran
 Thứ tự cho 1 ảnh:
   1. alt đủ nghĩa (có số, hoặc ≥ 8 từ — giống bản chép chữ; không phải tên file / slug / "icon", "banner"…) → dùng alt,
      không gọi LLM. Alt mô tả ngắn ("Bản đồ khu vực làm thủ tục") vẫn đọc ảnh: ảnh có thể chứa bảng alt không chép;
-  2. không thì gpt-4.1-mini (temperature 0) CHÉP NGUYÊN VĂN chữ trong ảnh: bảng → bảng Markdown, không sửa chữ, không
+  2. không thì VISION_MODEL (gpt-5.6-terra, effort thấp nhất) CHÉP NGUYÊN VĂN chữ trong ảnh: bảng → bảng Markdown, không sửa chữ, không
      tóm tắt, không thêm; ảnh trang trí / không chữ → "KHÔNG CÓ CHỮ" (bỏ).
 Khử trùng + cache theo nội dung ảnh: file ảnh đã mang tên sha1 nội dung ({KB_DIR}/raw/images/<sha1>.<ext>, storage.py)
 → kết quả lưu {KB_DIR}/raw/images_text/<sha1>.md; ảnh trùng ở nhiều trang chỉ đọc 1 lần, chạy lại không trả tiền 2 lần.
@@ -30,9 +30,9 @@ from app.services.data_pipeline.config import KB_DIR
 MONEY_RANGE_SPLIT = re.compile(r"(\d[\d.,]*)\s*-\s*(\d[\d.,]*)\s+([.,]000)\s*(VND|VNĐ|đ)\b")
 MONEY_SPLIT = re.compile(r"(\d[\d.,]*)\s+([.,]000)(?=\s*(VND|VNĐ|đ)\b)")
 
-# chép chi tiết: D2a dùng gpt-4.1-mini; mục 3b chọn gpt-4.1 (detail high). Đặt VISION_MODEL trên dòng lệnh — .env có
-# biến cùng tên (giá trị cũ, không dùng ở đâu khác) nhưng load_dotenv không ghi đè biến đã đặt
-VISION_MODEL = os.getenv("VISION_MODEL", "gpt-4.1")
+# chép chi tiết (detail high): gpt-5.6-terra — model chép kho v2 (D2 27/11/2026). Đặt VISION_MODEL trong .env hoặc trên
+# dòng lệnh (load_dotenv không ghi đè biến đã đặt)
+VISION_MODEL = os.getenv("VISION_MODEL", "gpt-5.6-terra")
 LLM_MAX_TIER = 2                     # tầng 3–4: chỉ alt, không gọi LLM (D2c)
 MAX_OUTPUT_TOKENS = 16000             # bảng dài (Quy tắc bảo hiểm VJ) — 4000 bị cắt ở D2e
 NO_TEXT = "KHÔNG CÓ CHỮ"

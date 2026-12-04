@@ -18,20 +18,30 @@ def get_env(name: str, default: str | None = None, required: bool = False) -> st
 
 
 OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
-# model OpenAI của bước tách ý (extract_intent: chính, hoặc dự phòng khi model local lỗi). gpt-4o-mini → gpt-4.1-mini
-# 27/11/2026 (golden_test, prompt extract-v4): frame EM 0.665 → 0.820, state EM 0.895 → 0.955, latency TB 1,47 → 1,37 s;
-# đổi lại: topic_ok 0.656 → 0.469, thêm dấu query_context 0.749 → 0.424 (hay chép nguyên văn câu không dấu)
-CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-4.1-mini")
+# model OpenAI của bước tách ý (extract_intent: chính, hoặc dự phòng khi model local lỗi). gpt-5.6-luna 29/11/2026
+# (val_eval 450 câu, extract-v4, function_calling, effort "none"): state EM 0.924, frame EM 0.880, entity F1 0.957, thêm
+# dấu (EM) 0.720, latency p90 1,71 s (max 5,2 s < timeout 20 s). gpt-6-luna loại: entity precision 0.18 (điền ~13 trường
+# thừa / câu)
+CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-5.6-luna")
 # model soạn câu trả lời cuối (final_response_node, playground). Tách khỏi CHAT_MODEL (extract) để thử model mạnh hơn cho
-# phần chính sách mà không đổi bước tách ý; eval_final --model ghi đè cho từng lần chạy
-FINAL_MODEL = get_env("FINAL_MODEL", default="gpt-4.1-mini")
+# phần chính sách mà không đổi bước tách ý; eval_final --model ghi đè cho từng lần chạy.
+# gpt-5.6-luna 29/11/2026 (eval_final final-v2, 4 lượt / model): coverage 0.963 cả 4 lượt, latency p90 ca LLM 2,8 s,
+# chi phí / lượt 59 ca $0.025; gpt-6-luna rẻ nhất nhưng coverage 0.898–0.926
+FINAL_MODEL = get_env("FINAL_MODEL", default="gpt-5.6-luna")
 # temperature của model soạn câu trả lời cuối (llm_setup.chat_model). 0 = ổn định nhất giữa các lần hỏi giống nhau — eval
 # 2 lần liên tiếp vẫn lệch ý (health-clearance mất mốc 07 / 14 ngày ở lần 2, 23/11/2026) nên giữ 0, chỉ đổi khi thử nghiệm
 FINAL_TEMPERATURE = float(get_env("FINAL_TEMPERATURE", default="0"))
+# mức suy luận khi model là dòng suy luận (gpt-5* / gpt-6* / o* — core/llm_models.is_reasoning_model): llm_setup truyền
+# reasoning_effort, temperature chỉ khi effort "none" (effort khác → API chỉ nhận temperature mặc định 1 — đo 29/11/2026).
+# "none" = thấp nhất ("minimal" bị từ chối, 27/11/2026).
+# FINAL_*: final_response (chat_model) + llm_as_judge; EXTRACT_*: extract_llm (đường OpenAI của tách ý) + llm
+FINAL_REASONING_EFFORT = get_env("FINAL_REASONING_EFFORT", default="none").strip().lower()
+EXTRACT_REASONING_EFFORT = get_env("EXTRACT_REASONING_EFFORT", default="none").strip().lower()
 # 1 → final_response_node log (INFO) đủ input gửi LLM mỗi lượt: context, known_info, history (không cắt). chat_turn_logs
 # chỉ lưu final_context = node_results đã cắt, thiếu ghi chú giao diện / known_info / history. Mặc định tắt (log dài).
 DEBUG_FINAL_PROMPT = get_env("DEBUG_FINAL_PROMPT", default="0").strip() == "1"
-JUDGE_MODEL = get_env("JUDGE_MODEL", default="gpt-4o")
+# giám khảo (llm_setup.llm_as_judge, eval_final faithful): gpt-5.6-terra (người dùng chọn 29/11/2026)
+JUDGE_MODEL = get_env("JUDGE_MODEL", default="gpt-5.6-terra")
 
 # ── model extract_intent (ai_orchestrator/llm/local_extract.py) ──
 # llamacpp = Qwen finetune chạy local bằng llama-server, lỗi → fallback CHAT_MODEL; openai = chỉ CHAT_MODEL (mặc định,

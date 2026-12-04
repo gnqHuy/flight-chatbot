@@ -5,7 +5,7 @@ So với PolicyLLMFormatter cũ (markdown tự do, cả trang 1 lần gọi, kh�
   - JSON có schema: title, summary, scope (nội địa/quốc tế), effective_date, valid_until, sections[{path,text}]
     → ranh giới chunk chính xác + metadata lọc được ở Qdrant; trang khuyến mãi có thêm khối `promo`.
   - Bullet TỰ ĐỦ NGỮ CẢNH ("Hạng Economy Smart, chặng nội địa: 7 kg") — chunk tách khỏi bảng vẫn đúng nghĩa.
-  - Trang dài chia theo tiêu đề trước khi gọi (gpt-4o-mini chỉ trả ~16k token → bản cũ bị cắt cụt im lặng).
+  - Trang dài chia theo tiêu đề trước khi gọi (đầu ra của model có giới hạn token → trang dài gọi 1 lần bị cắt cụt im lặng).
   - Kiểm tra: tỉ lệ độ dài bất thường / LLM bảo trang dài là rỗng → NEEDS_REVIEW (kết quả quá ngắn thì tự format
     lại với phần nhỏ hơn trước).
   - Chạy song song có giới hạn (semaphore), ChatOpenAI tự retry khi gặp 429.
@@ -181,7 +181,7 @@ class Formatter:
         doc, tokens = await self._format_parts(source, system, head, is_promo, FORMAT_PART_CHARS)
         doc = enforce_faq(clean_doc(doc, source), source)
         limit = FORMAT_PART_CHARS
-        # gpt-4o-mini hay "lười" với trang dài nhiều mục: trả vài section rồi dừng → kết quả quá ngắn.
+        # model hay "lười" với trang dài nhiều mục: trả vài section rồi dừng → kết quả quá ngắn.
         # Gọi lại với phần nhỏ hơn (mỗi lần ít việc hơn), giữ bản dài hơn.
         out_len = _sections_length(doc)
         if len(source) >= FORMAT_RETRY_MIN_CHARS and out_len < LENGTH_RATIO_RANGE[0] * len(source):
@@ -280,7 +280,9 @@ def openai_call(model: str | None = None, usage_log: list | None = None) -> LlmC
 
     from app.services.data_pipeline.steps.image_filter import REASONING_EFFORT, is_reasoning_model
     model = model or FORMAT_MODEL
-    if is_reasoning_model(model):            # gpt-5.6 / gpt-6: không nhận temperature → mức suy luận thấp nhất
+    # gpt-5.6 / gpt-6: temperature chỉ nhận khi effort "none" (core/llm_models) — format D2 không gửi temperature,
+    # mức suy luận thấp nhất
+    if is_reasoning_model(model):
         llm = ChatOpenAI(model=model, reasoning_effort=REASONING_EFFORT, max_retries=LLM_MAX_RETRIES,
                          timeout=LLM_TIMEOUT_S)
     else:
@@ -344,7 +346,7 @@ def clean_doc(doc: dict, source: str | None = None) -> dict:
 
 def enforce_faq(doc: dict, source: str) -> dict:
     """Luật FAQ ("### câu hỏi" → text "Hỏi: … / Đáp: …"; chunker._is_faq dựa vào đây) do CODE bảo đảm: chạy thử D2
-    27/11/2026 — gpt-4.1-mini tách đúng mỗi câu hỏi 1 section (path = câu hỏi) nhưng 0/35 section viết dạng Hỏi/Đáp.
+    27/11/2026 — model tách đúng mỗi câu hỏi 1 section (path = câu hỏi) nhưng 0/35 section viết dạng Hỏi/Đáp.
     Section có path cuối trùng 1 dòng "### câu hỏi" của bản extract (bỏ dấu câu, chữ thường) → đổi text. Chỉ dòng là
     CÂU HỎI (QUESTION): "###" của VN còn là tiêu đề mục thường ("### Điều kiện giá vé chung", "### Taxi")."""
     questions = {_question_key(line[4:]): line[4:].strip() for line in source.splitlines()

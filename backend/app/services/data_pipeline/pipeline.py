@@ -34,8 +34,10 @@ V2_COLLECTION_PREFIX = "airline_kb_vi_v2"
 GUARDED_STAGES = {"chunk", "index"}
 PROMO_CATEGORY = "promotion"
 
-# Ước tính chi phí ghi vào pipeline_runs: gpt-4o-mini ~0.15–0.6 USD/1M token (vào/ra) → lấy 0.3
-LLM_USD_PER_MILLION_TOKENS = 0.3
+# Ước tính chi phí ghi vào pipeline_runs (chỉ có TỔNG token): gpt-5.6-luna 0,20 / 1,20 USD/1M token (vào/ra), format
+# ~77 % token là đầu vào (d2_full 27/11/2026: 5,71 M vào / 7,43 M tổng) → 0,20 × 0,77 + 1,20 × 0,23 ≈ 0,43
+# (đợt đó: 7,43 M × 0,43 ≈ 3,19 USD, chi phí thật 3,20 USD)
+LLM_USD_PER_MILLION_TOKENS = 0.43
 
 __all__ = ["STAGES", "PROMO_STAGES", "PipelineOptions", "RunResult", "run_stage_list", "run_promo"]
 

@@ -1,9 +1,10 @@
 """
 app/ai_orchestrator/graph/question_text.py — câu TÌM và dòng "CÂU HỎI:" của node policy / khuyến mãi (dùng chung 2 node).
 
-Từ extract-v4 / ft-v2, khách gõ không dấu thì model viết lại query_context có dấu: dùng thẳng để TÌM (embed, BM25, rerank
-không khớp được chữ bỏ dấu). Dòng "CÂU HỎI:" của context (final response đọc) giữ CÂU GỐC khách gõ — bản viết lại có thể
-sai dấu / đổi từ. Cả 2 đều có topic_keyword phía trước nếu có: "<topic_keyword>. <câu>".
+Từ extract-v4 (model local ft-v2 trở đi, đang dùng ft-v3), khách gõ không dấu thì model viết lại query_context có dấu:
+dùng thẳng để TÌM (embed, BM25, rerank không khớp được chữ bỏ dấu). Dòng "CÂU HỎI:" của context (final response đọc)
+giữ CÂU GỐC khách gõ — bản viết lại có thể sai dấu / đổi từ. Cả 2 đều có topic_keyword phía trước nếu có:
+"<topic_keyword>. <câu>".
 Hàm thuần: đọc task + state, không ghi gì.
 """
 import re
