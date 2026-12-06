@@ -64,6 +64,11 @@ def _target_airlines(task, state: ChatState) -> list[str]:
     return airlines or list(SUPPORTED_AIRLINES)
 
 
+# tên công khai: services/chat_stream hiện dòng trạng thái "Đang tra cứu … VN, VJ" đúng hãng node tìm
+target_airlines = _target_airlines
+current_task = _current_task
+
+
 # câu TÌM / dòng "CÂU HỎI:" (graph/question_text — dùng chung với node khuyến mãi); giữ tên cũ vì script eval gọi build_query
 build_query = question_text.search_query
 build_question = question_text.question_line

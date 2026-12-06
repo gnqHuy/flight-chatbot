@@ -16,9 +16,13 @@ Generative UI (đợt A-1):
   - submit_ui_action: form khách điền (chọn sân bay, ngày bay, tuổi trẻ em) → ghi thẳng vào search_filters + Task SEARCH_FLIGHT,
     chạy graph KHÔNG qua extract LLM (cùng đường với resume_message: _run_structured).
   - Mọi action lưu kèm id + submitted (form đã gửi được khoá, tải lại lịch sử dựng lại đúng trạng thái).
+
+Streaming (/messages/stream — services/chat_stream.py): process_message(on_event=…) chuyển từng sự kiện astream_events
+ra ngoài; lượt chạy, lưu tin nhắn, ghi chat_turn_logs Y HỆT endpoint thường. check_access: kiểm quyền trước khi mở stream.
 """
 import logging
 import uuid
+from collections.abc import Callable
 
 from app.core.enums import ChatIntent, ChatRole
 from app.repositories.conversation_repo import ConversationRepository
@@ -51,7 +55,8 @@ class ChatService:
         self.message_repo = message_repo
 
     async def process_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None,
-                              user_message: str, ui_context: dict | None = None) -> dict:
+                              user_message: str, ui_context: dict | None = None,
+                              on_event: Callable[[dict], None] | None = None) -> dict:
         title_snippet = (user_message or "").strip()[:60] or "New Chat"
         self._ensure_conversation(conversation_id, user_id, initial_title=title_snippet)
         self.message_repo.create(conversation_id=conversation_id, role=ChatRole.USER, content=user_message)
@@ -70,7 +75,13 @@ class ChatService:
             inputs["current_search_id"] = ui_context["active_search_id"]
         if ui_context and ui_context.get("active_filters") is not None:
             inputs["search_filters"] = ui_submission.active_filters_update(ui_context["active_filters"])
-        return await self._run(conversation_id, inputs, user_id)
+        return await self._run(conversation_id, inputs, user_id, on_event)
+
+    def check_access(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None) -> None:
+        """Cùng điều kiện quyền với process_message (hội thoại của tài khoản khác → PermissionError), không tạo / sửa gì."""
+        convo = self.conversation_repo.get_by_id(conversation_id)
+        if convo is not None and convo.user_id is not None and convo.user_id != user_id:
+            raise PermissionError("Không có quyền truy cập conversation này")
 
     async def resume_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None,
                              selected_flight_ids: list[str]) -> dict:
@@ -121,9 +132,13 @@ class ChatService:
         snapshot = await self.graph.aget_state(config)
         return dict((snapshot.values or {}).get("search_filters") or {}) if snapshot else {}
 
-    async def _run(self, conversation_id: uuid.UUID, inputs: dict, user_id: uuid.UUID | None) -> dict:
+    async def _run(self, conversation_id: uuid.UUID, inputs: dict, user_id: uuid.UUID | None,
+                   on_event: Callable[[dict], None] | None = None) -> dict:
         config = {"configurable": {"thread_id": str(conversation_id)}, "recursion_limit": RECURSION_LIMIT}
-        final_state, trace = await run_with_trace(self.graph, inputs, config)
+        if on_event is None:
+            final_state, trace = await run_with_trace(self.graph, inputs, config)
+        else:
+            final_state, trace = await run_with_trace(self.graph, inputs, config, on_event=on_event)
         response = self._format_and_save_response(conversation_id, final_state)
         log_turn(conversation_id=conversation_id, user_id=user_id,
                  message_id=uuid.UUID(response["message_id"]), user_message=inputs.get("user_message", ""),

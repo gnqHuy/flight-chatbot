@@ -5,6 +5,7 @@ from typing import Annotated, List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlmodel import Session, select
 
 from app.api.deps import get_current_user, get_optional_user
@@ -18,7 +19,7 @@ from app.schemas.conversation import ConversationRead, ConversationTitleUpdate
 from app.database.models.admin_models import MessageFeedback
 from app.database.models.message import Message
 from app.schemas.message import FeedbackBody, MessageCreateBody, MessageRead
-from app.services import ui_submission
+from app.services import chat_stream, ui_submission
 from app.services.chat_service import ChatService, UIActionAlreadySubmitted, UIActionNotFound
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
@@ -110,6 +111,22 @@ async def send_message(conversation_id: UUID, body: MessageCreateBody, user: Opt
     except PermissionError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
     return ChatResponse(**result)
+
+
+@router.post("/{conversation_id}/messages/stream")
+async def send_message_stream(conversation_id: UUID, body: MessageCreateBody, user: OptionalUser, request: Request,
+                              service: Annotated[ChatService, Depends(chat_service)]):
+    """Như POST /messages nhưng trả text/event-stream (status / ui_actions / delta / done / error — services/chat_stream).
+    Quyền kiểm TRƯỚC khi mở stream (404 như endpoint thường). Lượt chạy ở task nền: khách ngắt kết nối vẫn lưu đủ."""
+    user_id = user.id if user else None
+    try:
+        service.check_access(conversation_id, user_id)
+    except PermissionError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    ui_context = body.ui_context.model_dump() if body.ui_context else None
+    stream = chat_stream.start_stream(chat_stream.session_service_factory(request.app.state.flight_graph),
+                                      conversation_id, user_id, body.message, ui_context)
+    return StreamingResponse(stream, media_type=chat_stream.SSE_MEDIA_TYPE, headers=chat_stream.SSE_HEADERS)
 
 
 @router.post("/{conversation_id}/resume", response_model=ChatResponse)

@@ -33,8 +33,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Flight Chatbot',
-  description: 'Hệ thống Chatbot Tìm kiếm vé máy bay',
+  title: 'FlyChat',
+  description: 'FlyChat – Trợ lý AI tìm kiếm vé máy bay',
 };
 
 export default function RootLayout({

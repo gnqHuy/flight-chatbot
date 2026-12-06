@@ -1,6 +1,11 @@
 'use client';
 
-import { chatAPI } from '@/services/chatAPI';
+import {
+  chatAPI,
+  ChatStreamBrokenError,
+  ChatStreamNotStartedError,
+  ChatStreamServerError,
+} from '@/services/chatAPI';
 import { ActiveFilters, ChatAction, ChatMessage, actionsOf } from '@/types/ChatMessage';
 import { Role } from '@/types/enums/Role';
 import { useState, useRef, useEffect, useCallback } from 'react';
@@ -42,6 +47,24 @@ function toBotMessage(conversationId: string, data: ChatReply): ChatMessage {
     ui_actions: data.ui_actions || null,
     created_at: data.created_at || new Date().toISOString(),
   };
+}
+
+/** Câu trả lời đang stream (…/messages/stream): chữ nháp + dòng trạng thái. Sự kiện done thay bằng tin nhắn chuẩn. */
+type StreamDraft = { text: string; status: string };
+
+/** Mất kết nối giữa chừng: server vẫn chạy xong và lưu → chờ rồi tải lại lịch sử (lượt dài → thử lại vài lần). */
+const RELOAD_AFTER_DISCONNECT_MS = 3000;
+const RELOAD_MAX_ATTEMPTS = 10;
+const DISCONNECT_NOTICE = 'Mất kết nối, đang tải lại…';
+
+/** Khoá so action áp sớm (sự kiện ui_actions, chưa có id) với bản trong done (có id) → không áp panel vé 2 lần. */
+function actionKey(action: ChatAction): string {
+  return `${String(action.type)}|${JSON.stringify(action.payload)}`;
+}
+
+/** Lịch sử trả `id`, không có `message_id` → chuẩn hoá để key và nút 👍/👎 dùng đúng id thật. */
+function normalizeHistory(raw: ChatMessage[]): ChatMessage[] {
+  return raw.map((m) => ({ ...m, message_id: m.message_id || m.id || '' }));
 }
 
 /** Đánh dấu form đã gửi trong danh sách tin nhắn (khoá form, hiện lựa chọn) mà không cần tải lại lịch sử. */
@@ -110,24 +133,44 @@ const ChatWindow = ({
   const [historyError, setHistoryError] = useState('');
   const [sendError, setSendError] = useState<{ text: string; lastInput?: string } | null>(null);
   const [isSending, setIsSending] = useState(false);
+  const [draft, setDraft] = useState<StreamDraft | null>(null);
+  const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   // Ghi nhận ID cuộc trò chuyện vừa được tạo trực tiếp trong phiên chat hiện tại để không cần fetch lại lịch sử trống
   const newlyCreatedIdRef = useRef<string | null>(null);
+  // tăng mỗi lần reset phiên / cuộc trò chuyện mới → lần tải lại sau mất kết nối của phiên cũ tự bỏ, không ghi đè
+  const reloadTokenRef = useRef(0);
+
+  /** Phát lại action của panel vé theo thứ tự: flight_list mới reset panel, apply_filters / dải ưu đãi áp sau
+   *  → panel về đúng trạng thái cuối (danh sách vé mới nhất + bộ lọc + ưu đãi của lượt tìm đó). */
+  const replayPanelActions = useCallback(
+    (history: ChatMessage[]) => {
+      if (!onActionDetected) return;
+      history
+        .flatMap((msg) => actionsOf(msg))
+        .filter((action) => PANEL_ACTION_TYPES.includes(String(action.type)))
+        .forEach((action) => onActionDetected(action));
+    },
+    [onActionDetected]
+  );
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isSending]);
+  }, [messages, isSending, draft?.text, connectionNotice]);
 
   // Xóa sạch tin nhắn khi có sự kiện đăng xuất / reset phiên / bấm "Cuộc trò chuyện mới"
   useEffect(() => {
     const handleReset = () => {
       newlyCreatedIdRef.current = null;
+      reloadTokenRef.current += 1;
       setMessages([]);
       setInput('');
       setHistoryError('');
       setSendError(null);
       setIsSending(false);
       setIsLoadingHistory(false);
+      setDraft(null);
+      setConnectionNotice(null);
     };
     window.addEventListener(AUTH_RESET_EVENT, handleReset);
     window.addEventListener(NEW_CHAT_EVENT, handleReset);
@@ -154,19 +197,9 @@ const ChatWindow = ({
     try {
       setIsLoadingHistory(true);
       setHistoryError('');
-      const raw = await chatAPI.getHistory(conversationId);
-      // Lịch sử trả `id`, không có `message_id` → chuẩn hoá để key và nút 👍/👎 dùng đúng id thật
-      const history = raw.map((m) => ({ ...m, message_id: m.message_id || m.id || '' }));
+      const history = normalizeHistory(await chatAPI.getHistory(conversationId));
       setMessages(history);
-
-      // phát lại action của panel vé theo thứ tự: flight_list mới reset panel, apply_filters / dải ưu đãi áp sau
-      // → panel về đúng trạng thái cuối (danh sách vé mới nhất + bộ lọc + ưu đãi của lượt tìm đó)
-      if (onActionDetected) {
-        history
-          .flatMap((msg) => actionsOf(msg))
-          .filter((action) => PANEL_ACTION_TYPES.includes(String(action.type)))
-          .forEach((action) => onActionDetected(action));
-      }
+      replayPanelActions(history);
     } catch (error: any) {
       const status = error?.response?.status;
       // Bảo vệ khi truy cập URL /chat/[old_id] của tài khoản cũ hoặc hội thoại không tồn tại / không thuộc quyền sở hữu
@@ -189,7 +222,7 @@ const ChatWindow = ({
     } finally {
       setIsLoadingHistory(false);
     }
-  }, [authLoading, conversationId, user?.id, sessionEpoch, onActionDetected, onInvalidConversation, router]);
+  }, [authLoading, conversationId, user?.id, sessionEpoch, replayPanelActions, onInvalidConversation, router]);
 
   useEffect(() => {
     fetchHistory();
@@ -210,6 +243,9 @@ const ChatWindow = ({
     setIsSending(true);
 
     let targetConvoId = conversationId;
+    // mất kết nối giữa chừng → reloadAfterDisconnect tự tắt isSending khi tải lại xong (chặn gửi lượt mới trong lúc
+    // server còn đang chạy lượt cũ của cùng hội thoại)
+    let reloading = false;
 
     try {
       // Nếu đang ở /chat (chưa có conversationId), tự động khởi tạo hội thoại mới cho cả Guest hoặc User đã đăng nhập
@@ -264,15 +300,15 @@ const ChatWindow = ({
 
       setMessages((prev) => [...prev, userMsg]);
 
-      const data = await chatAPI.sendMessage(activeId, textToSend, activeFilters);
-      showBotReply(toBotMessage(activeId, data));
+      reloading = (await sendWithStream(activeId, textToSend)) === 'reloading';
       // Sau khi nhận phản hồi đầu tiên, giải phóng cờ newlyCreatedIdRef để các lần chuyển tab sau fetch bình thường
-      if (newlyCreatedIdRef.current === activeId) {
+      if (!reloading && newlyCreatedIdRef.current === activeId) {
         newlyCreatedIdRef.current = null;
       }
     } catch (err: any) {
-      // Nếu request bị hủy do người dùng bấm Đăng xuất thì dừng êm, không báo lỗi giả
-      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+      // Request / stream bị hủy (Đăng xuất, đổi phiên): chỉ dừng đọc phía client — server vẫn chạy xong và lưu lượt
+      // này; dừng êm, không báo lỗi giả, không gửi lại
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED' || err?.name === 'AbortError') {
         return;
       }
       notify.error('Không gửi được tin nhắn', {
@@ -280,7 +316,10 @@ const ChatWindow = ({
         description: 'Máy chủ đang bận hoặc mất kết nối mạng. Bạn có thể bấm Gửi lại.',
       });
       setSendError({
-        text: 'Lỗi kết nối máy chủ khi gửi tin nhắn. Bạn có thể bấm Thử lại.',
+        text:
+          err instanceof ChatStreamServerError
+            ? err.message
+            : 'Lỗi kết nối máy chủ khi gửi tin nhắn. Bạn có thể bấm Thử lại.',
         lastInput: textToSend,
       });
       if (targetConvoId) {
@@ -298,15 +337,93 @@ const ChatWindow = ({
         ]);
       }
     } finally {
-      setIsSending(false);
+      setDraft(null);
+      if (!reloading) setIsSending(false);
     }
   };
 
-  const showBotReply = (botMsg: ChatMessage) => {
+  /** Gửi qua …/messages/stream. Chưa nhận được phản hồi (lỗi mạng / HTTP khác 2xx, trừ 404) → server chưa chạy lượt
+   *  này → gọi endpoint cũ. Đứt giữa chừng → KHÔNG gửi lại (server vẫn chạy xong, gửi lại = lượt trùng), tải lại
+   *  lịch sử. Lỗi khác ném ra cho handleSend. */
+  const sendWithStream = async (activeId: string, text: string): Promise<'done' | 'reloading'> => {
+    const appliedEarly = new Set<string>();
+    setDraft({ text: '', status: '' });
+    try {
+      const data = await chatAPI.sendMessageStream(activeId, text, activeFilters, {
+        onStatus: (status) => setDraft((current) => (current ? { ...current, status } : current)),
+        // chữ đầu tiên tới → ẩn dòng trạng thái (hiện lại nếu có trạng thái mới, vd "Đang viết phần Vietjet…")
+        onDelta: (delta) => setDraft((current) => (current ? { text: current.text + delta, status: '' } : current)),
+        // panel vé hiện ngay, trước câu trả lời
+        onUiActions: (actions) =>
+          actions.forEach((action) => {
+            appliedEarly.add(actionKey(action));
+            onActionDetected?.(action);
+          }),
+      });
+      setDraft(null);
+      showBotReply(toBotMessage(activeId, data), appliedEarly);
+      return 'done';
+    } catch (err) {
+      setDraft(null);
+      if (err instanceof ChatStreamNotStartedError && err.status !== 404) {
+        const data = await chatAPI.sendMessage(activeId, text, activeFilters);
+        showBotReply(toBotMessage(activeId, data));
+        return 'done';
+      }
+      if (err instanceof ChatStreamBrokenError) {
+        reloadAfterDisconnect(activeId);
+        return 'reloading';
+      }
+      throw err;
+    }
+  };
+
+  /** Sau RELOAD_AFTER_DISCONNECT_MS tải lại lịch sử; câu trả lời chưa được lưu (lượt còn chạy) → thử lại mỗi
+   *  RELOAD_AFTER_DISCONNECT_MS, tối đa RELOAD_MAX_ATTEMPTS lần. */
+  const reloadAfterDisconnect = (activeId: string) => {
+    const token = reloadTokenRef.current;
+    setConnectionNotice(DISCONNECT_NOTICE);
+    let attempts = 0;
+    const finish = (errorText?: string) => {
+      setConnectionNotice(null);
+      setIsSending(false);
+      if (errorText) setSendError({ text: errorText });
+      if (newlyCreatedIdRef.current === activeId) newlyCreatedIdRef.current = null;
+    };
+    const tryReload = async () => {
+      if (token !== reloadTokenRef.current) return;      // đã reset phiên / sang cuộc trò chuyện mới
+      attempts += 1;
+      let history: ChatMessage[];
+      try {
+        history = normalizeHistory(await chatAPI.getHistory(activeId));
+      } catch {
+        if (attempts < RELOAD_MAX_ATTEMPTS) setTimeout(tryReload, RELOAD_AFTER_DISCONNECT_MS);
+        else finish('Không tải lại được cuộc trò chuyện. Vui lòng kiểm tra kết nối mạng.');
+        return;
+      }
+      if (token !== reloadTokenRef.current) return;
+      const last = history[history.length - 1];
+      const answered = !!last && String(last.role).toLowerCase() !== 'user';
+      if (!answered && attempts < RELOAD_MAX_ATTEMPTS) {
+        setTimeout(tryReload, RELOAD_AFTER_DISCONNECT_MS);
+        return;
+      }
+      setMessages(history);
+      replayPanelActions(history);
+      finish(answered ? undefined : 'Chưa nhận được câu trả lời. Bạn tải lại trang sau ít phút nhé.');
+    };
+    setTimeout(tryReload, RELOAD_AFTER_DISCONNECT_MS);
+  };
+
+  /** alreadyApplied: action đã áp sớm qua sự kiện ui_actions của stream → không áp lại (panel vé không bị dựng 2 lần);
+   *  tin nhắn vẫn giữ ui_actions của done (có id) làm bản cuối. */
+  const showBotReply = (botMsg: ChatMessage, alreadyApplied?: Set<string>) => {
     setMessages((prev) => [...prev, botMsg]);
     // theo thứ tự: flight_list mở danh sách vé mới, apply_filters sau đó áp bộ lọc lên chính danh sách đó
     if (onActionDetected) {
-      actionsOf(botMsg).forEach((action: ChatAction) => onActionDetected(action));
+      actionsOf(botMsg)
+        .filter((action: ChatAction) => !alreadyApplied?.has(actionKey(action)))
+        .forEach((action: ChatAction) => onActionDetected(action));
     }
   };
 
@@ -436,10 +553,32 @@ const ChatWindow = ({
               </div>
             ))}
 
-            {isSending && (
-              <div role="status" aria-live="polite" className="w-full">
-                <MessageItem role={Role.ASSISTANT} text="" isTyping />
+            {draft ? (
+              <div className="flex w-full flex-col">
+                <MessageItem role={Role.ASSISTANT} text={draft.text} isTyping={!draft.text} />
+                {draft.status && (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="text-muted-foreground/80 -mt-3 mb-1 text-[12px] italic sm:ml-11"
+                  >
+                    {draft.status}
+                  </p>
+                )}
               </div>
+            ) : (
+              isSending &&
+              !connectionNotice && (
+                <div role="status" aria-live="polite" className="w-full">
+                  <MessageItem role={Role.ASSISTANT} text="" isTyping />
+                </div>
+              )
+            )}
+
+            {connectionNotice && (
+              <p role="status" aria-live="polite" className="text-muted-foreground text-[12.5px] italic sm:ml-11">
+                {connectionNotice}
+              </p>
             )}
 
             {sendError && (

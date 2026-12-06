@@ -80,3 +80,5 @@ kb_data/
 db_backups/
 scripts/
 data/
+# backend/backups/: file / thư mục rác chuyển ra khi dọn data, scripts, tests (29/11/2026) — giữ để khôi phục, không lên git
+backend/backups/

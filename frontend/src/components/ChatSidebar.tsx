@@ -220,7 +220,7 @@ const ChatSidebar = ({ onToggle }: Props) => {
             isSidebarOpen ? 'max-w-48 translate-x-0 opacity-100' : 'max-w-0 -translate-x-3 opacity-0'
           }`}
         >
-          Flight Chatbot
+          FlyChat
         </span>
 
         <button

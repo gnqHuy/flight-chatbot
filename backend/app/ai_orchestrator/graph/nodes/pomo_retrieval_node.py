@@ -58,6 +58,11 @@ def _target_airlines(task, state: ChatState) -> list[str]:
     return airlines or list(SUPPORTED_AIRLINES)
 
 
+# tên công khai: services/chat_stream hiện dòng trạng thái "Đang tra cứu … VN, VJ" đúng hãng node tìm
+target_airlines = _target_airlines
+current_task = _current_task
+
+
 async def promo_retrieval_node(state: ChatState) -> dict:
     task = _current_task(state)
     remaining = consume_task(state.get("tasks"), ChatIntent.PROMO_SEARCH)

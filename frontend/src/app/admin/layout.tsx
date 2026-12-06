@@ -26,7 +26,7 @@ const NAV = [
   { href: '/admin/pipeline', label: 'Pipeline', icon: Workflow },
   { href: '/admin/kb', label: 'URL & hàng chờ', icon: Database },
   { href: '/admin/promotions', label: 'Khuyến mãi', icon: BadgePercent },
-  { href: '/admin/playground', label: 'Thử truy vấn', icon: FlaskConical },
+  // { href: '/admin/playground', label: 'Thử truy vấn', icon: FlaskConical },
   { href: '/admin/feedback', label: 'Feedback', icon: ThumbsDown },
 ];
 
@@ -67,7 +67,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     <div className="bg-background text-foreground flex h-full">
       <aside className="border-sidebar-border bg-sidebar text-sidebar-foreground flex w-60 shrink-0 flex-col border-r">
         <div className="border-sidebar-border border-b px-5 pt-5 pb-4">
-          <p className="text-sidebar-foreground text-[17px] font-semibold tracking-tight">Flight Chatbot · Quản trị</p>
+          <p className="text-sidebar-foreground text-[17px] font-semibold tracking-tight">FlyChat · Quản trị</p>
         </div>
         <nav className="flex flex-1 flex-col gap-1 px-3 py-3">
           {NAV.map(({ href, label, icon: Icon, exact }) => {

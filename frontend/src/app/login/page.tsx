@@ -76,7 +76,7 @@ export default function LoginPage() {
         <div>
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-sidebar-border bg-sidebar-accent px-3.5 py-1.5 text-[12px] font-semibold tracking-wider uppercase">
             <Plane size={14} />
-            <span>Flight Chatbot</span>
+            <span>FlyChat</span>
           </div>
           <h1 className="max-w-xl text-3xl leading-tight font-bold tracking-tight xl:text-4xl">
             Tìm kiếm, so sánh & lựa chọn chuyến bay dễ dàng cùng AI
@@ -165,14 +165,14 @@ export default function LoginPage() {
         <div className="border-border bg-card text-card-foreground w-full max-w-md space-y-6 rounded-2xl border p-6 shadow-sm sm:p-8">
           <div className="text-center">
             <p className="text-primary mb-1 text-[11.5px] font-semibold tracking-wider uppercase lg:hidden">
-              Flight Chatbot
+              FlyChat
             </p>
             <h2 className="text-foreground text-2xl font-bold tracking-tight">
               {isLoginView ? 'Đăng nhập' : 'Đăng ký tài khoản'}
             </h2>
             <p className="text-muted-foreground mt-1.5 text-[13.5px]">
               {isLoginView
-                ? 'Truy cập hệ thống Flight Chatbot'
+                ? 'Truy cập hệ thống FlyChat'
                 : 'Tạo tài khoản mới để bắt đầu trải nghiệm'}
             </p>
           </div>

@@ -23,14 +23,24 @@ hãng thêm per_airline=true, llm_calls (token mọi lần gọi trace_collector
 
 Gỡ lỗi: DEBUG_FINAL_PROMPT=1 (.env) → log INFO đủ input gửi LLM mỗi lượt (module, context, known_info, prewritten,
 history, câu hỏi — không cắt), vì chat_turn_logs không lưu known_info / history.
+
+Streaming (/messages/stream — graph/stream_format.py): trước khi gọi LLM, node phát sự kiện tuỳ chỉnh PLAN_EVENT mang
+ReplyDraft (câu soạn sẵn, lời mời form, module, nguồn, cách chia hãng) để bộ định dạng chạy dần dựng được phần đầu câu
+trả lời; mỗi lần gọi của sinh theo hãng gắn tag AIRLINE_RUN_TAG + mã hãng (token 2 hãng chạy song song xen kẽ nhau).
+finish_reply / airline_body / finish_airline_reply là hậu xử lý DUY NHẤT — node và stream_format cùng gọi, nên nội dung
+stream khớp đúng bản node lưu. Gọi ngoài graph (eval, playground, test gọi thẳng node) → không phát sự kiện.
 """
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from langchain_core.callbacks.manager import adispatch_custom_event
 from langchain_core.messages import AIMessage
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
+from langchain_core.runnables.config import var_child_runnable_config
 
 from app.ai_orchestrator.graph import policy_by_airline, reply_cleanup, response_templates, turn_facts
 from app.ai_orchestrator.graph.prompts.final import compose
@@ -96,6 +106,9 @@ PROMO_IN_MESSAGE_NOTE = ("Các khuyến mãi ĐÃ hiển thị thành thẻ (tê
                          "KHÔNG liệt kê lại chi tiết từng khuyến mãi.")
 SOURCES_NOTE = UI_NOTES[ComponentType.SHOW_SOURCES.value]
 MARKDOWN_NOISE = re.compile(r"[*_\s]+")      # so câu soạn sẵn với câu LLM viết, bỏ qua in đậm / khoảng trắng
+# streaming: tên sự kiện tuỳ chỉnh node phát trước khi gọi LLM; tag của từng lần gọi khi sinh theo hãng ("final_airline:VN")
+PLAN_EVENT = "final_plan"
+AIRLINE_RUN_TAG = "final_airline:"
 
 
 @dataclass
@@ -112,8 +125,24 @@ class FinalReply:
     llm_calls: int = 0                  # số lần gọi LLM (TEMPLATE: 0; sinh theo hãng: số hãng có dữ liệu)
 
 
+@dataclass
+class ReplyDraft:
+    """Mọi thứ ngoài chữ LLM cần để dựng câu trả lời final-v2 — có TRƯỚC khi gọi LLM (stream_format nhận qua PLAN_EVENT)."""
+    prewritten: str                     # câu soạn sẵn + bảng so sánh (code đặt đầu câu trả lời)
+    lead: list[str]                     # plan.lead — để bỏ đoạn LLM chép lại
+    forms: list[str]                    # lời mời điền form — luôn cuối
+    modules: list[str]                  # module prompt (drop_generic_closing cần)
+    policy_sources: list[dict]          # mã đoạn → trang (link_citations)
+    split: policy_by_airline.PolicySplit | None = None     # có = sinh theo hãng
+    intro: str = ""                     # câu dẫn "Dạ, quy định … của từng hãng như sau:"
+    airline_modules: dict[str, list[str]] = field(default_factory=dict)   # mã hãng → module của lần gọi hãng đó
+
+
+PlanCallback = Callable[[ReplyDraft], Awaitable[None]]
+
+
 async def final_response_node(state: ChatState) -> dict:
-    reply = await compose_reply(state)
+    reply = await compose_reply(state, on_plan=_announce_plan)
     question = state.get("user_message", "")
     output = {"response_text": reply.text, "chat_history": {"messages": [f"User: {question}\nBot: {reply.text}"]}}
     trace = {"final_prompt_version": reply.prompt_version, "response_mode": reply.mode}
@@ -129,9 +158,10 @@ async def final_response_node(state: ChatState) -> dict:
     return output
 
 
-async def compose_reply(state: dict, prompt_version: str = FINAL_PROMPT_VERSION, model: str | None = None) -> FinalReply:
+async def compose_reply(state: dict, prompt_version: str = FINAL_PROMPT_VERSION, model: str | None = None,
+                        on_plan: PlanCallback | None = None) -> FinalReply:
     """Câu trả lời của lượt theo phiên bản prompt ("final-v2" đang dùng; "final-v1" / "final-v0" để so sánh) và model
-    (None = FINAL_MODEL)."""
+    (None = FINAL_MODEL). on_plan (chỉ final-v2, lượt gọi LLM): nhận ReplyDraft ngay trước khi gọi LLM (streaming)."""
     if prompt_version == FINAL_PROMPT_V0_VERSION:
         return await _compose_v0(state, model)
     plan = response_templates.plan_response(state)
@@ -143,27 +173,66 @@ async def compose_reply(state: dict, prompt_version: str = FINAL_PROMPT_VERSION,
     question = state.get("user_message", "")
     split = None if is_v1 else policy_by_airline.split_by_airline(plan.llm_parts, question)
     if split:
-        return await _compose_per_airline(state, plan, split, facts, history, prompt_version, model)
+        return await _compose_per_airline(state, plan, split, facts, history, prompt_version, model, on_plan)
     context = _llm_context(plan.llm_parts, state, with_sources_note=is_v1)
     system_template, modules = (None, []) if is_v1 else compose.build_final_prompt(plan)
+    draft = ReplyDraft(plan.prewritten, plan.lead, plan.forms, modules, state.get("policy_sources") or [])
     if config.DEBUG_FINAL_PROMPT:                   # đọc qua module: test bật / tắt bằng monkeypatch
         _log_prompt_input(context, facts, history, question, plan.prewritten, FINAL_HISTORY_TURNS, modules)
+    if on_plan and not is_v1:
+        await on_plan(draft)
     with step_timer.timed("generate"):
         message = await generate_reply(context, question, history, facts, state.get("language") or "vi",
                                        prewritten=plan.prewritten, prompt_version=prompt_version,
                                        system_template=system_template, model=model)
-    llm_text = split_sources_line(message.content)  # v1 viết dòng NGUỒN; v2 lỡ viết thì cũng bỏ
-    codes = llm_text.codes
-    body = _llm_continuation(llm_text.reply, plan.lead)
-    if not is_v1:
-        body = reply_cleanup.drop_generic_closing(body, modules)     # câu hỏi / lời mời chung chung ở cuối
-        linked = link_citations(body, state.get("policy_sources") or [])
-        body, codes = linked.text, linked.codes
-    # ghép thường (không qua join_paragraphs — không sửa câu LLM): soạn sẵn → phần LLM → lời mời form
-    paragraphs = [plan.prewritten, body, *plan.forms]
-    text = "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
+    if is_v1:
+        llm_text = split_sources_line(message.content)  # v1 viết dòng NGUỒN
+        body = _llm_continuation(llm_text.reply, plan.lead)
+        text, codes = join_reply(plan.prewritten, body, plan.forms), llm_text.codes
+    else:
+        text, codes = finish_reply(draft, message.content)
     return FinalReply(text, plan.mode, prompt_version, codes, message.content, message, plan.prewritten, modules,
                       llm_calls=1)
+
+
+def finish_reply(draft: ReplyDraft, llm_output: str, final: bool = True) -> tuple[str, list[str]]:
+    """Hậu xử lý final-v2 (1 lần gọi) → (câu khách thấy, mã đoạn đã dẫn). final=False (stream_format, chữ LLM mới có
+    các đoạn ĐẦU): chưa bỏ đoạn kết chung chung, chưa thêm lời mời form — 2 việc chỉ làm được khi LLM viết xong."""
+    llm_text = split_sources_line(llm_output)          # v2 lỡ viết dòng NGUỒN thì cũng bỏ
+    body = _llm_continuation(llm_text.reply, draft.lead)
+    if final:
+        body = reply_cleanup.drop_generic_closing(body, draft.modules)     # câu hỏi / lời mời chung chung ở cuối
+    linked = link_citations(body, draft.policy_sources)
+    return join_reply(draft.prewritten, linked.text, draft.forms if final else []), linked.codes
+
+
+def airline_body(draft: ReplyDraft, airline: policy_by_airline.AirlinePart, llm_output: str, final: bool = True) -> str:
+    """Phần thân 1 hãng khi sinh theo hãng (chưa gắn link — link_citations chạy 1 lần trên bản ghép).
+    final=False: chưa bỏ đoạn kết chung chung (LLM của hãng này chưa viết xong)."""
+    lead = [*draft.lead, draft.intro, policy_by_airline.heading(airline)]
+    body = _llm_continuation(split_sources_line(llm_output).reply, lead)
+    if not final:
+        return body
+    return reply_cleanup.drop_generic_closing(body, draft.airline_modules.get(airline.code))
+
+
+def finish_airline_reply(draft: ReplyDraft, llm_outputs: dict[str, str]) -> tuple[str, list[str]]:
+    """Ghép câu trả lời sinh theo hãng: câu dẫn → "### <Hãng>" + phần từng hãng (thiếu dữ liệu → câu mẫu) → link nguồn."""
+    bodies = {airline.code: airline_body(draft, airline, llm_outputs[airline.code])
+              for airline in draft.split.with_data}
+    linked = link_citations(policy_by_airline.assemble(draft.split, draft.intro, bodies), draft.policy_sources)
+    return join_reply(draft.prewritten, linked.text, draft.forms), linked.codes
+
+
+def join_reply(prewritten: str, body: str, forms: list[str]) -> str:
+    """Ghép thường (không qua join_paragraphs — không sửa câu LLM): soạn sẵn → phần LLM → lời mời form."""
+    paragraphs = [prewritten, body, *forms]
+    return "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
+
+
+def llm_continuation(reply: str, lead: list[str]) -> str:
+    """Tên công khai của _llm_continuation (stream_format gọi)."""
+    return _llm_continuation(reply, lead)
 
 
 async def generate_reply(context: str, question: str, history: list[str] | None = None,
@@ -217,45 +286,58 @@ def ui_notes(ui_actions: list[dict], skip_types: frozenset = frozenset()) -> lis
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def _compose_per_airline(state: dict, plan, split: policy_by_airline.PolicySplit, facts: str,
-                               history: list[str], prompt_version: str, model: str | None) -> FinalReply:
+                               history: list[str], prompt_version: str, model: str | None,
+                               on_plan: PlanCallback | None = None) -> FinalReply:
     """Lượt chỉ có chính sách của ≥ 2 hãng: mỗi hãng có dữ liệu 1 lần gọi LLM (song song); code ghép câu dẫn +
     "### <Hãng>" + phần từng hãng (hãng không có dữ liệu → câu mẫu), rồi gắn link nguồn 1 lần trên bản ghép."""
     intro = policy_by_airline.intro_sentence(split.topic, has_lead=bool(plan.lead))
     airlines = split.with_data
+    prompts = {airline.code: compose.build_airline_prompt(airline.parts, airline.name) for airline in airlines}
+    draft = ReplyDraft(plan.prewritten, plan.lead, plan.forms, [], state.get("policy_sources") or [], split, intro,
+                       {code: modules for code, (_, modules) in prompts.items()})
+    if on_plan:
+        await on_plan(draft)
     with step_timer.timed("generate"):
-        results = await asyncio.gather(*(_generate_airline_part(state, plan, airline, intro, facts, history,
-                                                                prompt_version, model) for airline in airlines))
-    bodies, modules = {}, set()
-    for airline, (message, airline_modules) in zip(airlines, results):
-        lead = [*plan.lead, intro, policy_by_airline.heading(airline)]
-        body = _llm_continuation(split_sources_line(message.content).reply, lead)
-        bodies[airline.code] = reply_cleanup.drop_generic_closing(body, airline_modules)
-        modules.update(airline_modules)
-    linked = link_citations(policy_by_airline.assemble(split, intro, bodies), state.get("policy_sources") or [])
-    messages = [message for message, _ in results]
-    paragraphs = [plan.prewritten, linked.text, *plan.forms]
-    text = "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
-    return FinalReply(text, plan.mode, prompt_version, linked.codes, _joined_output(messages), _merged_message(messages),
+        messages = await asyncio.gather(*(_generate_airline_part(state, plan, airline, intro, facts, history,
+                                                                 prompt_version, model, prompts[airline.code])
+                                          for airline in airlines))
+    text, codes = finish_airline_reply(draft, {airline.code: message.content
+                                               for airline, message in zip(airlines, messages)})
+    modules = {name for airline_modules in draft.airline_modules.values() for name in airline_modules}
+    return FinalReply(text, plan.mode, prompt_version, codes, _joined_output(messages), _merged_message(messages),
                       plan.prewritten, [name for name in compose.MODULES if name in modules], per_airline=True,
                       llm_calls=len(messages))
 
 
 async def _generate_airline_part(state: dict, plan, airline: policy_by_airline.AirlinePart, intro: str, facts: str,
-                                 history: list[str], prompt_version: str,
-                                 model: str | None) -> tuple[AIMessage, list[str]]:
-    """Phần của 1 hãng: prompt base + POLICY (+ ASKED_FLIGHT nếu chuyến khách hỏi thuộc hãng) + AIRLINE_PART; câu
-    dẫn + tiêu đề hãng đưa vào <cau_soan_san> để LLM viết tiếp (không mở đầu lại, không viết tiêu đề hãng)."""
+                                 history: list[str], prompt_version: str, model: str | None,
+                                 prompt: tuple[str, list[str]]) -> AIMessage:
+    """Phần của 1 hãng: prompt base + POLICY (+ ASKED_FLIGHT nếu chuyến khách hỏi thuộc hãng) + AIRLINE_PART
+    (prompt = compose.build_airline_prompt); câu dẫn + tiêu đề hãng đưa vào <cau_soan_san> để LLM viết tiếp (không mở
+    đầu lại, không viết tiêu đề hãng). Lần gọi chạy trong 1 runnable gắn tag AIRLINE_RUN_TAG<mã hãng>: tag truyền xuống
+    sự kiện token (astream_events) → stream_format biết token của hãng nào. Không đổi prompt / kết quả."""
     context = _llm_context(airline.parts, state, with_sources_note=False)
-    system_template, modules = compose.build_airline_prompt(airline.parts, airline.name)
+    system_template, modules = prompt
     prewritten = "\n\n".join([*plan.lead, intro, policy_by_airline.heading(airline)])
     question = state.get("user_message", "")
     if config.DEBUG_FINAL_PROMPT:
         _log_prompt_input(context, facts, history, question, prewritten, FINAL_HISTORY_TURNS,
                           [*modules, f"riêng {airline.code}"])
-    message = await generate_reply(context, question, history, facts, state.get("language") or "vi",
-                                   prewritten=prewritten, prompt_version=prompt_version,
-                                   system_template=system_template, model=model)
-    return message, modules
+
+    async def call(_input) -> AIMessage:
+        return await generate_reply(context, question, history, facts, state.get("language") or "vi",
+                                    prewritten=prewritten, prompt_version=prompt_version,
+                                    system_template=system_template, model=model)
+    tagged = RunnableLambda(call, name=f"final_airline_{airline.code}")
+    return await tagged.ainvoke(None, config={"tags": [f"{AIRLINE_RUN_TAG}{airline.code}"]})
+
+
+async def _announce_plan(draft: ReplyDraft) -> None:
+    """Phát PLAN_EVENT cho stream_format. Ngoài graph (test gọi thẳng node — không có run cha) → bỏ qua: phát sự kiện
+    tuỳ chỉnh khi không có run cha thì LangChain báo lỗi."""
+    if var_child_runnable_config.get() is None:
+        return
+    await adispatch_custom_event(PLAN_EVENT, draft)
 
 
 def _joined_output(messages: list) -> str:

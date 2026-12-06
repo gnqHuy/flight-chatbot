@@ -8,9 +8,13 @@ Node muốn ghi thêm thông tin (vd chunk đã truy xuất) thì trả về kho
     return {"node_results": [...], "tasks": remaining, "_trace": {"retrieved": [...]}}
 "retrieved" → trace.retrieved; khoá khác (vd "prompt_version" của extract_intent) → ghi vào span của node đó.
 LangGraph bỏ qua khoá không có trong state (đã kiểm chứng), nhưng sự kiện on_chain_end vẫn chứa nó.
+
+on_event (tuỳ chọn — /messages/stream, services/chat_stream.py): nhận MỌI sự kiện của chính vòng astream_events này
+(không chạy graph lần thứ hai). Lỗi trong on_event chỉ ghi log, không làm hỏng lượt.
 """
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -66,9 +70,10 @@ def _add_usage(trace: TurnTrace, ev: dict) -> None:
     trace.cost_usd += llm_models.cost_usd(model, tin, tout)
 
 
-async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnTrace]:
+async def run_with_trace(graph, inputs: dict, config: dict,
+                         on_event: Callable[[dict], None] | None = None) -> tuple[dict, TurnTrace]:
     """Trả về (final_state, trace). Không ném lỗi: graph lỗi → final_state có error_msg, trace có error
-    (lượt lỗi vẫn được ghi log — cần cho biểu đồ tỷ lệ lỗi)."""
+    (lượt lỗi vẫn được ghi log — cần cho biểu đồ tỷ lệ lỗi). on_event: xem docstring đầu file."""
     trace = TurnTrace()
     steps = step_timer.start_turn()
     try:
@@ -83,6 +88,8 @@ async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnT
         async for ev in graph.astream_events(inputs, config=config, version="v2"):
             kind, name = ev["event"], ev.get("name")
             node = (ev.get("metadata") or {}).get("langgraph_node")
+            if on_event:
+                _notify(on_event, ev)
             if kind == "on_chat_model_end":
                 _add_usage(trace, ev)
             elif node and name == node and kind == "on_chain_start":
@@ -113,6 +120,13 @@ async def run_with_trace(graph, inputs: dict, config: dict) -> tuple[dict, TurnT
     trace.latency_ms = trace.ms()
     _log_timings(config, steps, trace)
     return final_state, trace
+
+
+def _notify(on_event: Callable[[dict], None], ev: dict) -> None:
+    try:
+        on_event(ev)
+    except Exception:  # noqa: BLE001 — streaming hỏng không được làm hỏng lượt (vẫn lưu tin nhắn / log)
+        logger.exception("on_event lỗi (sự kiện %s)", ev.get("event"))
 
 
 def _log_timings(config: dict, steps: dict, trace: TurnTrace) -> None:
