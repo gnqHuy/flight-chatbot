@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Khuyến mãi: danh sách theo tình trạng hiệu lực, sửa tay và ẩn / hiện. */
 
 import { useCallback, useState } from 'react';
 import { Eye, EyeOff, PencilLine, Search } from 'lucide-react';
@@ -18,6 +19,7 @@ import { notify } from '@/lib/notify';
 const STATES: PromoState[] = ['active', 'upcoming', 'expired', 'no_date'];
 const COLUMNS = 8;
 
+/** Bảng khuyến mãi có lọc, mở ngăn sửa và nút ẩn / hiện. */
 export default function PromotionsPage() {
   const [state, setState] = useState<PromoState>('active');
   const [airline, setAirline] = useState('');

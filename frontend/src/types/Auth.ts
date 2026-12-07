@@ -1,3 +1,4 @@
+/** Kiểu dữ liệu người dùng và phản hồi đăng nhập. */
 export interface User {
   id: string;
   email: string;

@@ -1,3 +1,4 @@
+/** Các hàm gọi API admin (thống kê, hội thoại, kho tri thức, pipeline, khuyến mãi, người dùng). */
 import api from '@/utils/api';
 import type {
   AdminConversationDetail,
@@ -33,6 +34,7 @@ import type {
 
 export type Period = { from?: string; to?: string; airline?: string };
 
+/** Bỏ tham số rỗng trước khi gửi query. */
 const clean = (o: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && v !== null));
 

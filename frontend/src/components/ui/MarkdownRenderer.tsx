@@ -1,4 +1,5 @@
 'use client';
+/** Render Markdown của câu trả lời bot (bảng, căn số, link mở tab mới). */
 
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -10,6 +11,7 @@ type Props = {
   content: string;
 };
 
+/** Render nội dung Markdown. */
 const MarkdownRenderer: React.FC<Props> = ({ content }) => {
   return (
     <ReactMarkdown

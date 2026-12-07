@@ -29,10 +29,12 @@ const STYLES: Record<TableTone, Record<'wrapper' | 'thead' | 'th' | 'td', string
   },
 };
 
+/** Ghép các class hợp lệ. */
 function joinClasses(...classes: (string | undefined | false)[]): string {
   return classes.filter(Boolean).join(' ');
 }
 
+/** Component bảng Markdown theo kiểu bot / người dùng. */
 export function tableComponents(tone: TableTone = 'bot'): Components {
   const style = STYLES[tone];
   return {

@@ -1,4 +1,5 @@
 'use client';
+/** Menu tài khoản ở cuối sidebar: tên, link trang admin, đăng xuất. */
 
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
@@ -8,6 +9,7 @@ type UserMenuProps = {
   collapsed?: boolean;
 };
 
+/** Thông tin người dùng (dạng đầy đủ hoặc thu gọn) và nút đăng xuất. */
 export default function UserMenu({ collapsed = false }: UserMenuProps) {
   const { user, logout, isLoading } = useAuth();
 

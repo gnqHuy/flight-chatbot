@@ -1,6 +1,8 @@
+/** Bảng chunk truy xuất của một lượt chat (điểm hybrid, điểm rerank, chunk được dùng). */
 import type { RetrievedChunk } from '@/types/Admin';
 import { ACCENT, ACCENT_SOFT, AIRLINE_COLORS } from './format';
 
+/** Thanh điểm kèm số. */
 const ScoreBar = ({ v, color }: { v?: number | null; color: string }) =>
   v == null ? (
     <span className="text-muted-foreground/50 tabular-nums">—</span>

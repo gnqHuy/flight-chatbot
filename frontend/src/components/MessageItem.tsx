@@ -1,4 +1,5 @@
 'use client';
+/** Một tin nhắn trong cửa sổ chat (người dùng hoặc bot), render Markdown và nút đánh giá. */
 
 import React from 'react';
 import FeedbackBar from './FeedbackBar';
@@ -21,6 +22,7 @@ export interface MessageItemProps {
   feedback?: number | null;
 }
 
+/** Bong bóng tin nhắn; link trong câu trả lời bot mở tab mới. */
 const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTyping, messageId, conversationId, feedback }) => {
   const { user } = useAuth();
   const isUser = String(role).toLowerCase() === 'user';

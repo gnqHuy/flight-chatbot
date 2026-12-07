@@ -1,3 +1,4 @@
+/** Bảng báo cáo trạng thái kho tri thức theo loại trang. */
 import type { KbReport } from '@/types/Admin';
 import { CATEGORY_LABELS, STAGING_STATUS_STYLE, fmtInt } from '../format';
 
@@ -5,7 +6,7 @@ const NOT_FETCHED = 'chưa tải';
 // thứ tự cột theo luồng pipeline; trạng thái lạ (nếu có) xếp cuối
 const STATUS_ORDER = [NOT_FETCHED, 'FETCHED', 'EXTRACTED', 'FORMATTED', 'NEEDS_REVIEW', 'CHUNKED', 'INDEXED', 'SKIPPED', 'ERROR'];
 
-/** Bảng category × trạng thái (cùng số liệu với lệnh `report` của CLI) — chỉ URL đang bật. */
+/** Bảng category × trạng thái (số liệu từ GET /admin/pipeline/report) — chỉ URL đang bật. */
 export default function KbReportTable({ report, loading, error }: { report: KbReport | undefined; loading: boolean; error?: string }) {
   if (error) return <p className="border-destructive/30 bg-destructive/10 text-destructive rounded-2xl border p-4 text-[13px]">{error}</p>;
   if (!report) {

@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Kho tri thức: hàng chờ duyệt NEEDS_REVIEW và danh sách mọi URL. */
 
 import { useCallback, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
@@ -26,6 +27,7 @@ const PAGE_SIZE = 50;
 type Filters = { airline: string; category: string; status: string; reason: string; active: string; locked: string; q: string };
 const NO_FILTERS: Filters = { airline: '', category: '', status: '', reason: '', active: '', locked: '', q: '' };
 
+/** Hai tab "Cần xem lại" và "Tất cả URL", kèm nút thêm URL. */
 export default function KbPage() {
   const [tab, setTab] = useState<'review' | 'all'>('review');
   const [adding, setAdding] = useState(false);
@@ -109,6 +111,7 @@ function ReviewTab({ groups, loading, error }: { groups: ReviewGroup[] | undefin
   );
 }
 
+/** Bảng mọi URL của kho tri thức có lọc và tìm kiếm. */
 function AllUrlsTab() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [search, setSearch] = useState('');
@@ -184,6 +187,7 @@ function AllUrlsTab() {
   );
 }
 
+/** Ô chọn có nhãn dùng trong bộ lọc. */
 function Select({
   value,
   onChange,

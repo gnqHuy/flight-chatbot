@@ -1,4 +1,5 @@
 'use client';
+/** Hook bộ lọc thời gian / hãng của trang admin, lưu trên URL. */
 
 import { useCallback, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -30,11 +31,13 @@ export function useAdminFilters() {
   return { period, params, set };
 }
 
+/** Ngày theo giờ máy dạng YYYY-MM-DD. */
 const iso = (d: Date) => {
   const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return z.toISOString().slice(0, 10);
 };
 
+/** Khoảng N ngày gần nhất tính cả hôm nay. */
 export const presetRange = (days: number) => {
   const to = new Date();
   const from = new Date();

@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Đánh giá: xem 👍 / 👎 của người dùng và chuyển 👎 thành case kiểm thử intent. */
 
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
@@ -21,6 +22,7 @@ const RATINGS: [number, string][] = [
   [0, 'Tất cả'],
 ];
 
+/** Danh sách đánh giá có lọc theo loại, hãng, khoảng ngày. */
 export default function FeedbackPage() {
   const [rating, setRating] = useState(-1);
   const [airline, setAirline] = useState('');
@@ -124,6 +126,7 @@ export default function FeedbackPage() {
   );
 }
 
+/** Thẻ một đánh giá: câu hỏi, câu trả lời, ghi chú, liên kết tới trace. */
 function FeedbackCard({ row, onConvert }: { row: FeedbackRow; onConvert: () => void }) {
   return (
     <article className="border-border bg-card text-card-foreground space-y-2.5 rounded-2xl border p-4 shadow-sm">

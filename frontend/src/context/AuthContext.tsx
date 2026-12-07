@@ -1,4 +1,5 @@
 'use client';
+/** Context xác thực: người dùng hiện tại, đăng nhập / đăng ký / đăng xuất. */
 
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -65,6 +66,7 @@ function clearUserSessionStorage() {
   document.cookie = 'token=; Max-Age=0; path=/';
 }
 
+/** Giữ người dùng đăng nhập, khôi phục từ token khi tải trang. */
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -157,6 +159,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+/** Lấy context xác thực; dùng ngoài AuthProvider thì báo lỗi. */
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used within an AuthProvider');

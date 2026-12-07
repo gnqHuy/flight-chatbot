@@ -1,4 +1,5 @@
 'use client';
+/** Panel danh sách vé: tab theo hãng, chip lọc nhanh, bộ lọc / sắp xếp, chọn chuyến để so sánh. */
 
 import { useEffect, useState, useMemo, useRef } from 'react';
 import FlightOfferCard, { cityNameOf, formatFullDateVi } from './FlightOfferCard';
@@ -57,12 +58,14 @@ const SORT_LABELS: Record<FlightSort, string> = {
   duration_asc: 'Nhanh nhất',
 };
 
+/** Bản sao bộ lọc đã bỏ các khoá chỉ định. */
 function withoutFilterKeys(filters: FlightFilters, keys: (keyof FlightFilters)[]): FlightFilters {
   const next = { ...filters };
   for (const k of keys) delete next[k];
   return next;
 }
 
+/** Tổng thời gian bay của vé (phút). */
 function flightTotalMinutes(flight: FlightOffer): number {
   const itineraries = flight.itineraries || [];
   if (!itineraries.length) return Number.MAX_SAFE_INTEGER;
@@ -91,6 +94,7 @@ type Props = {
   onOpenSavedFlights?: () => void;
 };
 
+/** Tải vé của phiên tìm kiếm, lọc / sắp xếp giống backend và hiển thị theo tab. */
 const FlightListContainer = ({
   conversationId,
   searchId,

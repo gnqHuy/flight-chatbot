@@ -1,4 +1,5 @@
 'use client';
+/** Bảng ứng viên truy xuất trên trang Thử truy vấn. */
 
 import { Fragment, useState } from 'react';
 import Link from 'next/link';
@@ -15,6 +16,7 @@ export function sortCandidates(candidates: PlaygroundCandidate[]): PlaygroundCan
   return [...candidates].sort((a, b) => (b.rerank ?? -Infinity) - (a.rerank ?? -Infinity) || b.hybrid - a.hybrid);
 }
 
+/** Điểm làm tròn 3 chữ số, không có thì "—". */
 const score = (value: number | null) => (value == null ? '—' : value.toFixed(3));
 
 type Props = {

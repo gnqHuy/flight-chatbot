@@ -1,4 +1,5 @@
 'use client';
+/** Khung trang admin: thanh điều hướng các tab, chưa đăng nhập thì về /login (chặn quyền thật ở backend). */
 
 import { ReactNode, useEffect } from 'react';
 import Link from 'next/link';

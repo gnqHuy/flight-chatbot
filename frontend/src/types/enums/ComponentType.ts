@@ -1,3 +1,4 @@
+/** Loại thành phần giao diện kèm tin nhắn (khớp ComponentType của backend). */
 export enum ComponentType {
   NONE = 'none',
   DATE_PICKER = 'date_picker',

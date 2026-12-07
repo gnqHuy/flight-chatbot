@@ -1,3 +1,4 @@
+/** Instance axios gọi backend, tự gắn token đăng nhập. */
 import axios from 'axios';
 
 const api = axios.create({

@@ -1,4 +1,5 @@
 'use client';
+/** Ô chọn tự dựng (dropdown) dùng chung. */
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
@@ -36,6 +37,7 @@ export interface CustomSelectProps<T extends string | number = string> {
   menuMinWidth?: string;
 }
 
+/** Dropdown chọn một giá trị, đóng khi bấm ra ngoài. */
 export default function CustomSelect<T extends string | number = string>({
   value,
   onChange,

@@ -1,4 +1,5 @@
 'use client';
+/** Hộp thoại / ngăn kéo và nút dùng chung cho trang admin. */
 
 import { ReactNode, useEffect } from 'react';
 import { X } from 'lucide-react';

@@ -1,4 +1,5 @@
 'use client';
+/** Hook tải dữ liệu bất đồng bộ (đang tải, lỗi, tải lại) và hook polling cho trang admin. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '@/services/adminAPI';

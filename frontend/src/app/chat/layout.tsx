@@ -1,4 +1,5 @@
 'use client';
+/** Layout của /chat và /chat/[id]: giữ một ChatLayout khi đổi hội thoại. */
 
 import { ReactNode } from 'react';
 import { useParams } from 'next/navigation';

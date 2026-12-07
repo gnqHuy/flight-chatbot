@@ -1,3 +1,4 @@
+/** Hàm hiển thị thông báo (toast) dùng chung, bọc thư viện sonner. */
 import { toast, type ExternalToast } from 'sonner';
 
 export interface NotifyAction {
@@ -16,6 +17,7 @@ export interface NotifyOptions {
   action?: NotifyAction;
 }
 
+/** Đổi tuỳ chọn thông báo sang tuỳ chọn của sonner. */
 function toSonnerOptions(options: NotifyOptions | undefined, defaultDuration: number): ExternalToast {
   return {
     id: options?.id,

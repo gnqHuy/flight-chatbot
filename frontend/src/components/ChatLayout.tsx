@@ -1,4 +1,5 @@
 'use client';
+/** Bố cục trang chat: cửa sổ chat, panel danh sách vé và panel vé đã lưu, đồng bộ bộ lọc với backend. */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -32,6 +33,7 @@ type Props = {
   conversationId?: string;
 };
 
+/** Giữ hội thoại đang mở, trạng thái panel vé và bộ lọc; nối ChatWindow với FlightListContainer. */
 export default function ChatLayout({ conversationId = '' }: Props) {
   const router = useRouter();
   const { user, sessionEpoch } = useAuth();

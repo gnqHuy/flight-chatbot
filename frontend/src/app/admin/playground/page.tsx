@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Thử truy vấn: chạy truy xuất như chatbot và (tuỳ chọn) soạn câu trả lời. */
 
 import { useState } from 'react';
 import { MessageSquareText, Search } from 'lucide-react';
@@ -22,8 +23,10 @@ const SCOPE_LABELS: Record<PlaygroundScope, string> = {
 type Mode = 'policy' | 'promotion';
 const STATUS_TEXT: Record<string, string> = { ok: 'Tìm thấy', not_found: 'Không tìm thấy', error: 'Lỗi truy xuất' };
 
+/** Thêm phần tử nếu chưa có, bỏ nếu đã có. */
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((value) => value !== item) : [...list, item]);
 
+/** Form câu hỏi, hãng, loại trang, phạm vi; hiện context, ứng viên và câu trả lời. */
 export default function PlaygroundPage() {
   const [query, setQuery] = useState('');
   const [airlines, setAirlines] = useState<string[]>([]);

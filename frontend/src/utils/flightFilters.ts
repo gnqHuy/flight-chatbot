@@ -16,6 +16,7 @@ export function applyFlightFilters(
   return sort ? sortFlights(kept, sort) : kept;
 }
 
+/** Có bộ lọc hoặc sắp xếp nào đang áp dụng không. */
 export function hasActiveFilters(filters?: FlightFilters | null, sort?: FlightSort | null): boolean {
   return Boolean(sort) || Boolean(filters && Object.keys(filters).length > 0);
 }
@@ -25,6 +26,7 @@ export function pricePerPerson(total: number, passengers: number): number {
   return total / Math.max(1, passengers);
 }
 
+/** Vé có khớp bộ lọc không (giá so theo giá / người). */
 function matchesFilters(flight: FlightOffer, filters: FlightFilters, passengers: number): boolean {
   const airlines = (flight.airlines || []).map((code) => code.toUpperCase());
   if (filters.max_price != null && pricePerPerson(flight.price, passengers) > filters.max_price) return false;
@@ -44,6 +46,7 @@ function matchesFilters(flight: FlightOffer, filters: FlightFilters, passengers:
   return true;
 }
 
+/** Sắp xếp vé theo kiểu chọn. */
 function sortFlights(flights: FlightOffer[], sort: FlightSort): FlightOffer[] {
   const key: Record<FlightSort, (flight: FlightOffer) => number> = {
     price_asc: (flight) => flight.price,
@@ -75,6 +78,7 @@ function totalDurationMinutes(flight: FlightOffer): number {
   return itineraries.reduce((sum, it) => sum + durationMinutes(it.duration), 0);
 }
 
+/** Đổi chuỗi thời gian bay ("1d 2h 10m") sang phút. */
 export function durationMinutes(duration?: string): number {
   if (!duration) return Number.MAX_SAFE_INTEGER;
   const days = /(\d+)d/.exec(duration);

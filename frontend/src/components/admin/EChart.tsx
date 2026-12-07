@@ -1,10 +1,12 @@
 'use client';
+/** Component biểu đồ ECharts dùng trên trang admin, màu theo theme hiện tại. */
 
 import { useEffect, useRef } from 'react';
 import type { EChartsOption } from 'echarts';
 
 const CHART_VAR_NAMES = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'] as const;
 
+/** Đọc màu biểu đồ và màu chữ / lưới từ biến CSS của theme. */
 function readThemePalette(el: HTMLElement) {
   const styles = window.getComputedStyle(el);
   const read = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
@@ -22,6 +24,7 @@ function readThemePalette(el: HTMLElement) {
   };
 }
 
+/** Gắn màu theme vào cấu hình biểu đồ. */
 function buildThemedOption(option: EChartsOption, el: HTMLElement): EChartsOption {
   const theme = readThemePalette(el);
 

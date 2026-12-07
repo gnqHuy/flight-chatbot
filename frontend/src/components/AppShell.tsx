@@ -1,4 +1,5 @@
 'use client';
+/** Khung giao diện chung: sidebar hội thoại cho trang chat, bỏ sidebar ở trang admin / đăng nhập. */
 
 import { ReactNode } from 'react';
 import { usePathname } from 'next/navigation';

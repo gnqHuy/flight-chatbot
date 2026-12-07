@@ -1,4 +1,5 @@
 'use client';
+/** Hộp thoại thêm URL vào kho tri thức. */
 
 import { useState } from 'react';
 import { adminAPI, errorText } from '@/services/adminAPI';

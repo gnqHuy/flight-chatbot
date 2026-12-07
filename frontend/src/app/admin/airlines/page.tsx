@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Hãng bay: danh sách, thêm / sửa / xoá hãng và thông tin dùng cho chatbot. */
 
 import { useEffect, useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
@@ -10,12 +11,15 @@ import { notify } from '@/lib/notify';
 type Form = Omit<Airline, 'id' | 'pros' | 'cons'> & { pros: string; cons: string };
 const EMPTY: Form = { code: '', name: '', website_url: '', hotline: '', logo_url: '', description: '', baggage_basic_info: '', pros: '', cons: '' };
 
+/** Đổi dữ liệu hãng thành giá trị form (mảng ưu / nhược điểm → mỗi dòng một ý). */
 const toForm = (a: Airline): Form => ({
   ...EMPTY, ...a, hotline: a.hotline || '', logo_url: a.logo_url || '', description: a.description || '',
   baggage_basic_info: a.baggage_basic_info || '', pros: (a.pros || []).join('\n'), cons: (a.cons || []).join('\n'),
 });
+/** Tách chuỗi nhiều dòng thành danh sách dòng không rỗng. */
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
+/** Ô form có nhãn và gợi ý. */
 const Field = ({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) => (
   <label className="block space-y-1">
     <span className="text-muted-foreground text-[12px] font-medium">{label}</span>

@@ -1,4 +1,5 @@
 'use client';
+/** Hộp thoại nhập / sửa tay nội dung của một URL trong kho tri thức. */
 
 import { useState } from 'react';
 import MarkdownRenderer from '@/components/ui/MarkdownRenderer';

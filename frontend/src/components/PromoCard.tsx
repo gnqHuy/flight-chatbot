@@ -1,4 +1,5 @@
 'use client';
+/** Thẻ khuyến mãi: dạng voucher khi có mã, dạng thẻ thường khi không có mã. */
 
 import { useState } from 'react';
 import { CalendarDays, Check, Copy, ExternalLink, PlaneTakeoff } from 'lucide-react';
@@ -36,19 +37,23 @@ const SCALLOPED_EDGES =
   'radial-gradient(circle at 100% 8px, transparent 6px, #000 6.5px) right / 51% 16px repeat-y';
 const COPIED_RESET_MS = 1500;
 
+/** Ngày dạng dd/mm/yyyy. */
 const day = (iso?: string | null) => {
   if (!iso) return null;
   const [year, month, date] = iso.slice(0, 10).split('-');
   return `${date}/${month}/${year}`;
 };
+/** Khoảng ngày "từ – đến", thiếu đầu nào thì "…". */
 const range = (start?: string | null, end?: string | null) =>
   start || end ? `${day(start) || '…'} – ${day(end) || '…'}` : null;
 
+/** Chọn dạng voucher hay thẻ thường theo việc có mã khuyến mãi. */
 export default function PromoCard({ promo }: { promo: PromoCardData }) {
   const accent = AIRLINE_ACCENT[promo.airline] || DEFAULT_ACCENT;
   return promo.code ? <Voucher promo={promo} accent={accent} /> : <PlainCard promo={promo} accent={accent} />;
 }
 
+/** Thẻ voucher có nút sao chép mã. */
 function Voucher({ promo, accent }: { promo: PromoCardData; accent: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -91,6 +96,7 @@ function Voucher({ promo, accent }: { promo: PromoCardData; accent: string }) {
   );
 }
 
+/** Thẻ khuyến mãi không có mã. */
 function PlainCard({ promo, accent }: { promo: PromoCardData; accent: string }) {
   return (
     <div className="border-border bg-card max-w-md rounded-xl border p-4 shadow-2xs" style={{ borderTop: `3px solid ${accent}` }}>
@@ -120,6 +126,7 @@ function PlainCard({ promo, accent }: { promo: PromoCardData; accent: string }) 
   );
 }
 
+/** Thời gian đặt vé, thời gian bay, chặng áp dụng và link chi tiết. */
 function Body({ promo }: { promo: PromoCardData }) {
   const booking = range(promo.bookingStart, promo.bookingEnd);
   const travel = range(promo.travelStart, promo.travelEnd);

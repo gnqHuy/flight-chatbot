@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Pipeline: trạng thái worker, form xếp hàng lần chạy, lịch sử chạy, báo cáo kho tri thức. */
 
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
@@ -20,6 +21,7 @@ const POLL_ACTIVE_MS = 3000;
 const POLL_IDLE_MS = 15000;
 const HISTORY_LIMIT = 30;
 
+/** Ghép thẻ worker, form chạy, bảng lịch sử và bảng báo cáo; tự làm mới khi có lần chạy. */
 export default function PipelinePage() {
   const worker = useAsync(adminAPI.workerStatus);
   const loadRuns = useCallback(() => adminAPI.runs({ limit: HISTORY_LIMIT }), []);

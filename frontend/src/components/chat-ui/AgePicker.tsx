@@ -1,4 +1,5 @@
 'use client';
+/** Form chọn tuổi trẻ em khi tìm vé (Generative UI). */
 
 import { useState } from 'react';
 import { Baby, Minus, Plus } from 'lucide-react';
@@ -14,6 +15,7 @@ const AGE_OPTIONS = Array.from({ length: MAX_CHILD_AGE + 1 }, (_, age) => age);
 
 type Props = { action: ActionOf<'require_age_confirmation'>; onSubmit: SubmitForm };
 
+/** Nhãn tuổi hiển thị trong ô chọn. */
 const ageLabel = (age: number) => (age === 0 ? 'Dưới 1 tuổi' : `${age} tuổi`);
 
 /** Mỗi trẻ 1 ô tuổi (0–11), thêm / bớt trẻ, xác nhận → backend tự chia em bé (< 2) / trẻ em (2–11). */

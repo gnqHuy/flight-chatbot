@@ -1,4 +1,5 @@
 'use client';
+/** Thanh lọc khoảng thời gian và hãng dùng chung cho các trang admin. */
 
 import CustomSelect from '@/components/ui/CustomSelect';
 import { presetRange, useAdminFilters } from './useAdminFilters';

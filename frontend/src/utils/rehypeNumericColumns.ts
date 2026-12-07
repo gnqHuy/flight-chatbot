@@ -20,6 +20,7 @@ const CELL_TAGS = new Set(['td', 'th']);
 // tabular-nums: chữ số cùng bề rộng; nowrap: '1.590.000 VND' không bị ngắt dòng giữa số
 const NUMERIC_CLASSES = ['tabular-nums', 'whitespace-nowrap'];
 
+/** Plugin rehype căn phải các cột số của bảng Markdown. */
 export default function rehypeNumericColumns() {
   return (tree: Root) => {
     visitElements(tree, (element) => {
@@ -28,10 +29,12 @@ export default function rehypeNumericColumns() {
   };
 }
 
+/** Ô có phải giá trị số không. */
 export function isNumericCell(text: string): boolean {
   return NUMERIC_CELL.test(text.trim());
 }
 
+/** Căn phải các cột mà mọi ô có dữ liệu đều là số. */
 function alignNumericColumns(table: Element): void {
   const headRows = rowsOf(childElement(table, 'thead'));
   const bodyRows = rowsOf(childElement(table, 'tbody'));
@@ -45,6 +48,7 @@ function alignNumericColumns(table: Element): void {
   }
 }
 
+/** Cột có toàn ô số (bỏ ô trống) không. */
 function isNumericColumn(bodyRows: Element[], column: number): boolean {
   let numericCells = 0;
   for (const row of bodyRows) {
@@ -56,6 +60,7 @@ function isNumericColumn(bodyRows: Element[], column: number): boolean {
   return numericCells > 0;
 }
 
+/** Gắn căn phải và class số cho ô. */
 function markRightAligned(cell: Element): void {
   cell.properties = cell.properties || {};
   if (!cell.properties.align) cell.properties.align = 'right';     // căn lề markdown ghi sẵn → giữ
@@ -72,19 +77,23 @@ function visitElements(node: Root | RootContent | ElementContent, visit: (elemen
   }
 }
 
+/** Phần tử con đầu tiên có tên thẻ chỉ định. */
 function childElement(parent: Element, tagName: string): Element | undefined {
   return parent.children.find((child): child is Element => child.type === 'element' && child.tagName === tagName);
 }
 
+/** Các hàng của phần bảng. */
 function rowsOf(section: Element | undefined): Element[] {
   if (!section) return [];
   return section.children.filter((child): child is Element => child.type === 'element' && child.tagName === 'tr');
 }
 
+/** Các ô của hàng. */
 function cellsOf(row: Element): Element[] {
   return row.children.filter((child): child is Element => child.type === 'element' && CELL_TAGS.has(child.tagName));
 }
 
+/** Toàn bộ chữ trong node. */
 function textOf(node: ElementContent | undefined): string {
   if (!node) return '';
   if (node.type === 'text') return node.value;

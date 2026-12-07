@@ -1,3 +1,4 @@
+/** Kiểu dữ liệu tin nhắn chat, action giao diện và bộ lọc vé. */
 import { Role } from './enums/Role';
 import { ComponentType } from './enums/ComponentType';
 

@@ -1,4 +1,5 @@
 'use client';
+/** Log của một lần chạy pipeline, lọc theo mức và tự cuộn. */
 
 import { useEffect, useRef, useState } from 'react';
 import type { EventLevel, PipelineEvent } from '@/types/Admin';
@@ -16,6 +17,7 @@ const LEVEL_CLS: Record<string, string> = {
 // gần đáy trong khoảng này (px) thì coi như đang theo dõi → tự cuộn khi có log mới
 const STICK_TO_BOTTOM_PX = 40;
 
+/** Giờ của log dạng HH:MM:SS. */
 const time = (iso: string) => new Date(iso).toLocaleTimeString('vi-VN', { hour12: false });
 
 /**

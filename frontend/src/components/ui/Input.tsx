@@ -1,3 +1,4 @@
+/** Ô nhập có nhãn và icon dùng chung. */
 import { forwardRef, InputHTMLAttributes, ReactNode } from 'react';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -6,6 +7,7 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   onIconClick?: () => void;
 }
 
+/** Ô nhập có nhãn, icon bấm được (vd hiện mật khẩu). */
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, id, icon, onIconClick, className = '', ...props }, ref) => {
     return (

@@ -1,3 +1,4 @@
+/** Nút dùng chung với các kiểu primary / outline / icon / ghost. */
 import { ButtonHTMLAttributes, ReactNode } from 'react';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -5,6 +6,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
 }
 
+/** Nút theo kiểu chọn. */
 export const Button = ({
   variant = 'primary',
   className = '',

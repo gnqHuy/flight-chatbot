@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Tổng quan: chỉ số KPI, biểu đồ theo thời gian, phân bố intent / hãng / lỗi. */
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -74,6 +75,7 @@ function shiftDay(iso: string, n: number) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** Danh sách ngày YYYY-MM-DD trong khoảng. */
 function days(from: string, to: string) {
   const out: string[] = [];
   const d = new Date(`${from}T00:00:00`);
@@ -85,6 +87,7 @@ function days(from: string, to: string) {
   return out;
 }
 
+/** Tải số liệu thống kê theo bộ lọc và vẽ các thẻ KPI, biểu đồ. */
 function Dashboard() {
   const { period } = useAdminFilters();
   const router = useRouter();
@@ -405,6 +408,7 @@ function Dashboard() {
   );
 }
 
+/** Bọc trang trong Suspense vì đọc tham số URL. */
 export default function AdminOverviewPage() {
   return (
     <Suspense>

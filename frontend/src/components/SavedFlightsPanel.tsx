@@ -1,4 +1,5 @@
 'use client';
+/** Panel các chuyến bay đã lưu của hội thoại. */
 
 import { useEffect, useState } from 'react';
 import { X, Heart } from 'lucide-react';
@@ -15,6 +16,7 @@ type Props = {
   onAskAI: (prompt: string) => void;
 };
 
+/** Tải và hiển thị vé đã lưu; xoá danh sách khi đăng xuất hoặc đổi hội thoại. */
 export default function SavedFlightsPanel({ isOpen, onClose, conversationId, onAskAI }: Props) {
   const { user, sessionEpoch } = useAuth();
   const [flights, setFlights] = useState<FlightOffer[]>([]);

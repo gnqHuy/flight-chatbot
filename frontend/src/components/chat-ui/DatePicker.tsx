@@ -1,4 +1,5 @@
 'use client';
+/** Form chọn ngày đi / ngày về trên lịch (Generative UI). */
 
 import { useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -89,6 +90,7 @@ export default function DatePicker({ action, onSubmit }: Props) {
   );
 }
 
+/** Nút chuyển tháng của lịch. */
 function MonthButton({
   label,
   disabled,
@@ -120,6 +122,7 @@ function monthOf(isoDate: string): Month {
   return { year: Number(isoDate.slice(0, 4)), month: Number(isoDate.slice(5, 7)) - 1 };
 }
 
+/** Cộng / trừ số tháng. */
 function addMonths({ year, month }: Month, delta: number): Month {
   const total = year * 12 + month + delta;
   return { year: Math.floor(total / 12), month: total % 12 };
@@ -133,10 +136,12 @@ function monthCells({ year, month }: Month): (string | null)[] {
   return [...Array<null>(leadingBlanks).fill(null), ...days];
 }
 
+/** Ngày dạng YYYY-MM-DD (tháng tính từ 0). */
 function toIso(year: number, month: number, day: number): string {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** Ngày YYYY-MM-DD hiển thị dạng dd/mm/yyyy. */
 function displayDate(isoDate: string): string {
   const [year, month, day] = isoDate.split('-');
   return day && month && year ? `${day}/${month}/${year}` : isoDate;

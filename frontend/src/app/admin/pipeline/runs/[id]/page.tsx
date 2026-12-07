@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin chi tiết một lần chạy pipeline: thông tin, số liệu từng bước, log trực tiếp. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -27,6 +28,7 @@ import {
 const POLL_MS = 2500;             // run đang chờ / chạy → hỏi run + log mới 2,5 s/lần; xong thì thôi
 const EVENTS_PAGE = 500;          // = limit mỗi lần đọc log; đủ trang → đọc tiếp ngay
 
+/** Tải lần chạy và log mới theo chu kỳ khi còn đang chạy; nút huỷ. */
 export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [run, setRun] = useState<RunDetail>();
@@ -118,6 +120,7 @@ export default function RunDetailPage() {
   );
 }
 
+/** Bảng thông tin lần chạy: người chạy, thời gian, tham số, token, chi phí. */
 function InfoCard({ run }: { run: RunDetail }) {
   const params = run.params;
   const rows: [string, React.ReactNode][] = [

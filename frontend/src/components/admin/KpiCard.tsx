@@ -1,4 +1,5 @@
 'use client';
+/** Thẻ KPI trên trang Tổng quan admin. */
 
 import { Line, LineChart, ResponsiveContainer } from 'recharts';
 import type { Kpi } from '@/types/Admin';

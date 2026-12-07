@@ -1,3 +1,4 @@
+/** Dòng trạng thái của bảng admin: đang tải, lỗi, không có dữ liệu. */
 import { AlertTriangle } from 'lucide-react';
 
 type Props = {

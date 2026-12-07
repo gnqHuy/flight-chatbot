@@ -43,17 +43,23 @@ export const BAD = 'var(--destructive)';
 export const MUTED = 'var(--muted-foreground)';
 
 const nf = new Intl.NumberFormat('vi-VN');
+/** Số nguyên có dấu ngăn cách, không có thì "—". */
 export const fmtInt = (v: number | null | undefined) => (v == null ? '—' : nf.format(Math.round(v)));
+/** Tỉ lệ dạng phần trăm (dấu phẩy thập phân). */
 export const fmtPct = (v: number | null | undefined, digits = 0) =>
   v == null ? '—' : `${(v * 100).toFixed(digits).replace('.', ',')}%`;
+/** Số tiền USD, 4 chữ số lẻ khi nhỏ hơn 1 đô. */
 export const fmtUsd = (v: number | null | undefined) =>
   v == null ? '—' : v < 1 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`;
+/** Thời gian: mili giây, từ 1000 ms trở lên đổi sang giây. */
 export const fmtMs = (v: number | null | undefined) =>
   v == null ? '—' : v >= 1000 ? `${(v / 1000).toFixed(1).replace('.', ',')} giây` : `${Math.round(v)} ms`;
+/** Ngày dạng dd/mm. */
 export const fmtDate = (iso: string) => {
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
+/** Ngày giờ theo định dạng Việt Nam, không có thì "—". */
 export const fmtDateTime = (iso: string | null | undefined) =>
   iso
     ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -140,6 +146,7 @@ export const REVIEW_REASON_LABELS: Record<string, string> = {
   DUPLICATE: 'Trùng trang khác',
   EXPIRED: 'Đã hết hạn',
 };
+/** Nhãn tiếng Việt của lý do cần xem lại / lỗi ở bước nào. */
 export const reviewReasonLabel = (reason: string) =>
   REVIEW_REASON_LABELS[reason] || (reason.startsWith('ERROR_') ? `Lỗi ở bước ${reason.slice(6).toLowerCase()}` : reason);
 

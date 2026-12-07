@@ -1,3 +1,4 @@
+/** Bảng URL kho tri thức trên trang admin. */
 import Link from 'next/link';
 import type { KbUrlRow } from '@/types/Admin';
 import StatusBadge, { Tag } from '../StatusBadge';

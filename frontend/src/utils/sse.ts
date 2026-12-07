@@ -8,6 +8,7 @@
  */
 export type SseEvent = { event: string; data: string };
 
+/** Bộ phân tích luồng SSE: nhận từng mảnh chữ, gọi onEvent cho mỗi sự kiện trọn vẹn. */
 export function createSseParser(onEvent: (event: SseEvent) => void): (chunk: string) => void {
   let buffer = '';
   return (chunk: string) => {
@@ -24,6 +25,7 @@ export function createSseParser(onEvent: (event: SseEvent) => void): (chunk: str
   };
 }
 
+/** Đọc một khối SSE thành sự kiện (tên + dữ liệu), khối rỗng thì null. */
 function parseBlock(block: string): SseEvent | null {
   let event = 'message';
   const dataLines: string[] = [];

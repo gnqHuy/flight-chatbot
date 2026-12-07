@@ -1,4 +1,5 @@
 'use client';
+/** Nút đánh giá 👍 / 👎 dưới câu trả lời của bot. */
 
 import { useState } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';

@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Hội thoại: tra cứu các lượt chat theo từ khoá, kết quả, đánh giá, intent, hãng, độ trễ. */
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -12,6 +13,7 @@ import CustomSelect from '@/components/ui/CustomSelect';
 
 const SIZE = 30;
 
+/** Bảng lượt chat có bộ lọc và phân trang. */
 function ConversationList() {
   const { params, set } = useAdminFilters();
   const [data, setData] = useState<Page<AdminConversationRow>>();
@@ -263,6 +265,7 @@ function ConversationList() {
   );
 }
 
+/** Bọc trang trong Suspense vì đọc tham số URL. */
 export default function ConversationsPage() {
   return (
     <Suspense>

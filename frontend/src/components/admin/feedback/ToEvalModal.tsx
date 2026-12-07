@@ -1,4 +1,5 @@
 'use client';
+/** Hộp thoại chuyển một đánh giá 👎 thành case kiểm thử intent. */
 
 import { useState } from 'react';
 import { adminAPI, errorText } from '@/services/adminAPI';

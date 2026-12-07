@@ -1,4 +1,5 @@
 'use client';
+/** Thẻ trạng thái worker pipeline và lần chạy hiện tại. */
 
 import Link from 'next/link';
 import { Activity, CircleOff, XCircle } from 'lucide-react';

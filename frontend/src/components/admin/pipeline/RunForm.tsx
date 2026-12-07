@@ -1,4 +1,5 @@
 'use client';
+/** Form xếp hàng một lần chạy pipeline và nút đồng bộ khuyến mãi. */
 
 import { useState } from 'react';
 import { Play, Tag as TagIcon } from 'lucide-react';
@@ -18,6 +19,7 @@ type Props = {
 // category chọn được ở form — không có exclude (URL loại bỏ không chạy pipeline)
 const FORM_CATEGORIES = Object.keys(CATEGORY_LABELS).filter((category) => category !== 'exclude');
 
+/** Thêm phần tử nếu chưa có, bỏ nếu đã có. */
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((value) => value !== item) : [...list, item]);
 
 /** Form "Chạy pipeline" → hộp tóm tắt → xếp hàng. Kèm nút nhanh "Đồng bộ khuyến mãi". */
@@ -149,6 +151,7 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
   );
 }
 
+/** Nhóm lựa chọn có nhãn. */
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
@@ -158,6 +161,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+/** Ô checkbox có nhãn. */
 function Check({ checked, onChange, children }: { checked: boolean; onChange: () => void; children: React.ReactNode }) {
   return (
     <label className="text-foreground flex cursor-pointer items-center gap-1.5 text-[13px]">

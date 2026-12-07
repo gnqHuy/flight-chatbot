@@ -1,4 +1,5 @@
 'use client';
+/** Trang đăng nhập / đăng ký. */
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -23,6 +24,7 @@ import { FaApple } from 'react-icons/fa';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 
+/** Form đăng nhập hoặc đăng ký, chuyển qua lại giữa hai chế độ. */
 export default function LoginPage() {
   const [isLoginView, setIsLoginView] = useState(true);
 

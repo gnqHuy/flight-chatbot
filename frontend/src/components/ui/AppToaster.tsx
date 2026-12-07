@@ -1,9 +1,11 @@
 'use client';
+/** Toaster thông báo (sonner) theo theme sáng / tối. */
 
 import { useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, Loader2 } from 'lucide-react';
 
+/** Toaster đổi theme theo class của thẻ html. */
 export default function AppToaster() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
 

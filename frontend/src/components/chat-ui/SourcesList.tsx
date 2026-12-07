@@ -1,3 +1,4 @@
+/** Thẻ nguồn dưới câu trả lời chính sách — còn dùng cho tin nhắn cũ có action show_sources. */
 import { ExternalLink } from 'lucide-react';
 import type { SourceItem } from '@/types/ChatMessage';
 

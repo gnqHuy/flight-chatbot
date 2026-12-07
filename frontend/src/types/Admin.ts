@@ -1,3 +1,4 @@
+/** Kiểu dữ liệu của API admin. */
 export type Kpi = { value: number | null; previous: number | null; sparkline: number[] | null };
 
 export interface Overview {

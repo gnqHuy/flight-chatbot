@@ -1,4 +1,5 @@
 'use client';
+/** Ngăn sửa tay một khuyến mãi, xem trước thẻ khuyến mãi. */
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -35,6 +36,7 @@ const SCOPE_LABELS: Record<Promotion['scope'], string> = {
 const NULLABLE_TEXT: (keyof Form)[] = ['promo_code', 'discount_text'];
 const DATE_FIELDS: (keyof Form)[] = ['booking_start_date', 'booking_end_date', 'travel_start_date', 'travel_end_date'];
 
+/** Đổi khuyến mãi thành giá trị form. */
 const formOf = (promo: Promotion): Form => ({
   promo_name: promo.promo_name,
   promo_code: promo.promo_code || '',
@@ -252,6 +254,7 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
   );
 }
 
+/** Ô chọn ngày có nhãn. */
 function DateField({ label, value, onChange, className }: { label: React.ReactNode; value: string; onChange: (value: string) => void; className: string }) {
   return (
     <label className="block">

@@ -1,4 +1,5 @@
 'use client';
+/** Thẻ một chuyến bay: hãng, giờ bay, thời gian, điểm dừng, giá / người, hành lý. */
 
 import { FlightOffer } from '@/types/FlightOffer';
 import { pricePerPerson } from '@/utils/flightFilters';
@@ -58,6 +59,7 @@ const AIRLINE_DISPLAY_NAMES: Record<string, string> = {
   QH: 'Bamboo Airways',
 };
 
+/** Tên thành phố của sân bay: dữ liệu gốc nếu có, không thì tra bảng mã IATA. */
 export function cityNameOf(iata?: string, rawCity?: string): string | null {
   if (rawCity && rawCity.trim() && rawCity.trim().toUpperCase() !== (iata || '').toUpperCase()) {
     return rawCity.trim();
@@ -66,6 +68,7 @@ export function cityNameOf(iata?: string, rawCity?: string): string | null {
   return IATA_CITY_MAP[iata.toUpperCase()] || null;
 }
 
+/** Ngày dạng dd/mm/yyyy. */
 export function formatShortDateVi(isoAt?: string): string | null {
   if (!isoAt) return null;
   const datePart = isoAt.slice(0, 10);
@@ -74,6 +77,7 @@ export function formatShortDateVi(isoAt?: string): string | null {
   return `${d}/${m}/${y}`;
 }
 
+/** Ngày đầy đủ kèm thứ bằng tiếng Việt. */
 export function formatFullDateVi(isoAt?: string): string | null {
   if (!isoAt) return null;
   const datePart = isoAt.slice(0, 10);
@@ -124,6 +128,7 @@ function getFareBadgeClasses(fareOption?: string | null): string {
   return 'border-0 bg-muted/65 text-foreground/80 font-medium';
 }
 
+/** Thẻ vé kèm nút hỏi AI, chọn để so sánh, lưu vé. */
 const FlightOfferCard: React.FC<Props> = ({
   flight,
   passengers,

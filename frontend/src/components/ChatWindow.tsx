@@ -1,4 +1,5 @@
 'use client';
+/** Cửa sổ chat: gửi tin nhắn (stream), hiển thị câu trả lời, action giao diện và form. */
 
 import {
   chatAPI,
@@ -104,6 +105,7 @@ const SUGGESTION_CARDS = [
   },
 ];
 
+/** Tên gọi ngắn để chào: từ cuối của họ tên, không có thì phần trước @ của email. */
 function extractShortName(fullName?: string | null, email?: string | null): string | null {
   if (fullName && fullName.trim()) {
     const parts = fullName.trim().split(/\s+/);
@@ -115,6 +117,7 @@ function extractShortName(fullName?: string | null, email?: string | null): stri
   return null;
 }
 
+/** Tải lịch sử, gửi tin nhắn / form, nhận stream và báo action cho bố cục. */
 const ChatWindow = ({
   isWorkspaceOpen,
   conversationId,

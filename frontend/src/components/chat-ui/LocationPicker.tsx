@@ -1,4 +1,5 @@
 'use client';
+/** Form chọn điểm đi / điểm đến có ô tìm không dấu (Generative UI). */
 
 import { useMemo, useState } from 'react';
 import { MapPin } from 'lucide-react';
@@ -84,6 +85,7 @@ export function filterAirports(suggestions: LocationSuggestion[], query: string)
   return scored.sort((a, b) => b.score - a.score).map((item) => item.airport);
 }
 
+/** Mức khớp của sân bay với từ khoá: đúng, đầu từ, chứa, không khớp. */
 function matchScore(airport: LocationSuggestion, needle: string): number {
   const terms = [fold(airport.city), fold(airport.airport), ...airport.aliases];
   if (airport.iata.toLowerCase() === needle || terms.includes(needle)) return 3;      // khớp đúng: "hn", "han"
@@ -92,6 +94,7 @@ function matchScore(airport: LocationSuggestion, needle: string): number {
   return 0;
 }
 
+/** Câu lỗi hiển thị khi gửi form thất bại. */
 export function errorMessage(error: unknown): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
   return typeof detail === 'string' ? detail : 'Không gửi được, vui lòng thử lại.';

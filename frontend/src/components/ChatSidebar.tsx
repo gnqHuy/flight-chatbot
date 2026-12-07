@@ -1,4 +1,5 @@
 'use client';
+/** Sidebar danh sách hội thoại: tạo mới, đổi tên, xoá, thu gọn. */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Menu, PanelLeft, SquarePen, MessageSquare, Trash2, Edit, Check, Lock } from 'lucide-react';
@@ -14,6 +15,7 @@ type Props = {
   onToggle?: (isOpen: boolean) => void;
 };
 
+/** Danh sách hội thoại của người dùng đã đăng nhập. */
 const ChatSidebar = ({ onToggle }: Props) => {
   const pathname = usePathname();
   const { user, isLoading: authLoading, sessionEpoch } = useAuth();

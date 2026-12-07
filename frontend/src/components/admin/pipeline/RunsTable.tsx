@@ -1,3 +1,4 @@
+/** Bảng lịch sử các lần chạy pipeline. */
 import Link from 'next/link';
 import type { RunRow } from '@/types/Admin';
 import StatusBadge from '../StatusBadge';

@@ -1,3 +1,4 @@
+/** Layout gốc của ứng dụng: font, AuthProvider, khung AppShell và toaster. */
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
@@ -37,6 +38,7 @@ export const metadata: Metadata = {
   description: 'FlyChat – Trợ lý AI tìm kiếm vé máy bay',
 };
 
+/** Bọc mọi trang bằng provider xác thực và khung giao diện chung. */
 export default function RootLayout({
   children,
 }: Readonly<{

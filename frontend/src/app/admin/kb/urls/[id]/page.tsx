@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin chi tiết một URL của kho tri thức: dữ liệu từng bước pipeline và các thao tác tay. */
 
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
@@ -28,6 +29,7 @@ const RERUN_STAGES: RerunStage[] = ['fetch', 'extract', 'format', 'chunk'];
 type ContentTab = 'raw' | 'extracted' | 'formatted' | 'chunks';
 type Message = { text: React.ReactNode; tone: 'error' | 'success' | 'warn' } | null;
 
+/** Trace của URL theo tab (HTML gốc, văn bản extract, format, chunk) và các thao tác. */
 export default function UrlDetailPage() {
   const { id } = useParams<{ id: string }>();
   const urlId = Number(id);
@@ -158,6 +160,7 @@ export default function UrlDetailPage() {
   );
 }
 
+/** Tiêu đề, URL, trạng thái và lý do bỏ trang. */
 function Header({ trace }: { trace: UrlTrace }) {
   const { url, staging } = trace;
   return (
@@ -196,6 +199,7 @@ type ActionsProps = {
   onUnlock: () => void;
 };
 
+/** Các thao tác: bật / tắt, đổi loại trang, chạy lại, duyệt, sửa / mở khoá text tay. */
 function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, onEdit, onUnlock }: ActionsProps) {
   const [category, setCategory] = useState(trace.url.category);
   const [stage, setStage] = useState<RerunStage>('format');
@@ -248,6 +252,7 @@ function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, 
   );
 }
 
+/** Kết quả kiểm tra lại trang đã format (vấn đề, độ dài, dòng bị mất). */
 function ReviewBox({ review }: { review: NonNullable<UrlTrace['review']> }) {
   return (
     <section className="border-accent/30 bg-accent/10 text-foreground space-y-2 rounded-2xl border p-4 text-[13px]">
@@ -272,6 +277,7 @@ function ReviewBox({ review }: { review: NonNullable<UrlTrace['review']> }) {
   );
 }
 
+/** HTML gốc dạng mã hoặc xem như trang. */
 function RawTab({ raw }: { raw: UrlTrace['raw_html'] }) {
   const [rendered, setRendered] = useState(false);
   if (raw.error) return <Notice text={`Không đọc được file HTML: ${raw.error}`} />;
@@ -299,6 +305,7 @@ function RawTab({ raw }: { raw: UrlTrace['raw_html'] }) {
   );
 }
 
+/** Danh sách chunk của URL, đánh dấu chunk ngắn. */
 function ChunksTab({ chunks }: { chunks: KbChunkRow[] }) {
   const [showEmbed, setShowEmbed] = useState(false);
   if (!chunks.length) return <EmptyBox text="Chưa có chunk" />;
@@ -344,6 +351,7 @@ function ChunksTab({ chunks }: { chunks: KbChunkRow[] }) {
   );
 }
 
+/** Log pipeline nhắc tới URL. */
 function EventsBox({ events }: { events: UrlTrace['events'] }) {
   if (!events.length) return null;
   return (
@@ -367,6 +375,7 @@ function EventsBox({ events }: { events: UrlTrace['events'] }) {
   );
 }
 
+/** Khối văn bản dài kèm số ký tự. */
 function TextBlock({ text, empty }: { text: string | null; empty: string }) {
   if (!text) return <EmptyBox text={empty} />;
   return (
@@ -379,6 +388,7 @@ function TextBlock({ text, empty }: { text: string | null; empty: string }) {
   );
 }
 
+/** Ô báo chưa có dữ liệu. */
 function EmptyBox({ text }: { text: string }) {
   return <p className="border-border bg-card text-muted-foreground rounded-2xl border border-dashed p-8 text-center text-[13px]">{text}</p>;
 }

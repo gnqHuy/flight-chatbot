@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin Người dùng: danh sách tài khoản, đổi vai trò / khoá, và nhật ký thao tác admin. */
 
 import { useCallback, useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -19,6 +20,7 @@ const ACTION_LABELS: Record<string, string> = {
   'airline.bulk_create': 'Thêm hãng bay hàng loạt',
 };
 
+/** Hai tab người dùng và nhật ký thao tác. */
 export default function UsersPage() {
   const { user: me } = useAuth();
   const [tab, setTab] = useState<'users' | 'audit'>('users');

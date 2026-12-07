@@ -1,4 +1,5 @@
 'use client';
+/** Hiển thị action giao diện (Generative UI) kèm tin nhắn bot: form, thẻ khuyến mãi, nút xem danh sách vé. */
 
 import React from 'react';
 import { ListFilter, Ticket } from 'lucide-react';
@@ -19,6 +20,7 @@ type Props = {
 
 type RendererProps = { action: ChatAction; onViewFlightList?: (searchId: string) => void; onSubmit: SubmitForm };
 
+/** Hàm gửi form mặc định khi nơi hiển thị không hỗ trợ gửi. */
 const noSubmit: SubmitForm = async () => {
   throw new Error('Không gửi được form ở đây');
 };
@@ -87,16 +89,19 @@ const RENDERERS: Record<string, (props: RendererProps) => React.ReactNode> = {
   },
 };
 
+/** Chọn component theo loại action. */
 const ActionRenderer: React.FC<Props> = ({ action, onViewFlightList, onSubmit }) => {
   if (!action || !action.type) return null;
   const render = RENDERERS[String(action.type).toLowerCase()];
   return render ? <>{render({ action, onViewFlightList, onSubmit: onSubmit || noSubmit })}</> : null;
 };
 
+/** Khối thụt lề thẳng với nội dung tin nhắn bot. */
 function Indented({ children }: { children: React.ReactNode }) {
   return <div className="mb-3 ml-0 max-w-full sm:ml-11 sm:max-w-[85%]">{children}</div>;
 }
 
+/** Nút mở panel danh sách vé. */
 function ViewListButton({
   onClick,
   tone,

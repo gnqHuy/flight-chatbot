@@ -1,3 +1,4 @@
+/** Nhãn trạng thái và nhãn tag dùng chung cho bảng admin. */
 type Style = { label: string; cls: string };
 
 type Props = {

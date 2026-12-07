@@ -1,4 +1,5 @@
 'use client';
+/** Trang admin chi tiết hội thoại: các lượt chat và trace của từng lượt (node, truy xuất, prompt, chạy lại). */
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -13,6 +14,7 @@ import TraceWaterfall from '@/components/admin/TraceWaterfall';
 import { useAdminFilters } from '@/components/admin/useAdminFilters';
 import { INTENT_LABELS, OUTCOME_STYLE, fmtDateTime, fmtInt, fmtMs, fmtUsd } from '@/components/admin/format';
 
+/** Nhãn kết quả của lượt (lỗi / không tìm thấy). */
 const Badge = ({ outcome }: { outcome?: string | null }) =>
   outcome ? (
     <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${OUTCOME_STYLE[outcome]?.cls || ''}`}>
@@ -20,6 +22,7 @@ const Badge = ({ outcome }: { outcome?: string | null }) =>
     </span>
   ) : null;
 
+/** Khối có tiêu đề nhỏ trong bảng trace. */
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="space-y-2">
     <h4 className="text-muted-foreground text-[11.5px] font-semibold tracking-wider uppercase">{title}</h4>
@@ -27,6 +30,7 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
   </section>
 );
 
+/** Trace của một lượt: dữ liệu node, chunk truy xuất, câu trả lời, nút chạy lại. */
 function TracePanel({ turnId, onNavigate }: { turnId: string; onNavigate: (id: string) => void }) {
   const [turn, setTurn] = useState<TurnDetail>();
   const [reveal, setReveal] = useState(false);
@@ -253,6 +257,7 @@ function TracePanel({ turnId, onNavigate }: { turnId: string; onNavigate: (id: s
   );
 }
 
+/** Danh sách lượt của hội thoại và trace của lượt đang chọn. */
 function ConversationDetail() {
   const { id } = useParams<{ id: string }>();
   const { params, set } = useAdminFilters();
@@ -409,6 +414,7 @@ function ConversationDetail() {
   );
 }
 
+/** Bọc trang trong Suspense vì đọc tham số URL. */
 export default function ConversationDetailPage() {
   return (
     <Suspense>

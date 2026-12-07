@@ -1,3 +1,4 @@
+/** Các hàm gọi API chat: hội thoại, tin nhắn (thường và stream SSE), form, vé, đánh giá. */
 import { ActiveFilters, ChatAction, ChatMessage } from '@/types/ChatMessage';
 import { FlightOffer } from '@/types/FlightOffer';
 import api from '@/utils/api';
@@ -19,6 +20,7 @@ export type ChatStreamHandlers = {
 
 /** Chưa nhận được phản hồi (lỗi mạng / status khác 2xx) → server CHƯA chạy lượt này, gọi endpoint cũ được. */
 export class ChatStreamNotStartedError extends Error {
+  /** Lỗi khi không mở được stream. */
   constructor(readonly status?: number) {
     super(status ? `Stream trả HTTP ${status}` : 'Không kết nối được stream');
     this.name = 'ChatStreamNotStartedError';
@@ -27,6 +29,7 @@ export class ChatStreamNotStartedError extends Error {
 
 /** Mất kết nối khi đang đọc stream → server VẪN chạy xong và lưu lượt này: tải lại lịch sử, KHÔNG gửi lại. */
 export class ChatStreamBrokenError extends Error {
+  /** Lỗi khi stream bị ngắt giữa chừng. */
   constructor() {
     super('Mất kết nối giữa chừng');
     this.name = 'ChatStreamBrokenError';
@@ -35,6 +38,7 @@ export class ChatStreamBrokenError extends Error {
 
 /** Server báo lỗi bằng sự kiện error (câu thân thiện, đã đọc được). */
 export class ChatStreamServerError extends Error {
+  /** Lỗi do server gửi trong stream. */
   constructor(message: string) {
     super(message);
     this.name = 'ChatStreamServerError';
@@ -51,6 +55,7 @@ export function abortActiveChatRequests() {
   }
 }
 
+/** Huỷ yêu cầu chat đang chạy và tạo tín hiệu huỷ mới. */
 function nextChatAbortSignal(): AbortSignal {
   if (activeChatAbortController) {
     activeChatAbortController.abort();
@@ -154,11 +159,13 @@ export const chatAPI = {
     return res.data;
   },
 };
+/** Header Authorization từ token đã lưu. */
 function authHeaders(): Record<string, string> {
   const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+/** Mở stream SSE gửi tin nhắn. */
 async function openStream(
   conversationId: string,
   content: string,
@@ -184,6 +191,7 @@ async function openStream(
   return response;
 }
 
+/** Đọc stream SSE, gọi handler theo sự kiện, trả kết quả cuối. */
 async function readStream(response: Response, handlers: ChatStreamHandlers): Promise<ChatStreamDone> {
   let done: ChatStreamDone | null = null;
   let serverError: string | null = null;
