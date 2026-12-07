@@ -1,0 +1,2 @@
+# script bash phải giữ LF: core.autocrlf=true đổi sang CRLF khi checkout → bash báo lỗi "\r: command not found"
+*.sh text eol=lf
