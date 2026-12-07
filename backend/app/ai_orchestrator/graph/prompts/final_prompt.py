@@ -2,11 +2,11 @@
 app/ai_orchestrator/graph/prompts/final_prompt.py — system prompt của bước soạn câu trả lời (final_response_node).
 
 final-v2 (ĐANG DÙNG): prompt lắp ghép ở prompts/final/ (base + module theo loại dữ liệu) — compose.build_final_prompt.
-FINAL_PROMPT_V1 (final-v1, giữ để eval_final so sánh): đặc tả final_response_spec.md mục 3 — chỉ dùng khi lượt cần LLM (chính sách,
+FINAL_PROMPT_V1 (final-v1, giữ để evaluate_final_response so sánh): đặc tả final_response_spec.md mục 3 — chỉ dùng khi lượt cần LLM (chính sách,
 khuyến mãi, so sánh, ngoài phạm vi, chào hỏi); lượt chỉ có thao tác giao diện trả lời bằng câu mẫu
 (graph/response_templates.py), không gọi LLM. Biến: {lang}, {known_info} (<trang_thai> = turn_facts.facts_text),
 {prewritten} (<cau_soan_san>), {context} (<du_lieu>), {history}; câu hỏi khách ở lượt "human".
-FINAL_PROMPT_V0 (final-v0): prompt cũ, GIỮ NGUYÊN để scripts/eval/eval_final.py chạy so sánh v0 ↔ v1.
+FINAL_PROMPT_V0 (final-v0): prompt cũ, GIỮ NGUYÊN để scripts/evaluation/evaluate_final_response.py chạy so sánh v0 ↔ v1.
 """
 
 FINAL_PROMPT_VERSION = "final-v2"          # ghi vào trace mỗi lượt (span final_response)

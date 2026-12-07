@@ -300,7 +300,7 @@ def stable_ranking(ranked: list[tuple[int, float]], hits: list) -> list[tuple[in
 
 
 def rerank_document(payload: dict, with_title: bool) -> str:
-    """Chuỗi đưa vào model rerank cho 1 chunk — NGUỒN DUY NHẤT (scripts/eval/rag_eval dùng lại hàm này).
+    """Chuỗi đưa vào model rerank cho 1 chunk — NGUỒN DUY NHẤT (scripts/evaluation/evaluate_retrieval_dev_set dùng lại hàm này).
     with_title: "<tiêu đề> > <mục>\\n<nội dung>". Đo trên bộ eval dev 23/11/2026: chunk FAQ có câu hỏi nằm trong tên mục,
     phần text chỉ còn câu trả lời → rerank chỉ nội dung cho ~0.007 (rag-040, rag-049); kèm tiêu đề Hit@1 0.50 → 0.64."""
     text = payload.get("text") or ""

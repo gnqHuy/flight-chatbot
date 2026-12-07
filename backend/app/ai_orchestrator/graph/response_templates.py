@@ -7,7 +7,7 @@ final_response_node gọi plan_response(state):
     KHÔNG gọi LLM (nhanh hơn 2–4 s, không thể bịa số).
   - LLM: có ít nhất 1 phần cần LLM (chính sách, khuyến mãi, so sánh chuyến, ngoài phạm vi, chào hỏi, phần lạ) →
     các phần thao tác giao diện vẫn soạn sẵn bằng code (`lead`) + bảng so sánh chuyến (utils/comparison_table) →
-    CODE đặt nguyên văn ở đầu câu trả lời, LLM chỉ viết phần tiếp theo. (Spec gốc: LLM chép nguyên; đo ở eval_final
+    CODE đặt nguyên văn ở đầu câu trả lời, LLM chỉ viết phần tiếp theo. (Spec gốc: LLM chép nguyên; đo ở evaluate_final_response
     11/2026: LLM chỉ chép đúng câu soạn sẵn 2/3 lượt, bảng so sánh 3/6 — tự cắt hàng / vẽ bảng khác.)
   - Lời mời điền form (`forms`) do code thêm vào CUỐI câu trả lời ở cả 2 chế độ ("form đang chờ luôn đứng cuối").
 

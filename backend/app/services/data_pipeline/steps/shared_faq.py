@@ -19,7 +19,7 @@ dung) rồi "## Câu hỏi thường gặp" (accordion) gồm bài của các tr
     Trang nhà không có câu hỏi đó trong accordion (website bỏ câu hỏi của chính trang) → thêm vào cuối FAQ của trang nhà.
 Kiểm (lost_segments): hợp các đoạn câu của nhóm trước và sau khi cắt phải bằng nhau (bỏ qua dòng câu hỏi).
 Hàm thuần: đọc / trả Line (steps/extractor), không DB, không mạng. Gọi từ Extractor (cả nhóm, kể cả trang không nằm
-trong lượt chạy — chỉ đọc) và scripts/kb/extract_dryrun.
+trong lượt chạy — chỉ đọc) và scripts/knowledge_base/05_dry_run_extract.
 """
 from __future__ import annotations
 

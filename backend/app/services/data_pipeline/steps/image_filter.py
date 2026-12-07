@@ -17,8 +17,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-# is_reasoning_model ở core (dùng chung với llm_setup, 29/11/2026); giữ tên ở đây vì formatter, scripts/kb/e2_context,
-# e6_judge import từ module này
+# is_reasoning_model ở core (dùng chung với llm_setup, 29/11/2026); giữ tên ở đây vì formatter, scripts/knowledge_base/13_add_chunk_context,
+# judge_retrieval_with_llm import từ module này
 from app.core.llm_models import is_reasoning_model
 from app.services.data_pipeline.config import KB_DIR
 

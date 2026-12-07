@@ -29,7 +29,7 @@ Code tự sửa đầu ra của model (không phụ thuộc hoàn toàn vào pro
     tắt do code: khi có số trẻ em / em bé, hoặc khi gửi form tuổi);
   - compare_flights chỉ giữ số hiệu có trong tin nhắn hiện tại VÀ trong last_search (keep_valid_compare_flights) —
     model hay chép từ lịch sử / từ ví dụ "VN123" của EXTRACT_PROMPT_FT (không sửa prompt FT: phải khớp lúc train).
-_trace ghi extract_output (task đầy đủ model trả) → chat_turn_logs.node_spans (export_turns đọc).
+_trace ghi extract_output (task đầy đủ model trả) → chat_turn_logs.node_spans (export_chat_turns đọc).
 """
 import json
 import logging
@@ -132,7 +132,7 @@ async def extract_intent_node(state: ChatState) -> dict:
 
     trace = {"prompt_version": extraction.prompt_version, "extract_provider_used": extraction.provider,
              "latency_ms": extraction.latency_ms,
-             # đầu ra đầy đủ của model (cả task out_of_scope) → chat_turn_logs.node_spans → export_turns
+             # đầu ra đầy đủ của model (cả task out_of_scope) → chat_turn_logs.node_spans → export_chat_turns
              "extract_output": [task.model_dump(mode="json", exclude_none=True) for task in result.tasks or []]}
     if dropped_flights:
         trace["dropped_compare_flights"] = dropped_flights
@@ -209,7 +209,7 @@ async def extract_with_local_model(user_text: str) -> ExtractionOutput:
 
 def apply_extraction(tasks: list, old_filters: dict, today: date) -> tuple[dict, dict]:
     """Hàm thuần: task model trả → (search_filters cần ghi, action_targets) — mọi luật hậu xử lý ở docstring đầu file.
-    Dùng chung với script chấm scripts/eval/eval_intent.py (state_em)."""
+    Dùng chung với script chấm scripts/evaluation/evaluate_extract_intent.py (state_em)."""
     new_filters: dict = {}
     new_targets: dict = {}
     resets: set[str] = set()
@@ -306,7 +306,7 @@ def openai_messages(user_text: str) -> list:
 
 
 def build_user_text(state: ChatState, current_time: str, template: str = USER_TEMPLATE) -> str:
-    """Phần user gửi model. Dùng chung với script chấm (eval_intent.py) và dựng dữ liệu finetune (finetune/pipeline/build.py)
+    """Phần user gửi model. Dùng chung với script chấm (evaluate_extract_intent.py) và dựng dữ liệu finetune (scripts/extract_model/04_build_base_dataset.py)
     → train / test / chạy thật cùng một cách dựng. template: USER_TEMPLATE của bản prompt cũ khi chấm so sánh."""
     return template.format(
         current_time=current_time,

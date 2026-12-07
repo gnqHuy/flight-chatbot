@@ -2,7 +2,7 @@
 app/core/llm_models.py — thông tin dùng chung về model OpenAI: dòng model (suy luận hay không) và bảng giá.
 
 Dùng ở: core/llm_setup (dựng ChatOpenAI theo dòng model), tracing/trace_collector + admin/playground (chi phí lượt chat),
-data_pipeline (formatter, image_filter, e2_context / e6_judge qua data_pipeline.config.MODEL_PRICES). Trước 29/11/2026:
+data_pipeline (formatter, image_filter, 13_add_chunk_context / judge_retrieval_with_llm qua data_pipeline.config.MODEL_PRICES). Trước 29/11/2026:
 is_reasoning_model nằm ở data_pipeline/steps/image_filter, 2 bảng giá riêng (trace_collector.PRICES thiếu model mới →
 cost_usd = 0 cho gpt-5.6 / gpt-6). Không đọc / ghi DB, file.
 """

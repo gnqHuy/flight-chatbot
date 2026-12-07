@@ -21,7 +21,7 @@ Thứ tự khởi động:
 
 2. **llama-server trước, ở cửa sổ terminal RIÊNG ngoài VS Code** (Git Bash mở từ Start menu, `cd` vào `backend/`):
    ```
-   bash scripts/dev/start_llama.sh
+   bash scripts/maintenance/start_llama_server.sh
    ```
    Vì sao ngoài VS Code: reload / đóng VS Code (hoặc terminal tích hợp bị khởi động lại) có thể giết hoặc bỏ sót
    tiến trình llama-server — bản sót vẫn giữ VRAM, lần chạy sau thành 2 bản. Script tự kiểm tra: cổng 8080 đã có
@@ -69,7 +69,7 @@ Cần xem đủ input của bước sinh câu trả lời:
 DEBUG_FINAL_PROMPT=1       # mặc định 0; khởi động lại backend
 ```
 → mỗi lượt log INFO `[DEBUG_FINAL_PROMPT] input final_response:` gồm context, known_info, history, question (không cắt).
-Xuất lượt của 1 hội thoại: `python -m scripts.eval.export_turns --conversation <conversation_id>`.
+Xuất lượt của 1 hội thoại: `python -m scripts.evaluation.export_chat_turns --conversation <conversation_id>`.
 
-Chấm model trên bộ test: `python -m scripts.eval.eval_intent --provider llamacpp --label ft-v1-q4 --set test`
-(xem `scripts/finetune/README.md`).
+Chấm model trên bộ test: `python -m scripts.evaluation.evaluate_extract_intent --provider llamacpp --label ft-v1-q4 --set test`
+(xem `scripts/extract_model/README.md`).

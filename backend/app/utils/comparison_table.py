@@ -186,7 +186,7 @@ def flight_summary_line(flight: dict) -> str:
 def comparison_facts(flights: list[dict], titles: list[str], passengers: int) -> list[str]:
     """Chênh lệch code tính sẵn (giá rẻ nhất ↔ đắt nhất, bay ngắn nhất ↔ dài nhất) + ghi chú cùng chuyến nhiều hạng.
     CHỈ tên cột + số chênh lệch, KHÔNG ghi lại giá / thời gian bay đã có trong bảng: LLM chép nguyên dòng này vào
-    "### Nhận xét" → lặp số liệu bảng (eval_final table_no_repeat 4/8, 11/2026)."""
+    "### Nhận xét" → lặp số liệu bảng (evaluate_final_response table_no_repeat 4/8, 11/2026)."""
     if len(flights) < 2:
         return []
     facts = []

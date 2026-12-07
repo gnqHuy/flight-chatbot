@@ -5,7 +5,7 @@ from app.core import llm_models
 
 KB_DIR = os.getenv("KB_DIR", "kb_data")                  # HTML gốc (.gz) lưu ở đây
 CRAWLER_LOG_DIR = os.getenv("CRAWLER_LOG_DIR", "crawler_logs")   # danh sách URL cũ (trước 25/11/2026), import không đọc nữa
-FINAL_URLS_DIR = os.getenv("KB_FINAL_URLS_DIR", "data/kb/crawl")  # final_urls_{HÃNG}.jsonl (scripts/kb/build_final_urls)
+FINAL_URLS_DIR = os.getenv("KB_FINAL_URLS_DIR", "data/kb/crawl")  # final_urls_{HÃNG}.jsonl (scripts/knowledge_base/02_build_url_list)
 
 AIRLINES = {
     "VN": {"name": "Vietnam Airlines", "website_url": "https://www.vietnamairlines.com", "hotline": "1900 1100"},
@@ -57,7 +57,7 @@ IMAGE_ONLY_MAX_CHARS = 300
 FORMAT_MODEL = os.getenv("FORMAT_MODEL") or os.getenv("KB_FORMAT_MODEL", "gpt-5.6-luna")   # tên cũ KB_FORMAT_MODEL
 FORMAT_CONCURRENCY = int(os.getenv("KB_FORMAT_CONCURRENCY", "5"))
 # giá USD / 1 triệu token (vào, ra): 1 nguồn chung core/llm_models (29/11/2026); giữ tên ở đây vì formatter,
-# scripts/kb/e2_context, e6_judge đọc data_pipeline.config.MODEL_PRICES
+# scripts/knowledge_base/13_add_chunk_context, judge_retrieval_with_llm đọc data_pipeline.config.MODEL_PRICES
 MODEL_PRICES = llm_models.MODEL_PRICES
 FORMAT_PART_CHARS = 6_000          # ~2k token/lần gọi; trang dài hơn được chia theo tiêu đề (16k: LLM hay bỏ dở)
 FORMAT_RETRY_PART_CHARS = 2_500    # kết quả quá ngắn (< LENGTH_RATIO_RANGE[0]) → format lại với phần nhỏ hơn

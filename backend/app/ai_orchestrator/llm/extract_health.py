@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 HEALTH_INTERVAL_S = 30          # kiểm /health định kỳ: bắt llama-server chết SAU lúc khởi động (1 request localhost / 30 s)
 SCRIPT_HEALTH_TIMEOUT_S = 5     # script kiểm trước khi chạy — localhost, quá 5 s coi như không dùng được
 FALLBACK_LOG_EVERY = 10         # log tổng số lượt fallback ở lượt 1 rồi mỗi 10 lượt (không log mỗi lượt)
-START_COMMAND = "bash scripts/dev/start_llama.sh"
+START_COMMAND = "bash scripts/maintenance/start_llama_server.sh"
 BANNER_RULE = "=" * 78
 
 
@@ -140,7 +140,7 @@ def unavailable_banner(detail: str) -> str:
 def require_llama_health(url: str | None = None, timeout_s: float = SCRIPT_HEALTH_TIMEOUT_S,
                          always: bool = False) -> str | None:
     """Script eval / smoke (đồng bộ): EXTRACT_PROVIDER=llamacpp (hoặc always=True — script gọi thẳng llama-server, vd
-    eval_intent --provider llamacpp) → GET <url>/health; lỗi → trả câu báo lỗi (script in rồi dừng). Không bắt buộc
+    evaluate_extract_intent --provider llamacpp) → GET <url>/health; lỗi → trả câu báo lỗi (script in rồi dừng). Không bắt buộc
     llama-server → None."""
     if not (always or local_extract.is_enabled()):
         return None

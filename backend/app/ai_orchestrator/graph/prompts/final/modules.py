@@ -1,6 +1,6 @@
 """
 MODULES — khối hướng dẫn theo loại dữ liệu cần LLM (final-v2). Mỗi khối mở đầu "Với phần [<thẻ>]:", tự chứa quy tắc độ dài
-+ mẫu định dạng (khuôn <placeholder> — KHÔNG đặt số liệu thật: LLM chép nguyên ví dụ có số, đo ở eval_final 11/2026).
++ mẫu định dạng (khuôn <placeholder> — KHÔNG đặt số liệu thật: LLM chép nguyên ví dụ có số, đo ở evaluate_final_response 11/2026).
 AIRLINE_PART không nằm trong MODULES (không chọn theo thẻ): compose.build_airline_prompt thêm khi final_response_node sinh
 câu trả lời chính sách RIÊNG từng hãng (graph/policy_by_airline).
 Thứ tự trong dict = thứ tự ghép vào prompt (compose.py). KHÔNG dùng dấu ngoặc nhọn trong các khối (ChatPromptTemplate).

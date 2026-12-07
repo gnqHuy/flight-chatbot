@@ -1,6 +1,6 @@
 """
 Luật nhận trang hỏng / trang chặn bot — hàm thuần, dùng chung cho bước fetch (steps/fetcher) và tìm URL
-(scripts/kb/discover_rules). Đọc / ghi: không.
+(scripts/knowledge_base/url_discovery_rules). Đọc / ghi: không.
 
 Vì sao cần: VJ trả HTTP 200 cho MỌI đường dẫn rồi JavaScript mới chuyển về /vi/404 (hoặc vẽ khung trang 404). Trước
 11/2026 fetch chỉ xem mã HTTP → 14 trang chính sách VJ lưu khung trang 1.611 ký tự, extract đánh DUPLICATE → mất khỏi kho.

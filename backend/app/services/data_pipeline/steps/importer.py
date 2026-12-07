@@ -1,12 +1,12 @@
 """
 Bước 1 — Lưu danh sách URL đã chốt vào bảng crawler_urls.
 
-Đọc data/kb/crawl/final_urls_{HÃNG}.jsonl (scripts/kb/build_final_urls; category, tier, orphan, source lấy THẲNG từ file,
+Đọc data/kb/crawl/final_urls_{HÃNG}.jsonl (scripts/knowledge_base/02_build_url_list; category, tier, orphan, source lấy THẲNG từ file,
 không phân loại lại) rồi upsert theo URL (UNIQUE). Chạy lại an toàn. Thiếu file → lỗi, không lặng lẽ quay về danh sách
 cũ crawler_logs (import nhầm sẽ bật lại hàng nghìn URL đã bỏ).
 Ghi: crawler_urls (thêm / cập nhật / tắt URL không còn trong danh sách — trừ khuyến mãi).
 
-Phần 2 — Phân loại (category) theo URL + tiêu đề: dùng khi DỰNG danh sách (scripts/kb/discover_rules) và thêm URL tay,
+Phần 2 — Phân loại (category) theo URL + tiêu đề: dùng khi DỰNG danh sách (scripts/knowledge_base/url_discovery_rules) và thêm URL tay,
 import không gọi. Các hàm đọc crawler_logs (load, category_rows…) giữ cho công cụ cũ.
 
 Phân loại các trang đã crawl → biết trang nào là chính sách, dịch vụ, khuyến mãi, cẩm nang...
@@ -88,7 +88,7 @@ def final_rows(code: str) -> list[dict]:
         with open(path, encoding="utf-8") as file:
             items = [json.loads(line) for line in file if line.strip()]
     except FileNotFoundError as error:
-        raise RuntimeError(f"Chưa có {path} — chạy: python -m scripts.kb.build_final_urls") from error
+        raise RuntimeError(f"Chưa có {path} — chạy: python -m scripts.knowledge_base.02_build_url_list") from error
     return [{"url": item["url"], "category": item["category"], "title": item.get("h1") or item.get("title") or "",
              "tier": item["tier"], "orphan": bool(item["orphan"]), "source": item["source"]} for item in items]
 

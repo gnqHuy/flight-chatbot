@@ -128,7 +128,7 @@ class Extraction:
 
 @dataclass
 class PageExtraction:
-    """Kết quả trích 1 trang (hàm thuần extract_page — bước extract và chạy thử scripts/kb/extract_dryrun dùng chung)."""
+    """Kết quả trích 1 trang (hàm thuần extract_page — bước extract và chạy thử scripts/knowledge_base/05_dry_run_extract dùng chung)."""
     title: str
     text: str
     info: dict                       # như clean_and_measure

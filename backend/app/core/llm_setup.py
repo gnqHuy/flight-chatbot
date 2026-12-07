@@ -1,6 +1,6 @@
 """
 app/core/llm_setup.py — client ChatOpenAI dùng chung của chatbot: extract_llm (đường OpenAI của bước tách ý), chat_model()
-(final_response, eval_final --model), llm_as_judge, llm.
+(final_response, evaluate_final_response --model), llm_as_judge, llm.
 
 Dựng theo dòng model (openai_chat): model suy luận (gpt-5* / gpt-6* / o* — core/llm_models.is_reasoning_model) → truyền
 reasoning_effort (.env FINAL_REASONING_EFFORT / EXTRACT_REASONING_EFFORT, mặc định "none"), temperature CHỈ khi effort
@@ -43,7 +43,7 @@ llm_as_judge = openai_chat(JUDGE_MODEL, reasoning_effort=FINAL_REASONING_EFFORT)
 
 @lru_cache(maxsize=8)
 def chat_model(model: str) -> ChatOpenAI:
-    """ChatOpenAI theo tên model cho final_response (FINAL_MODEL; eval_final --model ghi đè) — tham số chung, riêng
+    """ChatOpenAI theo tên model cho final_response (FINAL_MODEL; evaluate_final_response --model ghi đè) — tham số chung, riêng
     temperature = FINAL_TEMPERATURE (.env) hoặc reasoning_effort = FINAL_REASONING_EFFORT (model suy luận)."""
     return openai_chat(model, temperature=FINAL_TEMPERATURE, reasoning_effort=FINAL_REASONING_EFFORT)
 

@@ -25,8 +25,8 @@ OPENAI_API_KEY = get_env("OPENAI_API_KEY", required=True)
 # thừa / câu)
 CHAT_MODEL = get_env("CHAT_MODEL", default="gpt-5.6-luna")
 # model soạn câu trả lời cuối (final_response_node, playground). Tách khỏi CHAT_MODEL (extract) để thử model mạnh hơn cho
-# phần chính sách mà không đổi bước tách ý; eval_final --model ghi đè cho từng lần chạy.
-# gpt-5.6-luna 29/11/2026 (eval_final final-v2, 4 lượt / model): coverage 0.963 cả 4 lượt, latency p90 ca LLM 2,8 s,
+# phần chính sách mà không đổi bước tách ý; evaluate_final_response --model ghi đè cho từng lần chạy.
+# gpt-5.6-luna 29/11/2026 (evaluate_final_response final-v2, 4 lượt / model): coverage 0.963 cả 4 lượt, latency p90 ca LLM 2,8 s,
 # chi phí / lượt 59 ca $0.025; gpt-6-luna rẻ nhất nhưng coverage 0.898–0.926
 FINAL_MODEL = get_env("FINAL_MODEL", default="gpt-5.6-luna")
 # temperature của model soạn câu trả lời cuối (llm_setup.chat_model). 0 = ổn định nhất giữa các lần hỏi giống nhau — eval
@@ -41,7 +41,7 @@ EXTRACT_REASONING_EFFORT = get_env("EXTRACT_REASONING_EFFORT", default="none").s
 # 1 → final_response_node log (INFO) đủ input gửi LLM mỗi lượt: context, known_info, history (không cắt). chat_turn_logs
 # chỉ lưu final_context = node_results đã cắt, thiếu ghi chú giao diện / known_info / history. Mặc định tắt (log dài).
 DEBUG_FINAL_PROMPT = get_env("DEBUG_FINAL_PROMPT", default="0").strip() == "1"
-# giám khảo (llm_setup.llm_as_judge, eval_final faithful): gpt-5.6-terra (người dùng chọn 29/11/2026)
+# giám khảo (llm_setup.llm_as_judge, evaluate_final_response faithful): gpt-5.6-terra (người dùng chọn 29/11/2026)
 JUDGE_MODEL = get_env("JUDGE_MODEL", default="gpt-5.6-terra")
 
 # ── model extract_intent (ai_orchestrator/llm/local_extract.py) ──
@@ -85,7 +85,7 @@ RAG_NEAR_DUP_RATIO = float(get_env("RAG_NEAR_DUP_RATIO", default="0.9"))
 RAG_MIN_CHUNK_WORDS = int(get_env("RAG_MIN_CHUNK_WORDS", default="15"))
 # cùng trang (URL) + nội dung trùng / nằm trọn trong chunk khác → giữ 1 (bản dài hơn). 0 = tắt
 RAG_MERGE_CONTAINED = get_env("RAG_MERGE_CONTAINED", default="1").strip() == "1"
-# sau rerank: chunk cùng payload content_hash (kho v2 — scripts/kb/e3_dedup) chỉ giữ bản điểm cao nhất, trước luật tối đa
+# sau rerank: chunk cùng payload content_hash (kho v2 — scripts/knowledge_base/14_deduplicate_chunks) chỉ giữ bản điểm cao nhất, trước luật tối đa
 # / trang và top_k. auto = bật khi collection là kho v2 (tên bắt đầu airline_kb_vi_v2); 1 = luôn bật; 0 = tắt.
 # Kho v1 không có content_hash → không đổi gì.
 RAG_DEDUP_CONTENT_HASH = get_env("RAG_DEDUP_CONTENT_HASH", default="auto").strip().lower()

@@ -8,7 +8,7 @@ Tách khỏi fetcher để extractor đọc file mà không phải import fetche
 Phần 2 — Thao tác TAY trên URL của kho tri thức (admin / script), dùng chung để mọi nơi ghi cùng một kiểu:
 
     add_urls(...)            thêm URL thủ công → API admin POST /admin/kb/urls và route cũ POST /urls/bulk
-    write_manual_text(...)   ghi text tay vào crawler_staging (EXTRACTED) → API admin, scripts/kb/import_manual_faq.py
+    write_manual_text(...)   ghi text tay vào crawler_staging (EXTRACTED) → API admin, scripts/knowledge_base/import_manual_faq_text.py
     unlock(...)              bỏ khoá text tay
     rerun_params(...)        tham số chạy lại 1 URL từ 1 bước → hàng đợi pipeline (runs.py)
 
@@ -69,7 +69,7 @@ def write_image(data: bytes, extension: str) -> str:
 
 
 def write_image_list(code: str, url: str, images: list[dict]) -> None:
-    """Ghi danh sách ảnh của trang; mục tài liệu tải tay (type "pdf" — scripts/kb/fetch_manual) giữ nguyên."""
+    """Ghi danh sách ảnh của trang; mục tài liệu tải tay (type "pdf" — scripts/knowledge_base/04_fetch_external_documents) giữ nguyên."""
     try:
         with open(images_path(code, url), encoding="utf-8") as file:
             kept = [entry for entry in json.load(file) if entry.get("type") == "pdf"]

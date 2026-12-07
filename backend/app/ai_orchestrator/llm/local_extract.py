@@ -2,8 +2,8 @@
 app/ai_orchestrator/llm/local_extract.py — gọi model extract_intent đã finetune (Qwen3.5-2B) chạy local bằng llama-server.
 
 Ở bước đầu mỗi lượt chat (node extract_intent, EXTRACT_PROVIDER=llamacpp); lỗi → node quay về OpenAI (CHAT_MODEL).
-NGUỒN DUY NHẤT của định dạng prompt thô (render_chatml) + body /completion: node, eval_intent.py --provider llamacpp
-và scripts/finetune/tools/smoke_ollama.py cùng dùng — prompt phải khớp từng ký tự với lúc train
+NGUỒN DUY NHẤT của định dạng prompt thô (render_chatml) + body /completion: node, evaluate_extract_intent.py --provider llamacpp
+và scripts/extract_model/smoke_test_local_model.py cùng dùng — prompt phải khớp từng ký tự với lúc train
 (data/finetune/7_final/*.jsonl — ft-v4 đang dùng từ 01/12/2026; 6_final = ft-v3, 5_final = ft-v2, cùng prompt FT; ft-v1 train
 với 4_final, prompt cũ).
 Không đọc / ghi DB, file. Gọi HTTP POST {LLAMACPP_URL}/completion, GET {LLAMACPP_URL}/health.
@@ -30,7 +30,7 @@ PROVIDER_LLAMACPP = "llamacpp"
 STOP = ["<|im_end|>", "<|im_start|>", "<|endoftext|>"]
 # Qwen3 / Qwen3.5 tắt thinking: khối think rỗng ngay sau "assistant" — mẫu train cũng có khối này
 NO_THINK = "<think>\n\n</think>\n\n"
-N_PREDICT = 320              # trần token ra — như lúc đo bằng eval_intent / smoke_ollama
+N_PREDICT = 320              # trần token ra — như lúc đo bằng evaluate_extract_intent / smoke_test_local_model
 # model đôi khi ghi trường rỗng / false (vd round_trip:false) dù dữ liệu train không có mẫu nào như vậy
 EMPTY_VALUES = (None, "", [])
 ZERO_ALLOWED = frozenset({"start_hour"})     # 0h là giờ hợp lệ; trường số khác bằng 0 = vô nghĩa (bỏ)

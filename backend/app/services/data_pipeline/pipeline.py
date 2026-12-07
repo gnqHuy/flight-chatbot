@@ -120,7 +120,7 @@ class V2KbGuardError(RuntimeError):
 
 
 def refuse_v2_page_chunking(stages: list[str], opts: PipelineOptions) -> None:
-    """Kho v2 (KB_COLLECTION bắt đầu bằng V2_COLLECTION_PREFIX) chỉ dựng bằng chunk_v6 / E2 / E4 (scripts/kb/e1…e4):
+    """Kho v2 (KB_COLLECTION bắt đầu bằng V2_COLLECTION_PREFIX) chỉ dựng bằng chunk_v6 / E2 / E4 (scripts/knowledge_base/12…15):
     chunker / indexer của worker vẫn là định dạng v1 (kb_chunks, payload cũ) → chunk / index trang chính sách sẽ trộn
     point v1 vào v2. Từ chối trước khi chạy bước nào. Run chỉ khuyến mãi (categories == {"promotion"}) vẫn chạy —
     luồng khuyến mãi chưa có bản v2, point khuyến mãi định dạng v1 là đúng ý (duyệt 28/11/2026)."""
@@ -133,7 +133,8 @@ def refuse_v2_page_chunking(stages: list[str], opts: PipelineOptions) -> None:
         raise V2KbGuardError(
             f"Kho v2 chỉ dựng bằng chunk_v6 / E2 / E4 (KB_COLLECTION={COLLECTION_NAME}): worker không chạy bước "
             f"chunk / index cho trang không phải khuyến mãi. Chạy lại với chỉ category promotion, hoặc dùng "
-            f"scripts/kb/e1_chunk → e2_context → e3_dedup → e4_index.")
+            f"scripts/knowledge_base/12_chunk_documents → 13_add_chunk_context → 14_deduplicate_chunks "
+            f"→ 15_index_qdrant.")
 
 
 def _get_run(session: Session, run_id: str) -> PipelineRun:

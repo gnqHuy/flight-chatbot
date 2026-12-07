@@ -3,7 +3,7 @@ Chunk kho mới (giai đoạn E1, 28/11/2026 — người dùng duyệt luật) 
 
 Đầu vào: PageInput (trang web đã format v6.2 / PDF SkyJoy đã format / văn bản luật dựng bằng code từ *_final.md).
 Đầu ra: danh sách Chunk (payload cho Qdrant ở E4) + chunk bị lọc kèm luật lọc.
-Người gọi: scripts/kb/e1_chunk.py (đọc crawler_staging FORMATTED, ghi file jsonl — chưa ghi kb_chunks).
+Người gọi: scripts/knowledge_base/12_chunk_documents.py (đọc crawler_staging FORMATTED, ghi file jsonl — chưa ghi kb_chunks).
 
 Luật (đếm token bằng tokenizer THẬT của reranker, truyền vào qua `count_tokens`):
   - đơn vị = section; header "<tiêu đề trang> › <path đủ cha>" + "\n" + nội dung ≤ CHUNK_MAX_TOKENS (450, vừa
