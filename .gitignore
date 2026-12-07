@@ -80,3 +80,5 @@ kb_data/
 db_backups/
 data/
 backend/backups/
+frontend/.gemini/
+.impeccable/
