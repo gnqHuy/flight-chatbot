@@ -38,6 +38,7 @@ WRITING_AIRLINE_STATUS = "Đang viết phần {name}…"
 
 @dataclass
 class StreamOutput:
+    """Một phần gửi cho client khi stream: chữ câu trả lời hoặc dòng trạng thái."""
     kind: str                   # KIND_DELTA | KIND_STATUS
     text: str
 
@@ -46,6 +47,7 @@ class StreamFormatter:
     """1 lượt chat. Gọi theo thứ tự sự kiện: on_plan (lượt gọi LLM) → on_token / on_llm_end → on_final (node xong)."""
 
     def __init__(self, conversation_id: str = "") -> None:
+        """Khởi tạo trạng thái stream của một lượt."""
         self.conversation_id = conversation_id
         self.sent = ""                          # mọi delta đã gửi, nối lại
         self.stopped = False                    # đã lệch phần đã gửi → không gửi delta nữa
@@ -56,10 +58,12 @@ class StreamFormatter:
         self.pending_break: set[str] = set()    # khoá đã gặp xuống dòng, chưa dựng lại
 
     def on_plan(self, draft: ReplyDraft) -> list[StreamOutput]:
+        """Nhận kế hoạch câu trả lời và gửi phần soạn sẵn."""
         self.draft = draft
         return self._render()
 
     def on_token(self, text: str, airline: str | None = None) -> list[StreamOutput]:
+        """Nhận token LLM; chỉ gửi khi có đoạn trọn vẹn mới."""
         if self.draft is None or not text:
             return []
         key = airline or SINGLE_CALL
@@ -91,6 +95,7 @@ class StreamFormatter:
     # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     def _render(self) -> list[StreamOutput]:
+        """Dựng lại câu trả lời từ phần đã nhận và gửi phần mới."""
         if self.draft.split is None:
             safe_llm_text = complete_paragraphs(self.llm_text.get(SINGLE_CALL, ""))
             text, _ = final_response_node.finish_reply(self.draft, safe_llm_text, final=False)
@@ -130,6 +135,7 @@ class StreamFormatter:
         return final_response_node.join_reply(draft.prewritten, linked.text, []), newly_shown
 
     def _push(self, text: str) -> list[StreamOutput]:
+        """Gửi phần chữ mới; bản mới lệch phần đã gửi thì ngừng stream."""
         if self.stopped:
             return []
         if not text.startswith(self.sent):

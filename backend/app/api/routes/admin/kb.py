@@ -33,26 +33,31 @@ MANUAL_TEXT_MAX_CHARS = 200_000          # text tay dài hơn trang thật dài 
 # ── body ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 class AddUrlsRequest(BaseModel):
+    """Body thêm URL vào kho tri thức."""
     airline_code: str
     urls: list[str] = Field(min_length=1)
     category: UrlCategory = UrlCategory.POLICY
 
 
 class UrlPatch(BaseModel):
+    """Body bật / tắt URL hoặc đổi loại trang."""
     is_active: Optional[bool] = None
     category: Optional[UrlCategory] = None
 
 
 class RerunRequest(BaseModel):
+    """Bước bắt đầu khi chạy lại một URL."""
     from_stage: Literal["fetch", "extract", "format", "chunk"]
 
 
 class ManualText(BaseModel):
+    """Nội dung nhập tay thay cho trang tải về."""
     text: str = Field(min_length=1, max_length=MANUAL_TEXT_MAX_CHARS)
 
     @field_validator("text")
     @classmethod
     def _not_blank(cls, text: str) -> str:
+        """Từ chối nội dung chỉ có khoảng trắng."""
         if not text.strip():
             raise ValueError("text rỗng")
         return text
@@ -68,6 +73,7 @@ def list_urls(db: DB, airline: Optional[str] = None, category: Optional[str] = N
               q: Optional[str] = None,
               page: Annotated[int, Query(ge=1)] = 1,
               size: Annotated[int, Query(ge=1, le=URLS_MAX_SIZE)] = URLS_DEFAULT_SIZE):
+    """Danh sách URL của kho tri thức kèm trạng thái pipeline, có lọc và phân trang."""
     filters = kb_queries.UrlFilters(airline=airline, category=category, status=status_filter, reason=reason,
                                     active=active, locked=locked, q=q)
     items, total = kb_queries.list_urls(db, filters, page, size)
@@ -76,6 +82,7 @@ def list_urls(db: DB, airline: Optional[str] = None, category: Optional[str] = N
 
 @router.get("/urls/{url_id}")
 def get_url_trace(url_id: int, db: DB):
+    """Toàn bộ dữ liệu của một URL qua các bước pipeline."""
     trace = trace_url(db, url_id)
     if trace is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có URL này")
@@ -84,6 +91,7 @@ def get_url_trace(url_id: int, db: DB):
 
 @router.get("/review-queue")
 def review_queue(db: DB):
+    """Các trang NEEDS_REVIEW, nhóm theo lý do."""
     groups = kb_queries.review_queue(db)
     return {"groups": groups, "total": sum(group["count"] for group in groups)}
 
@@ -92,6 +100,7 @@ def review_queue(db: DB):
 
 @router.post("/urls", status_code=status.HTTP_201_CREATED)
 def add_urls(body: AddUrlsRequest, db: DB, user: AdminUser):
+    """Thêm URL mới vào kho tri thức, bỏ qua URL trùng."""
     try:
         result = storage.add_urls(db, body.airline_code, body.urls, body.category.value)
     except storage.UnknownAirlineError as e:
@@ -103,6 +112,7 @@ def add_urls(body: AddUrlsRequest, db: DB, user: AdminUser):
 
 @router.patch("/urls/{url_id}")
 def patch_url(url_id: int, body: UrlPatch, db: DB, user: AdminUser):
+    """Bật / tắt URL hoặc đổi loại trang, đồng bộ trạng thái ẩn chunk."""
     url_row = _get_url_or_404(db, url_id)
     changes = body.model_dump(exclude_unset=True, exclude_none=True)
     if not changes:
@@ -126,6 +136,7 @@ def patch_url(url_id: int, body: UrlPatch, db: DB, user: AdminUser):
 
 @router.put("/urls/{url_id}/manual-text")
 def put_manual_text(url_id: int, body: ManualText, db: DB, user: AdminUser):
+    """Ghi nội dung nhập tay cho URL và khoá URL khỏi fetch / extract."""
     url_row = _get_url_or_404(db, url_id)
     staging = storage.write_manual_text(db, url_row, body.text, user_id=user.id)
     db.commit()
@@ -136,6 +147,7 @@ def put_manual_text(url_id: int, body: ManualText, db: DB, user: AdminUser):
 
 @router.post("/urls/{url_id}/unlock")
 def unlock_url(url_id: int, db: DB, user: AdminUser):
+    """Bỏ khoá nội dung nhập tay của URL."""
     url_row = _get_url_or_404(db, url_id)
     if url_row.staging is None or not url_row.staging.locked:
         raise HTTPException(status.HTTP_409_CONFLICT, "URL này không bị khoá")
@@ -148,6 +160,7 @@ def unlock_url(url_id: int, db: DB, user: AdminUser):
 
 @router.post("/urls/{url_id}/rerun", status_code=status.HTTP_201_CREATED)
 def rerun_url(url_id: int, body: RerunRequest, db: DB, user: AdminUser):
+    """Xếp hàng chạy lại pipeline cho một URL từ bước chỉ định."""
     url_row = _get_url_or_404(db, url_id)
     return enqueue_or_409(db, user, storage.rerun_params(url_row, body.from_stage), action="kb.url.rerun",
                           target=str(url_id))
@@ -155,6 +168,7 @@ def rerun_url(url_id: int, body: RerunRequest, db: DB, user: AdminUser):
 
 @router.post("/urls/{url_id}/approve-review", status_code=status.HTTP_201_CREATED)
 def approve_review(url_id: int, db: DB, user: AdminUser):
+    """Duyệt trang NEEDS_REVIEW và xếp hàng chunk + index trang đó."""
     url_row = _get_url_or_404(db, url_id)
     if url_row.staging is None or url_row.staging.status != "NEEDS_REVIEW":
         raise HTTPException(status.HTTP_409_CONFLICT, "URL này không ở trạng thái NEEDS_REVIEW")
@@ -165,6 +179,7 @@ def approve_review(url_id: int, db: DB, user: AdminUser):
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _get_url_or_404(db: Session, url_id: int) -> CrawlerUrl:
+    """Lấy URL theo id hoặc trả 404."""
     url_row = db.get(CrawlerUrl, url_id)
     if url_row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có URL này")
@@ -172,11 +187,13 @@ def _get_url_or_404(db: Session, url_id: int) -> CrawlerUrl:
 
 
 def _url_hidden(db: Session, url_row: CrawlerUrl) -> bool:
+    """URL có đang bị ẩn khỏi kết quả truy xuất không."""
     promo = db.exec(select(FlightPromotion).where(FlightPromotion.url_id == url_row.id)).first()
     return promo_sync.is_hidden(url_row.is_active, bool(promo and promo.hidden))
 
 
 def _trace_json(trace: UrlTrace) -> dict:
+    """Đổi dữ liệu trace của một URL thành JSON cho trang admin."""
     url_row, staging, review = trace.url_row, trace.staging, trace.review
     return {
         "url": {"id": url_row.id, "url": url_row.url, "title": url_row.title, "category": url_row.category,

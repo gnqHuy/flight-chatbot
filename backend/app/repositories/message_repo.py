@@ -1,3 +1,4 @@
+"""Truy vấn bảng messages: lưu và đọc tin nhắn của hội thoại."""
 import uuid
 from sqlmodel import Session, select
 from typing import List
@@ -6,11 +7,14 @@ from datetime import datetime, timezone
 from app.database.models.message import Message
 
 class MessageRepository:
+    """Thao tác DB với tin nhắn."""
     def __init__(self, session: Session):
+        """Giữ session DB dùng cho các truy vấn."""
         self.session = session
 
     def create(self, conversation_id: UUID, role: str, content: str, id: UUID | None = None, action: dict = None,
                ui_actions: list | None = None) -> Message:
+        """Lưu một tin nhắn kèm action và ui_actions."""
         if id is None:
             id = uuid.uuid4()
             
@@ -29,6 +33,7 @@ class MessageRepository:
         return msg
 
     def get_by_conversation_id(self, conversation_id: UUID, limit: int = 100, offset: int = 0) -> List[Message]:
+        """Tin nhắn của hội thoại theo thứ tự thời gian."""
         stmt = (
             select(Message)
             .where(Message.conversation_id == conversation_id)

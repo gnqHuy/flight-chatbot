@@ -25,6 +25,7 @@ REPLAY_DAILY_LIMIT = 50
 
 
 def _turn_or_404(db: Session, turn_id: uuid.UUID) -> ChatTurnLog:
+    """Lấy lượt chat theo id hoặc trả 404."""
     turn = db.get(ChatTurnLog, turn_id)
     if turn is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Turn not found")
@@ -33,6 +34,7 @@ def _turn_or_404(db: Session, turn_id: uuid.UUID) -> ChatTurnLog:
 
 @router.get("/{turn_id}")
 def get_turn(turn_id: uuid.UUID, user: AdminUser, db: DB, reveal: bool = False):
+    """Chi tiết một lượt chat kèm đánh giá và lượt trước / sau trong hội thoại."""
     t = _turn_or_404(db, turn_id)
     fb = db.execute(text("SELECT rating, comment, created_at FROM message_feedback WHERE message_id = :m"),
                     {"m": t.message_id}).mappings().first() if t.message_id else None

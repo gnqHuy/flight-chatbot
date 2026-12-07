@@ -73,6 +73,7 @@ def list_conversations(
     page: Annotated[int, Query(ge=1)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 30,
 ):
+    """Danh sách lượt chat để admin tra cứu, lọc theo kết quả, đánh giá, intent, hãng, độ trễ, thời gian."""
     start, end = to_utc_range(*resolve_period(date_from, date_to, 30))
     rows = [dict(r._mapping) for r in db.execute(text(_LIST_SQL), {
         "start": start, "end": end, "q": q, "q_like": f"%{q}%" if q else None, "outcome": outcome,

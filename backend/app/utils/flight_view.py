@@ -33,6 +33,7 @@ SUPERLATIVES = {                       # cụm từ (đã bỏ dấu, airports.f
 
 @dataclass
 class Leg:
+    """Một chiều bay rút gọn của vé."""
     flight_number: str
     origin: str
     destination: str
@@ -44,6 +45,7 @@ class Leg:
 
 @dataclass
 class FlightBrief:
+    """Vé rút gọn lưu trong trạng thái (last_search)."""
     id: str
     airlines: list[str]
     price: float                # VND (flight_parser đã đổi), TỔNG cho mọi hành khách
@@ -52,10 +54,12 @@ class FlightBrief:
     legs: list[Leg] = field(default_factory=list)      # chiều đi (+ chiều về nếu khứ hồi)
 
     def to_dict(self) -> dict:
+        """Vé rút gọn dạng dict."""
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict) -> "FlightBrief":
+        """Dựng lại vé rút gọn từ dict."""
         return cls(**{**data, "legs": [Leg(**leg) for leg in data.get("legs") or []]})
 
 
@@ -108,6 +112,7 @@ def brief_line(brief: FlightBrief, passengers: int) -> str:
 
 
 def total_minutes(brief: FlightBrief) -> float:
+    """Tổng thời gian bay của mọi chiều (phút)."""
     if not brief.legs:
         return LAST
     return sum(duration_minutes(leg.duration) for leg in brief.legs)
@@ -124,6 +129,7 @@ def duration_minutes(duration: str | None) -> float:
 
 
 def format_money(amount: float) -> str:
+    """Số tiền có dấu chấm ngăn cách hàng nghìn."""
     return f"{amount:,.0f}".replace(",", ".")
 
 
@@ -146,6 +152,7 @@ def price_per_person(total: float, passengers: int) -> float:
 # ── hàm phụ ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _brief(flight: dict) -> FlightBrief:
+    """Rút gọn vé đầy đủ thành FlightBrief."""
     legs = []
     for itinerary in flight.get("itineraries") or []:
         departure, arrival = itinerary.get("departure") or {}, itinerary.get("arrival") or {}
@@ -178,6 +185,7 @@ def _matches(brief: FlightBrief, filters: dict, passengers: int) -> bool:
 
 
 def _hour_ok(brief: FlightBrief, start_hour: int | None, end_hour: int | None) -> bool:
+    """Giờ cất cánh có nằm trong khoảng giờ lọc không."""
     hour = _departure_hour(brief)
     if hour is None:
         return True
@@ -187,11 +195,13 @@ def _hour_ok(brief: FlightBrief, start_hour: int | None, end_hour: int | None) -
 
 
 def _departure_hour(brief: FlightBrief) -> int | None:
+    """Giờ cất cánh của chiều đi."""
     match = re.search(r"T(\d{2}):", brief.legs[0].departure_at) if brief.legs else None
     return int(match.group(1)) if match else None
 
 
 def _time_value(at: str | None) -> float:
+    """Thời điểm dạng số để sắp xếp; thiếu thì xếp cuối."""
     try:
         return datetime.fromisoformat(at).timestamp()
     except (TypeError, ValueError):
@@ -216,11 +226,13 @@ def _plain(value):
 
 
 def _extreme(matching: list[FlightBrief], key: str, largest: bool) -> FlightBrief:
+    """Chuyến có giá trị nhỏ nhất / lớn nhất theo tiêu chí."""
     choose = max if largest else min
     return choose(matching, key=EXTREME_KEYS[key])     # hoà → chuyến đứng trước (theo sắp xếp hiện tại)
 
 
 def _leg_text(leg: Leg) -> str:
+    """Mô tả một chiều bay: số hiệu, chặng, giờ, thời gian bay, điểm dừng."""
     stops = "bay thẳng" if leg.stops == 0 else f"{leg.stops} điểm dừng"
     return (f"{leg.flight_number} {leg.origin}→{leg.destination} {_clock(leg.departure_at)} → "
             f"{_clock(leg.arrival_at)} · {leg.duration} · {stops}")
@@ -243,11 +255,13 @@ def _hour(at: str) -> str:
 
 
 def _per_person_text(brief: FlightBrief, passengers: int) -> str:
+    """Giá mỗi người dạng chữ."""
     approx = "~" if passengers > 1 else ""            # > 1 khách: trung bình (vé trẻ em / em bé rẻ hơn)
     return f"{approx}{format_money(price_per_person(brief.price, passengers))} {brief.currency}/người"
 
 
 def _price_text(brief: FlightBrief, passengers: int) -> str:
+    """Giá mỗi người kèm tổng tiền khi có nhiều khách."""
     if passengers <= 1:
         return f"{format_money(brief.price)} {brief.currency}/người"
     per_person = price_per_person(brief.price, passengers)

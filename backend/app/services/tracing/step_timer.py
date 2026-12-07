@@ -19,6 +19,7 @@ ITEM_UNITS = {"rerank": "cặp"}
 
 @dataclass
 class StepTotal:
+    """Tổng thời gian, số lần gọi và số phần tử của một bước trong lượt."""
     ms: int = 0
     calls: int = 0
     items: int = 0              # tổng phần tử đã xử lý (rerank: số cặp câu hỏi–đoạn)
@@ -28,6 +29,7 @@ _steps: ContextVar[dict[str, StepTotal] | None] = ContextVar("turn_steps", defau
 
 
 def start_turn() -> dict[str, StepTotal]:
+    """Bắt đầu đếm thời gian các bước cho lượt mới."""
     steps: dict[str, StepTotal] = {}
     _steps.set(steps)
     return steps
@@ -35,6 +37,7 @@ def start_turn() -> dict[str, StepTotal]:
 
 @contextmanager
 def timed(step: str, items: int = 0) -> Iterator[None]:
+    """Đo thời gian khối lệnh và cộng vào bước."""
     started = time.perf_counter()
     try:
         yield
@@ -43,6 +46,7 @@ def timed(step: str, items: int = 0) -> Iterator[None]:
 
 
 def record(step: str, ms: int, items: int = 0) -> None:
+    """Cộng thời gian và số phần tử vào bước của lượt hiện tại."""
     steps = _steps.get()
     if steps is None:
         return

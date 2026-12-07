@@ -31,6 +31,7 @@ def detect_scope(query: str) -> str | None:
 
 
 def build_filter(categories: list[str], airlines: list[str] | None = None, scope: str | None = None) -> models.Filter:
+    """Bộ lọc Qdrant theo loại trang, hãng, phạm vi, hạn hiệu lực và bỏ chunk bị ẩn."""
     today = int(now().strftime("%Y%m%d"))
     must = [models.FieldCondition(key="category", match=models.MatchAny(any=categories)),
             models.FieldCondition(key="valid_until_int", range=models.Range(gte=today))]
@@ -67,4 +68,5 @@ async def hybrid_search(query: str, categories: list[str], airlines: list[str] |
 
 
 def _score_then_id(point) -> tuple[float, str]:
+    """Khoá sắp xếp ổn định: điểm giảm dần rồi theo id."""
     return -float(point.score), str(point.id)

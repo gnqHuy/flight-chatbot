@@ -24,6 +24,7 @@ LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")   # "từ ngày / đến ngày" admin ch
 
 @dataclass
 class FeedbackFilters:
+    """Điều kiện lọc danh sách đánh giá."""
     rating: int | None = -1           # None = cả 👍 và 👎
     airline: str | None = None
     date_from: date | None = None
@@ -31,6 +32,7 @@ class FeedbackFilters:
 
 
 class FeedbackNotFound(LookupError):
+    """Không có đánh giá với id đã cho."""
     pass
 
 
@@ -39,6 +41,7 @@ class MissingTurn(ValueError):
 
 
 def list_feedback(session: Session, filters: FeedbackFilters, page: int, size: int) -> tuple[list[dict], int]:
+    """Một trang đánh giá kèm câu hỏi / câu trả lời đã che dữ liệu cá nhân, và tổng số dòng."""
     query = _filtered(_feedback_query(), filters)
     total = session.exec(select(func.count()).select_from(query.subquery())).one()
     rows = session.exec(query.order_by(MessageFeedback.created_at.desc()).offset((page - 1) * size).limit(size)).all()
@@ -47,6 +50,7 @@ def list_feedback(session: Session, filters: FeedbackFilters, page: int, size: i
 
 
 def to_intent_case(session: Session, feedback_id: uuid.UUID, expected_extraction: dict) -> dict:
+    """Thêm câu hỏi của lượt bị đánh giá vào bộ case intent với nhãn admin nhập."""
     feedback, turn = _feedback_and_turn(session, feedback_id)
     return intent_dataset.append_case(mask_pii(turn.user_message), expected_extraction, str(feedback.id))
 
@@ -61,12 +65,14 @@ def intent_template(turn: ChatTurnLog) -> dict:
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _feedback_query():
+    """Câu truy vấn đánh giá kèm lượt chat và email người đánh giá."""
     return (select(MessageFeedback, ChatTurnLog, User.email)
             .join(ChatTurnLog, ChatTurnLog.message_id == MessageFeedback.message_id, isouter=True)
             .join(User, User.id == MessageFeedback.user_id, isouter=True))
 
 
 def _filtered(query, filters: FeedbackFilters):
+    """Thêm điều kiện lọc theo loại đánh giá, hãng, khoảng ngày."""
     if filters.rating is not None:
         query = query.where(MessageFeedback.rating == filters.rating)
     if filters.airline:
@@ -81,6 +87,7 @@ def _filtered(query, filters: FeedbackFilters):
 
 
 def _feedback_and_turn(session: Session, feedback_id: uuid.UUID) -> tuple[MessageFeedback, ChatTurnLog]:
+    """Đánh giá và lượt chat tương ứng; thiếu một trong hai thì báo lỗi."""
     feedback = session.get(MessageFeedback, feedback_id)
     if feedback is None:
         raise FeedbackNotFound("Không có feedback này")
@@ -92,6 +99,7 @@ def _feedback_and_turn(session: Session, feedback_id: uuid.UUID) -> tuple[Messag
 
 def _feedback_json(feedback: MessageFeedback, turn: ChatTurnLog | None, email: str | None,
                    intent_done: set[str]) -> dict:
+    """Một đánh giá dạng JSON cho trang admin."""
     answer = mask_pii(turn.response_text) if turn else None
     return {
         "id": str(feedback.id), "rating": feedback.rating, "comment": feedback.comment,

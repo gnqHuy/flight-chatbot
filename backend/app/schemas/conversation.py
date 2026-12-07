@@ -1,3 +1,4 @@
+"""Schema hội thoại trả về cho client và body đổi tiêu đề."""
 from pydantic import BaseModel
 from sqlmodel import SQLModel
 from uuid import UUID
@@ -5,6 +6,7 @@ from datetime import datetime
 from typing import Optional, Dict, Any
 
 class ConversationRead(SQLModel):
+    """Thông tin hội thoại trả về cho client."""
     id: UUID
     user_id: Optional[UUID]
     title: str
@@ -15,4 +17,5 @@ class ConversationRead(SQLModel):
     is_active: bool
 
 class ConversationTitleUpdate(BaseModel):
+    """Body đổi tiêu đề hội thoại."""
     title: str

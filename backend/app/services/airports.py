@@ -15,6 +15,7 @@ DATA_PATH = Path(__file__).resolve().parents[1] / "resources" / "airports.json"
 
 @dataclass(frozen=True)
 class Airport:
+    """Một sân bay trong danh sách gợi ý."""
     iata: str
     city: str
     airport: str
@@ -30,17 +31,20 @@ def fold(text: str) -> str:
 
 @lru_cache(maxsize=1)
 def _data() -> dict:
+    """Nội dung file airports.json."""
     with open(DATA_PATH, encoding="utf-8") as file:
         return json.load(file)
 
 
 @lru_cache(maxsize=1)
 def all_airports() -> dict[str, Airport]:
+    """Mọi sân bay theo mã IATA."""
     return {row["iata"]: Airport(iata=row["iata"], city=row["city"], airport=row["airport"], region=row["region"],
                                  aliases=tuple(row.get("aliases") or [])) for row in _data()["airports"]}
 
 
 def is_known(iata: str | None) -> bool:
+    """Mã IATA có trong danh sách sân bay không."""
     return bool(iata) and iata.upper() in all_airports()
 
 
@@ -62,12 +66,14 @@ def suggestions(target_field: str, origin: str | None = None, destination: str |
 
 
 def _popular(target_field: str, origin: str | None) -> list[str]:
+    """Mã các sân bay phổ biến để gợi ý, theo điểm đi nếu có."""
     if target_field == "destination" and origin:
         return _data()["popular_from"].get(origin.upper()) or _data()["popular_default"]
     return _data()["popular_default"]
 
 
 def _suggestion(airport: Airport) -> LocationSuggestion:
+    """Sân bay dạng gợi ý cho form, kèm các từ khoá tìm không dấu."""
     search_terms = dict.fromkeys([fold(airport.city), fold(airport.airport), *airport.aliases])
     return LocationSuggestion(iata=airport.iata, city=airport.city, airport=airport.airport,
                               aliases=[term for term in search_terms if term])

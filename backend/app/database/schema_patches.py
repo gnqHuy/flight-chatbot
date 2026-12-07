@@ -83,6 +83,7 @@ def missing_pipeline_columns(engine: Engine) -> dict[str, list[str]]:
 
 
 def compare_columns(model_columns: dict[str, list[str]], db_columns: dict[str, set[str]]) -> dict[str, list[str]]:
+    """Liệt kê cột model có mà bảng trong DB còn thiếu."""
     missing = {}
     for table, columns in model_columns.items():
         have = db_columns.get(table) or set()
@@ -95,5 +96,6 @@ def compare_columns(model_columns: dict[str, list[str]], db_columns: dict[str, s
 
 
 def missing_columns_message(missing: dict[str, list[str]]) -> str:
+    """Câu cảnh báo liệt kê các cột còn thiếu."""
     listed = ", ".join(f"{table}.{column}" for table, columns in missing.items() for column in columns)
     return MISSING_COLUMNS_HINT.format(columns=listed)

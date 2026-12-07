@@ -21,6 +21,7 @@ INTEGER_FIELDS = ("url_id", "valid_until_int")
 
 
 def _client_kwargs() -> dict:
+    """Tham số kết nối Qdrant (máy chủ hoặc bộ nhớ trong)."""
     if QDRANT_URL == ":memory:":
         return {"location": ":memory:"}
     return {"url": QDRANT_URL}
@@ -28,15 +29,18 @@ def _client_kwargs() -> dict:
 
 @lru_cache(maxsize=1)
 def get_client() -> QdrantClient:            # pipeline (sync)
+    """Client Qdrant đồng bộ cho pipeline."""
     return QdrantClient(**_client_kwargs(), timeout=60)
 
 
 @lru_cache(maxsize=1)
 def get_async_client() -> AsyncQdrantClient:  # graph node (async)
+    """Client Qdrant bất đồng bộ cho các node."""
     return AsyncQdrantClient(**_client_kwargs(), timeout=10)
 
 
 def ensure_collection(client: QdrantClient | None = None) -> None:
+    """Tạo collection có vector dense và sparse nếu chưa có."""
     client = client or get_client()
     if not client.collection_exists(COLLECTION_NAME):
         client.create_collection(

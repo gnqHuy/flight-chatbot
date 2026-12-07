@@ -44,6 +44,7 @@ def form_for_invalid_search(filters: dict, user_message: str = "", today: date |
 
 
 def count_hint(text: str) -> int | None:
+    """Số trẻ em khách nói trong câu (bằng số hoặc chữ), nếu đoán được."""
     match = CHILD_COUNT.search(text or "")
     if not match:
         return None
@@ -53,6 +54,7 @@ def count_hint(text: str) -> int | None:
 
 
 def display_filters(filters: dict) -> dict:
+    """Phần bộ lọc hiển thị trong trạng thái tìm kiếm."""
     return {key: filters[key] for key in DISPLAY_FILTER_KEYS if key in filters}
 
 

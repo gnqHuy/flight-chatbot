@@ -17,6 +17,7 @@ DB = Annotated[Session, Depends(get_session)]
 
 
 class UserPatch(BaseModel):
+    """Body đổi vai trò hoặc khoá / mở tài khoản."""
     role: Optional[Literal["user", "admin"]] = None
     is_active: Optional[bool] = None
 
@@ -24,6 +25,7 @@ class UserPatch(BaseModel):
 @router.get("")
 def list_users(db: DB, q: Optional[str] = None, role: Optional[Literal["user", "admin"]] = None,
                page: Annotated[int, Query(ge=1)] = 1, size: Annotated[int, Query(ge=1, le=100)] = 30):
+    """Danh sách người dùng kèm số hội thoại, số lượt, lần hoạt động gần nhất."""
     rows = db.execute(text("""
         SELECT u.id, u.email, u.full_name, u.role, u.is_active, u.created_at,
                (SELECT count(*) FROM conversations c WHERE c.user_id = u.id) AS conversations,
@@ -47,6 +49,7 @@ def list_users(db: DB, q: Optional[str] = None, role: Optional[Literal["user", "
 
 @router.patch("/{user_id}")
 def patch_user(user_id: UUID, body: UserPatch, me: AdminUser, db: DB):
+    """Đổi vai trò / trạng thái người dùng; không cho tự hạ quyền hay tự khoá."""
     target = db.get(User, user_id)
     if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")

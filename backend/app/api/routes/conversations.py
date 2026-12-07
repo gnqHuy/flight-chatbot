@@ -30,6 +30,7 @@ DB = Annotated[Session, Depends(get_session)]
 
 
 def owned_conversation(conversation_id: UUID, user: OptionalUser, db: DB) -> Conversation:
+    """Hội thoại còn hoạt động mà người gọi được quyền truy cập, ngược lại 404."""
     convo = ConversationRepository(db).get_by_id(conversation_id)
     if convo is None or not convo.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
@@ -40,11 +41,13 @@ def owned_conversation(conversation_id: UUID, user: OptionalUser, db: DB) -> Con
 
 
 def chat_service(request: Request, db: DB) -> ChatService:
+    """Dependency tạo ChatService với graph của server."""
     return ChatService(request.app.state.flight_graph, ConversationRepository(db), MessageRepository(db))
 
 
 @router.get("/", response_model=List[ConversationRead])
 def list_conversations(user: OptionalUser, db: DB, limit: int = 20, offset: int = 0):
+    """Danh sách hội thoại của người dùng đã đăng nhập."""
     if user is None:
         return []
     return ConversationRepository(db).get_by_user(user.id, limit, offset)
@@ -52,12 +55,14 @@ def list_conversations(user: OptionalUser, db: DB, limit: int = 20, offset: int 
 
 @router.post("/", response_model=ConversationRead, status_code=status.HTTP_201_CREATED)
 def create_conversation(user: OptionalUser, db: DB, title: str = "New Chat"):
+    """Tạo hội thoại mới."""
     from uuid import uuid4
     return ConversationRepository(db).create(id=uuid4(), user_id=user.id if user else None, title=title)
 
 
 @router.get("/{conversation_id}/messages", response_model=List[MessageRead])
 def get_messages(convo: Annotated[Conversation, Depends(owned_conversation)], user: OptionalUser, db: DB):
+    """Tin nhắn của hội thoại kèm đánh giá của chính người gọi."""
     messages = MessageRepository(db).get_by_conversation_id(convo.id)
     ids = [m.id for m in messages]
     ratings = dict(db.exec(select(MessageFeedback.message_id, MessageFeedback.rating).where(
@@ -66,6 +71,7 @@ def get_messages(convo: Annotated[Conversation, Depends(owned_conversation)], us
 
 
 def _own_bot_message(convo: Conversation, message_id: UUID, db: Session) -> Message:
+    """Tin nhắn bot thuộc hội thoại này, ngược lại 404."""
     msg = db.get(Message, message_id)
     if msg is None or msg.conversation_id != convo.id or str(getattr(msg.role, "value", msg.role)) == "user":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
@@ -92,6 +98,7 @@ def put_feedback(message_id: UUID, body: FeedbackBody, convo: Annotated[Conversa
 @router.delete("/{conversation_id}/messages/{message_id}/feedback", status_code=status.HTTP_204_NO_CONTENT)
 def delete_feedback(message_id: UUID, convo: Annotated[Conversation, Depends(owned_conversation)],
                     user: CurrentUser, db: DB):
+    """Xoá đánh giá của người dùng cho một tin nhắn."""
     _own_bot_message(convo, message_id, db)
     fb = db.exec(select(MessageFeedback).where(MessageFeedback.message_id == message_id,
                                                MessageFeedback.user_id == user.id)).first()
@@ -104,6 +111,7 @@ def delete_feedback(message_id: UUID, convo: Annotated[Conversation, Depends(own
 @router.post("/{conversation_id}/messages", response_model=ChatResponse)
 async def send_message(conversation_id: UUID, body: MessageCreateBody, user: OptionalUser,
                        service: Annotated[ChatService, Depends(chat_service)]):
+    """Gửi tin nhắn và nhận câu trả lời của bot."""
     try:
         result = await service.process_message(
             conversation_id=conversation_id, user_id=user.id if user else None, user_message=body.message,
@@ -132,6 +140,7 @@ async def send_message_stream(conversation_id: UUID, body: MessageCreateBody, us
 @router.post("/{conversation_id}/resume", response_model=ChatResponse)
 async def resume(conversation_id: UUID, body: ResumeRequest, user: OptionalUser,
                  service: Annotated[ChatService, Depends(chat_service)]):
+    """Chạy tiếp graph sau khi khách chọn chuyến bay."""
     try:
         result = await service.resume_message(conversation_id, user.id if user else None, body.selected_flight_ids)
     except PermissionError:
@@ -157,9 +166,11 @@ async def ui_submit(conversation_id: UUID, body: UISubmitRequest, user: Optional
 
 @router.patch("/{conversation_id}/title", response_model=ConversationRead)
 def update_title(body: ConversationTitleUpdate, convo: Annotated[Conversation, Depends(owned_conversation)], db: DB):
+    """Đổi tiêu đề hội thoại."""
     return ConversationRepository(db).update_title(convo.id, body.title)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_conversation(convo: Annotated[Conversation, Depends(owned_conversation)], db: DB):
+    """Xoá mềm hội thoại."""
     ConversationRepository(db).delete(convo.id)

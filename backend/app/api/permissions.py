@@ -17,6 +17,7 @@ from app.database.models.user import User
 
 
 def _role_of(user: User) -> UserRole:
+    """Vai trò của người dùng; giá trị lạ coi như user thường."""
     try:
         return UserRole(getattr(user, "role", None) or UserRole.USER)
     except ValueError:
@@ -24,7 +25,9 @@ def _role_of(user: User) -> UserRole:
 
 
 def require_role(minimum: UserRole):
+    """Tạo dependency chặn người dùng có vai trò thấp hơn mức yêu cầu."""
     def checker(user: Annotated[User, Depends(get_current_user)]) -> User:
+        """Trả người dùng nếu đủ quyền, ngược lại 403."""
         if _role_of(user).level < minimum.level:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Không đủ quyền truy cập")
         return user

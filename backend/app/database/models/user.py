@@ -1,3 +1,4 @@
+"""Bảng users: tài khoản người dùng."""
 from sqlmodel import SQLModel, Field, Relationship
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
@@ -7,6 +8,7 @@ if TYPE_CHECKING:
     from app.database.models.conversation import Conversation
 
 class User(SQLModel, table=True):
+    """Một tài khoản người dùng kèm vai trò."""
     __tablename__ = "users"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)

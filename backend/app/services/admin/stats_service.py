@@ -21,6 +21,7 @@ KPI_KEYS = ("turns", "conversations", "active_users", "answered_rate", "p95_late
 
 
 def resolve_period(date_from: date | None, date_to: date | None, default_days: int = 7) -> tuple[date, date]:
+    """Khoảng ngày mặc định / đã đảo cho đúng thứ tự."""
     today = datetime.now(VN).date()
     date_to = date_to or today
     date_from = date_from or (date_to - timedelta(days=default_days - 1))
@@ -30,10 +31,12 @@ def resolve_period(date_from: date | None, date_to: date | None, default_days: i
 
 
 def to_utc_range(date_from: date, date_to: date) -> tuple[datetime, datetime]:
+    """Đổi khoảng ngày giờ Việt Nam thành mốc thời gian để lọc DB."""
     return (datetime.combine(date_from, time.min, VN), datetime.combine(date_to + timedelta(days=1), time.min, VN))
 
 
 def _cached(key: str, build):
+    """Đọc kết quả từ Redis, chưa có thì tính và lưu lại."""
     try:
         hit = redis_service.client.get(key)
         if hit:
@@ -49,18 +52,23 @@ def _cached(key: str, build):
 
 
 def _jsonable(rows: list[dict]) -> list[dict]:
+    """Đổi ngày giờ / Decimal trong các dòng sang kiểu JSON được."""
     return [{k: (v.isoformat() if isinstance(v, (date, datetime)) else float(v) if hasattr(v, "__float__") and not isinstance(v, (int, bool)) else v)
              for k, v in r.items()} for r in rows]
 
 
 class StatsService:
+    """Số liệu cho trang thống kê admin, có cache Redis."""
     def __init__(self, session: Session):
+        """Tạo repository truy vấn số liệu."""
         self.repo = StatsRepository(session)
 
     def overview(self, date_from: date | None, date_to: date | None, airline: str | None) -> dict:
+        """Các chỉ số tổng của kỳ, so với kỳ trước, kèm sparkline theo ngày."""
         f, t = resolve_period(date_from, date_to)
 
         def build():
+            """Tính số liệu tổng quan khi cache chưa có."""
             start, end = to_utc_range(f, t)
             days = (t - f).days + 1
             prev_start, prev_end = to_utc_range(f - timedelta(days=days), f - timedelta(days=1))
@@ -79,11 +87,13 @@ class StatsService:
         return _cached(f"admin:overview:{f}:{t}:{airline}", build)
 
     def timeseries(self, metric: str, granularity: str, date_from, date_to, airline) -> dict:
+        """Chuỗi số liệu theo ngày / tuần cho biểu đồ."""
         unit = "week" if granularity == "week" else "day"
         # Cùng mặc định 7 ngày với overview; biểu đồ theo tuần cần ~8 tuần mới có ý nghĩa
         f, t = resolve_period(date_from, date_to, 56 if unit == "week" else 7)
 
         def build():
+            """Tính chuỗi số liệu khi cache chưa có."""
             start, end = to_utc_range(f, t)
             if metric == "feedback":
                 return {"points": _jsonable(self.repo.feedback_series(unit, start, end, airline))}
@@ -104,17 +114,20 @@ class StatsService:
         return _cached(f"admin:ts:{metric}:{unit}:{f}:{t}:{airline}", build)
 
     def breakdown(self, dimension: str, date_from, date_to, airline) -> dict:
+        """Phân bố số lượt theo một chiều."""
         f, t = resolve_period(date_from, date_to)
         return _cached(f"admin:bd:{dimension}:{f}:{t}:{airline}",
                        lambda: {"items": _jsonable(self.repo.breakdown(dimension, *to_utc_range(f, t), airline))})
 
     def intent_mix(self, granularity: str, date_from, date_to, airline) -> dict:
+        """Tỉ lệ intent theo ngày / tuần."""
         f, t = resolve_period(date_from, date_to, 56)
         unit = "day" if granularity == "day" else "week"
         return _cached(f"admin:mix:{unit}:{f}:{t}:{airline}",
                        lambda: {"points": _jsonable(self.repo.intent_mix(unit, *to_utc_range(f, t), airline))})
 
     def heatmap(self, date_from, date_to, airline) -> dict:
+        """Số lượt theo thứ và giờ."""
         f, t = resolve_period(date_from, date_to)
         return _cached(f"admin:heat:{f}:{t}:{airline}",
                        lambda: {"cells": _jsonable(self.repo.heatmap(*to_utc_range(f, t), airline))})

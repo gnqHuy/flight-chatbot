@@ -9,6 +9,7 @@ load_dotenv()
 
 
 def get_env(name: str, default: str | None = None, required: bool = False) -> str | None:
+    """Đọc biến môi trường, coi chuỗi rỗng như chưa đặt; báo lỗi nếu biến bắt buộc bị thiếu."""
     value = os.getenv(name)
     if value not in (None, ""):
         return value

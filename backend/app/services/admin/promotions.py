@@ -26,12 +26,14 @@ DATE_FIELDS = set(promo_sync.DATE_FIELDS)
 
 @dataclass
 class EditResult:
+    """Kết quả sửa khuyến mãi: các trường đã đổi, đã đồng bộ Qdrant chưa."""
     changed: list[str]
     qdrant_synced: bool | None          # None: không cần cập nhật Qdrant (không đổi ngày)
 
 
 def list_promotions(session: Session, today: date, airline: str | None = None, state: str | None = None,
                     q: str | None = None) -> list[dict]:
+    """Danh sách khuyến mãi lọc theo hãng, tình trạng hiệu lực, từ khoá."""
     query = (select(FlightPromotion, Airline.code).join(Airline, Airline.id == FlightPromotion.airline_id)
              .order_by(FlightPromotion.booking_end_date.desc().nulls_last(), FlightPromotion.id))
     if airline:
@@ -78,6 +80,7 @@ def set_hidden(session: Session, promo: FlightPromotion, hidden: bool, user_id: 
 
 
 def promotion_json(promo: FlightPromotion, airline_code: str, today: date) -> dict:
+    """Một khuyến mãi dạng JSON cho trang admin."""
     return {"id": promo.id, "airline": airline_code, "url_id": promo.url_id, "url": promo.url,
             "promo_name": promo.promo_name, "promo_code": promo.promo_code, "discount_text": promo.discount_text,
             "booking_start_date": promo.booking_start_date, "booking_end_date": promo.booking_end_date,
@@ -121,6 +124,7 @@ def _valid_until(promo: FlightPromotion) -> date | None:
 
 
 def _sync_valid_until(session: Session, promo: FlightPromotion) -> bool | None:
+    """Cập nhật hạn hiệu lực trong payload Qdrant theo ngày mới của khuyến mãi."""
     valid_until = _valid_until(promo)
     if valid_until is None:
         return None                 # không có hạn mới → để lần chunk sau tính (có thể lấy valid_until của trang)

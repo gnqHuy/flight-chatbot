@@ -12,6 +12,7 @@ from app.core.config import CHECKPOINT_DATABASE_URL
 
 
 def _psycopg_uri(uri: str) -> str:
+    """Đổi URI kiểu SQLAlchemy sang dạng psycopg hiểu được."""
     for prefix in ("postgresql+psycopg2://", "postgresql+psycopg://"):
         uri = uri.replace(prefix, "postgresql://")
     return uri
@@ -19,6 +20,7 @@ def _psycopg_uri(uri: str) -> str:
 
 @asynccontextmanager
 async def checkpointer_lifespan(max_size: int = 20):
+    """Mở pool kết nối Postgres cho checkpointer LangGraph trong suốt vòng đời server."""
     pool = AsyncConnectionPool(
         conninfo=_psycopg_uri(CHECKPOINT_DATABASE_URL),
         max_size=max_size,

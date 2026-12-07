@@ -20,6 +20,7 @@ MAX_CONTEXT_CHARS = 20000
 
 
 def _airlines(final_state: dict, trace: TurnTrace) -> list[str]:
+    """Các hãng liên quan đến lượt (bộ lọc, so sánh, chunk truy xuất)."""
     found = set((final_state.get("search_filters") or {}).get("preferred_airlines") or [])
     found |= set((final_state.get("action_targets") or {}).get("compare_airlines") or [])
     found |= {r.get("airline") for r in trace.retrieved if r.get("airline")}
@@ -27,6 +28,7 @@ def _airlines(final_state: dict, trace: TurnTrace) -> list[str]:
 
 
 def _write(row: ChatTurnLog) -> None:
+    """Ghi dòng log lượt chat; lỗi chỉ log, không làm hỏng lượt."""
     try:
         with Session(engine) as s:
             s.add(row)
@@ -37,6 +39,7 @@ def _write(row: ChatTurnLog) -> None:
 
 def log_turn(*, conversation_id: uuid.UUID, user_id: uuid.UUID | None, message_id: uuid.UUID | None,
              user_message: str, final_state: dict, trace: TurnTrace) -> None:
+    """Ghi nhật ký một lượt chat vào chat_turn_logs."""
     row = ChatTurnLog(
         conversation_id=conversation_id,
         user_id=user_id,

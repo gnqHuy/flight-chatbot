@@ -37,6 +37,7 @@ WORKER_ALIVE_SECONDS = 30
 # ── body ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 class RunRequest(BaseModel):
+    """Body xếp hàng một lần chạy các bước pipeline."""
     stages: list[str] = Field(min_length=1, description=f"các bước trong {STAGES}")
     airlines: list[str] = Field(default_factory=list, description="rỗng = mọi hãng có adapter (VN, VJ)")
     categories: list[str] = Field(default_factory=list, description="rỗng = mặc định của từng bước")
@@ -47,6 +48,7 @@ class RunRequest(BaseModel):
     @field_validator("stages")
     @classmethod
     def _known_stages(cls, stages: list[str]) -> list[str]:
+        """Kiểm tra tên bước và sắp theo thứ tự chạy."""
         unknown = sorted(set(stages) - set(STAGES))
         if unknown:
             raise ValueError(f"bước không hợp lệ: {unknown} (có: {STAGES})")
@@ -55,11 +57,13 @@ class RunRequest(BaseModel):
     @field_validator("airlines")
     @classmethod
     def _known_airlines(cls, airlines: list[str]) -> list[str]:
+        """Kiểm tra mã hãng."""
         return _validate_airlines(airlines)
 
     @field_validator("categories")
     @classmethod
     def _known_categories(cls, categories: list[str]) -> list[str]:
+        """Kiểm tra loại trang."""
         unknown = sorted(set(categories) - set(CATEGORY_LABEL))
         if unknown:
             raise ValueError(f"category không hợp lệ: {unknown} (có: {sorted(CATEGORY_LABEL)})")
@@ -67,15 +71,18 @@ class RunRequest(BaseModel):
 
 
 class PromoRequest(BaseModel):
+    """Body xếp hàng một lần đồng bộ khuyến mãi."""
     airlines: list[str] = Field(default_factory=list, description="rỗng = mọi hãng có adapter (VN, VJ)")
 
     @field_validator("airlines")
     @classmethod
     def _known_airlines(cls, airlines: list[str]) -> list[str]:
+        """Kiểm tra mã hãng."""
         return _validate_airlines(airlines)
 
 
 def _validate_airlines(airlines: list[str]) -> list[str]:
+    """Viết hoa mã hãng, báo lỗi nếu hãng không có adapter."""
     upper = [code.upper() for code in airlines]
     unknown = sorted(set(upper) - set(DEFAULT_AIRLINES))
     if unknown:
@@ -87,6 +94,7 @@ def _validate_airlines(airlines: list[str]) -> list[str]:
 
 @router.post("/runs", status_code=status.HTTP_201_CREATED)
 def enqueue_stages(body: RunRequest, db: DB, user: AdminUser):
+    """Xếp hàng một lần chạy các bước pipeline cho worker."""
     params = runs.RunParams(kind="stages", stages=body.stages,
                                  airlines=body.airlines or list(DEFAULT_AIRLINES),
                                  categories=body.categories or None, url_ids=body.url_ids or None,
@@ -96,6 +104,7 @@ def enqueue_stages(body: RunRequest, db: DB, user: AdminUser):
 
 @router.post("/runs/promo", status_code=status.HTTP_201_CREATED)
 def enqueue_promo(body: PromoRequest, db: DB, user: AdminUser):
+    """Xếp hàng một lần đồng bộ khuyến mãi cho worker."""
     params = runs.RunParams(kind="promo", stages=list(PROMO_STAGES),
                                  airlines=body.airlines or list(DEFAULT_AIRLINES))
     return enqueue_or_409(db, user, params)
@@ -103,6 +112,7 @@ def enqueue_promo(body: PromoRequest, db: DB, user: AdminUser):
 
 @router.post("/runs/{run_id}/cancel")
 def cancel_run(run_id: str, db: DB, user: AdminUser):
+    """Yêu cầu huỷ lần chạy đang xếp hàng hoặc đang chạy."""
     run = runs.request_cancel(db, run_id)
     if run is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có lần chạy này")
@@ -130,6 +140,7 @@ def enqueue_or_409(db: Session, user: User, params: runs.RunParams, action: str 
 @router.get("/runs")
 def list_runs(db: DB, status_filter: Annotated[Optional[str], Query(alias="status")] = None,
               limit: Annotated[int, Query(ge=1, le=RUNS_MAX_LIMIT)] = RUNS_DEFAULT_LIMIT):
+    """Các lần chạy gần nhất kèm email người yêu cầu."""
     query = select(PipelineRun).order_by(PipelineRun.started_at.desc()).limit(limit)
     if status_filter:
         query = query.where(PipelineRun.status == status_filter)
@@ -141,6 +152,7 @@ def list_runs(db: DB, status_filter: Annotated[Optional[str], Query(alias="statu
 
 @router.get("/runs/{run_id}")
 def get_run(run_id: str, db: DB):
+    """Chi tiết một lần chạy: số liệu từng bước, token, chi phí."""
     run = _get_run_or_404(db, run_id)
     requester = db.get(User, run.requested_by) if run.requested_by else None
     return {**_run_summary(run),
@@ -181,6 +193,7 @@ def get_report(db: DB):
 
 @router.get("/worker/status")
 def worker_status(db: DB):
+    """Worker còn sống không và đang chạy lần nào."""
     worker = runs.latest_worker(db)
     if worker is None:
         return {"alive": False, "last_heartbeat": None, "worker_id": None, "current_run": None}
@@ -194,6 +207,7 @@ def worker_status(db: DB):
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _get_run_or_404(db: Session, run_id: str) -> PipelineRun:
+    """Lấy lần chạy theo id hoặc trả 404."""
     run = db.get(PipelineRun, run_id)
     if run is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có lần chạy này")
@@ -201,6 +215,7 @@ def _get_run_or_404(db: Session, run_id: str) -> PipelineRun:
 
 
 def _run_summary(run: PipelineRun) -> dict:
+    """Các trường tóm tắt của một lần chạy."""
     return {"id": run.id, "pipeline_type": run.pipeline_type, "status": run.status, "params": run.params,
             "progress": run.progress, "cancel_requested": run.cancel_requested,
             "queued_at": run.queued_at, "started_at": run.started_at, "finished_at": run.finished_at,
@@ -217,11 +232,13 @@ def _requester_emails(db: Session, runs: list[PipelineRun]) -> dict:
 
 
 def _event_json(event: PipelineEvent) -> dict:
+    """Một dòng log của lần chạy dạng JSON."""
     return {"id": event.id, "ts": event.ts, "level": event.level, "stage": event.stage,
             "message": event.message, "data": event.data}
 
 
 def _worker_alive(worker: PipelineWorker) -> bool:
+    """Worker chưa dừng và còn heartbeat gần đây."""
     if worker.stopped_at is not None:
         return False
     return _as_utc(worker.heartbeat_at) >= utc_now() - timedelta(seconds=WORKER_ALIVE_SECONDS)

@@ -32,6 +32,7 @@ def drop_generic_closing(text: str, modules: list[str] | None = None) -> str:
 
 
 def is_generic_closing(paragraph: str) -> bool:
+    """Đoạn có phải câu kết chung chung (câu hỏi / lời mời không chứa thông tin) không."""
     plain = paragraph.strip()
     if not plain or len(plain) > CLOSING_MAX_CHARS or plain.startswith(STRUCTURED_START) or HAS_FACT.search(plain):
         return False

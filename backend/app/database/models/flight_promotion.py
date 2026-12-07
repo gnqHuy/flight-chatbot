@@ -17,10 +17,12 @@ if TYPE_CHECKING:
 
 
 def utc_now() -> datetime:
+    """Thời điểm hiện tại theo UTC."""
     return datetime.now(timezone.utc)
 
 
 class FlightPromotion(SQLModel, table=True):
+    """Một chương trình khuyến mãi của hãng, gắn với trang nguồn."""
     __tablename__ = "flight_promotions"
 
     id: Optional[int] = Field(default=None, primary_key=True)

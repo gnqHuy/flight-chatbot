@@ -42,6 +42,7 @@ PROMO_IN_MESSAGE = "message"
 
 
 def _current_task(state: ChatState):
+    """Tác vụ hỏi khuyến mãi đầu tiên trong hàng đợi."""
     return next((t for t in state.get("tasks") or [] if intent_of(t) == ChatIntent.PROMO_SEARCH), None)
 
 
@@ -64,6 +65,7 @@ current_task = _current_task
 
 
 async def promo_retrieval_node(state: ChatState) -> dict:
+    """Node khuyến mãi: truy xuất chương trình đang chạy và gắn thẻ khuyến mãi vào tin nhắn."""
     task = _current_task(state)
     remaining = consume_task(state.get("tasks"), ChatIntent.PROMO_SEARCH)
     query = question_text.search_query(task, state)

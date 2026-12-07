@@ -1,3 +1,4 @@
+"""Schema tin nhắn, body gửi tin nhắn kèm ngữ cảnh giao diện, và body đánh giá."""
 from typing import Optional
 from pydantic import BaseModel, Field
 from sqlmodel import SQLModel
@@ -7,11 +8,13 @@ from datetime import datetime
 from app.core.enums import ChatRole, SortPreference
 
 class MessageCreate(SQLModel):
+    """Dữ liệu tạo tin nhắn."""
     conversation_id: UUID
     role: ChatRole
     content: str
 
 class MessageRead(SQLModel):
+    """Tin nhắn trả về cho client, kèm action giao diện."""
     id: UUID
     conversation_id: UUID
     role: ChatRole
@@ -23,6 +26,7 @@ class MessageRead(SQLModel):
 
 
 class FeedbackBody(BaseModel):
+    """Đánh giá 👍 / 👎 cho một tin nhắn."""
     rating: int = Field(..., description="1 = 👍, -1 = 👎")
     comment: Optional[str] = Field(default=None, max_length=1000)
 
@@ -38,10 +42,12 @@ class ActiveFilters(BaseModel):
 
 
 class UIContext(BaseModel):
+    """Trạng thái giao diện client gửi kèm tin nhắn (panel vé, bộ lọc đang hiển thị)."""
     active_search_id: Optional[str] = None
     # có (kể cả rỗng) = panel vé đang mở → ghi đè bộ lọc hiển thị trong state; None = không có panel → giữ nguyên
     active_filters: Optional[ActiveFilters] = None
 
 class MessageCreateBody(BaseModel):
+    """Body gửi tin nhắn mới."""
     message: str
     ui_context: Optional[UIContext] = None

@@ -4,7 +4,8 @@ app/ai_orchestrator/llm/local_extract.py — gọi model extract_intent đã fin
 Ở bước đầu mỗi lượt chat (node extract_intent, EXTRACT_PROVIDER=llamacpp); lỗi → node quay về OpenAI (CHAT_MODEL).
 NGUỒN DUY NHẤT của định dạng prompt thô (render_chatml) + body /completion: node, eval_intent.py --provider llamacpp
 và scripts/finetune/tools/smoke_ollama.py cùng dùng — prompt phải khớp từng ký tự với lúc train
-(data/finetune/6_final/*.jsonl — ft-v3 đang dùng; 5_final = ft-v2, cùng prompt FT; ft-v1 train với 4_final, prompt cũ).
+(data/finetune/7_final/*.jsonl — ft-v4 đang dùng từ 01/12/2026; 6_final = ft-v3, 5_final = ft-v2, cùng prompt FT; ft-v1 train
+với 4_final, prompt cũ).
 Không đọc / ghi DB, file. Gọi HTTP POST {LLAMACPP_URL}/completion, GET {LLAMACPP_URL}/health.
 
 Vòng đời: main.lifespan gọi startup() (tạo 1 httpx.AsyncClient dùng chung + kiểm tra /health + warm-up) và shutdown().
@@ -50,6 +51,7 @@ class LocalExtractError(Exception):
     """Model local không dùng được cho lượt này → node fallback OpenAI. output: đầu ra thô (để log)."""
 
     def __init__(self, reason: str, output: str = "") -> None:
+        """Giữ lý do lỗi và đầu ra thô của model."""
         super().__init__(reason)
         self.reason = reason
         self.output = output
@@ -62,11 +64,13 @@ class LocalServerDown(LocalExtractError):
 
 @dataclass
 class HealthResult:
+    """Kết quả kiểm tra /health."""
     ok: bool
     detail: str
 
 
 def is_enabled() -> bool:
+    """Có bật model extract local không."""
     return EXTRACT_PROVIDER == PROVIDER_LLAMACPP
 
 
@@ -82,6 +86,7 @@ def completion_body(prompt: str) -> dict:
 
 
 def completion_url() -> str:
+    """URL /completion của llama-server."""
     return f"{LLAMACPP_URL}/completion"
 
 
@@ -152,6 +157,7 @@ def mark_down(detail: str) -> None:
 
 
 def mark_up() -> None:
+    """Đánh dấu llama-server dùng lại được."""
     global _down_until, _server_down
     _down_until = 0.0
     if _server_down:
@@ -171,6 +177,7 @@ async def check_health() -> HealthResult:
 
 
 async def shutdown() -> None:
+    """Đóng HTTP client dùng chung."""
     global _client
     if _client is not None:
         await _client.aclose()
@@ -180,6 +187,7 @@ async def shutdown() -> None:
 # ── hàm phụ ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _content_of(response: httpx.Response) -> str:
+    """Nội dung model trả trong body /completion."""
     try:
         return str(response.json().get("content", ""))
     except (ValueError, AttributeError) as error:      # body không phải JSON object
@@ -187,6 +195,7 @@ def _content_of(response: httpx.Response) -> str:
 
 
 def _sanitize_task(task):
+    """Bỏ tham số ngoài schema hoặc rỗng mà model local điền vào."""
     if not isinstance(task, dict) or not isinstance(task.get("entities"), dict):
         return task
     entities = {}
@@ -199,6 +208,7 @@ def _sanitize_task(task):
 
 
 def _is_empty(key: str, value) -> bool:
+    """Giá trị có coi là rỗng (False, chuỗi rỗng, 0 với trường không nhận 0)."""
     if value is False:                  # trước phép so số: False == 0 trong Python
         return True
     if value in EMPTY_VALUES:

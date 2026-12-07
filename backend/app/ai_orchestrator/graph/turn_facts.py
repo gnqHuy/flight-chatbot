@@ -89,10 +89,12 @@ def new_last_search(status: str, filters: dict, search_id: str | None = None,
 
 
 def core_snapshot(filters: dict) -> dict:
+    """Giá trị các tham số cốt lõi của trạng thái tìm kiếm."""
     return {key: _plain(filters.get(key)) for key in CORE_FIELDS}
 
 
 def passenger_count(filters: dict) -> int:
+    """Tổng số hành khách."""
     return int(filters.get("adults") or 1) + int(filters.get("children") or 0) + int(filters.get("infants") or 0)
 
 
@@ -110,6 +112,7 @@ def format_day(iso_day: str | None) -> str | None:
 # ── từng phần của khối ────────────────────────────────────────────────────────────────────────────────────────
 
 def itinerary_text(filters: dict) -> str:
+    """Hành trình, ngày đi / về, số khách dạng chữ cho prompt."""
     origin, destination = filters.get("origin"), filters.get("destination")
     route = f"{_place(origin)} → {_place(destination)}"
     trip = "khứ hồi" if filters.get("round_trip") else "một chiều"
@@ -125,6 +128,7 @@ def itinerary_text(filters: dict) -> str:
 
 
 def display_filters_text(filters: dict) -> str:
+    """Bộ lọc hiển thị đang áp dụng dạng chữ."""
     parts = []
     if filters.get("preferred_airlines"):
         parts.append(f"chỉ hãng {', '.join(filters['preferred_airlines'])}")
@@ -144,6 +148,7 @@ def display_filters_text(filters: dict) -> str:
 
 
 def search_text(view: SearchView) -> str:
+    """Trạng thái tìm vé của lượt cho prompt: chưa tìm, không có chuyến, hoặc số chuyến và chuyến nổi bật."""
     if view.status == SEARCH_NONE:
         # "chưa tìm" ≠ "không có chuyến": câu cũ ("chưa có kết quả tìm vé…") khiến LLM nói "chưa tìm thấy chuyến"
         return (f"- flight_search={SEARCH_NONE}: lượt này chưa có danh sách vé để tham chiếu (KHÔNG có nghĩa là không có "
@@ -163,6 +168,7 @@ def search_text(view: SearchView) -> str:
 
 
 def pending_ui_text(ui_actions: list[dict]) -> str:
+    """Các form đang chờ khách điền dạng chữ."""
     pending = []
     for action in ui_actions:
         text = PENDING_FORM_TEXT.get(action.get("type"))
@@ -186,10 +192,12 @@ def _highlights(view: SearchView) -> list[str]:
 
 
 def _place(iata: str | None) -> str:
+    """Tên sân bay theo mã IATA, không có thì "chưa có"."""
     return airports.label(iata) if iata else "chưa có"
 
 
 def _passengers_text(filters: dict) -> str:
+    """Số khách theo loại dạng chữ."""
     adults = filters.get("adults")
     parts = [f"{adults or 1} người lớn" + ("" if adults else " (mặc định)")]
     if filters.get("children"):
@@ -200,6 +208,7 @@ def _passengers_text(filters: dict) -> str:
 
 
 def _hours_text(start_hour: int | None, end_hour: int | None) -> str | None:
+    """Khoảng giờ cất cánh của bộ lọc dạng chữ."""
     if start_hour is None and end_hour is None:
         return None
     if end_hour is None:
@@ -210,4 +219,5 @@ def _hours_text(start_hour: int | None, end_hour: int | None) -> str | None:
 
 
 def _plain(value):
+    """Giá trị thô của enum."""
     return getattr(value, "value", value)

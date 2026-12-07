@@ -61,14 +61,17 @@ class PromptRunner:
     """Gọi LLM với system prompt ghép động (final-v2): inputs["system_template"] + câu hỏi ở lượt human."""
 
     def __init__(self, model: str) -> None:
+        """Giữ tên model dùng để sinh câu trả lời."""
         self.model = model
 
     async def ainvoke(self, inputs: dict) -> AIMessage:
+        """Gọi LLM với system prompt lắp ghép theo lượt."""
         prompt = ChatPromptTemplate.from_messages([("system", inputs["system_template"]), ("human", "{question}")])
         return await (prompt | chat_model(self.model)).ainvoke(inputs)
 
 
 def _fixed_chain(version: str, model: str):
+    """Chain prompt cố định của bản final cũ (v0 / v1) để so sánh."""
     prompt = ChatPromptTemplate.from_messages([("system", FINAL_PROMPTS[version]), ("human", "{question}")])
     return prompt | chat_model(model)
 
@@ -113,6 +116,7 @@ AIRLINE_RUN_TAG = "final_airline:"
 
 @dataclass
 class FinalReply:
+    """Câu trả lời cuối của lượt kèm thông tin cho trace và eval."""
     text: str                           # câu khách thấy (link nguồn đã gắn, có câu soạn sẵn + lời mời form)
     mode: str                           # response_templates.MODE_TEMPLATE | MODE_LLM
     prompt_version: str
@@ -142,6 +146,7 @@ PlanCallback = Callable[[ReplyDraft], Awaitable[None]]
 
 
 async def final_response_node(state: ChatState) -> dict:
+    """Node cuối: soạn câu trả lời, cập nhật lịch sử chat và ghi trace."""
     reply = await compose_reply(state, on_plan=_announce_plan)
     question = state.get("user_message", "")
     output = {"response_text": reply.text, "chat_history": {"messages": [f"User: {question}\nBot: {reply.text}"]}}
@@ -325,6 +330,7 @@ async def _generate_airline_part(state: dict, plan, airline: policy_by_airline.A
                           [*modules, f"riêng {airline.code}"])
 
     async def call(_input) -> AIMessage:
+        """Gọi LLM sinh câu trả lời với context của lượt."""
         return await generate_reply(context, question, history, facts, state.get("language") or "vi",
                                     prewritten=prewritten, prompt_version=prompt_version,
                                     system_template=system_template, model=model)
@@ -366,6 +372,7 @@ def _llm_context(parts: list[str], state: dict, with_sources_note: bool) -> str:
 
 
 def _with_notes(parts: list[str], notes: list[str]) -> str:
+    """Nối các phần context, thêm mục những gì giao diện đã hiển thị."""
     if notes:
         parts = [*parts, f"{ContextTag.UI_SHOWN}:\n" + "\n".join(f"- {note}" for note in notes)]
     return "\n\n".join(parts)
@@ -387,10 +394,12 @@ def _llm_continuation(reply: str, lead: list[str]) -> str:
 
 
 def _plain(text: str) -> str:
+    """Bỏ ký hiệu Markdown trong chữ."""
     return MARKDOWN_NOISE.sub("", text)
 
 
 def _shorten_bot_reply(entry: str) -> str:
+    """Cắt phần trả lời của bot trong một lượt lịch sử."""
     user_part, separator, bot_reply = entry.partition(BOT_PREFIX)
     if not separator or len(bot_reply) <= HISTORY_BOT_MAX_CHARS:
         return entry

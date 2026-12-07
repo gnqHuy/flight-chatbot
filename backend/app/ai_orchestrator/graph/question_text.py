@@ -1,7 +1,7 @@
 """
 app/ai_orchestrator/graph/question_text.py — câu TÌM và dòng "CÂU HỎI:" của node policy / khuyến mãi (dùng chung 2 node).
 
-Từ extract-v4 (model local ft-v2 trở đi, đang dùng ft-v3), khách gõ không dấu thì model viết lại query_context có dấu:
+Từ extract-v4 (model local ft-v2 trở đi, đang dùng ft-v4), khách gõ không dấu thì model viết lại query_context có dấu:
 dùng thẳng để TÌM (embed, BM25, rerank không khớp được chữ bỏ dấu). Dòng "CÂU HỎI:" của context (final response đọc)
 giữ CÂU GỐC khách gõ — bản viết lại có thể sai dấu / đổi từ. Cả 2 đều có topic_keyword phía trước nếu có:
 "<topic_keyword>. <câu>".
@@ -26,10 +26,12 @@ def question_line(task, state) -> str:
 
 
 def task_text(task, state) -> str:
+    """Câu truy vấn của tác vụ, không có thì lấy tin nhắn của khách."""
     return (task.query_context if task else "") or state.get("user_message", "")
 
 
 def with_topic(task, text: str) -> str:
+    """Thêm từ khoá chủ đề trước câu nếu tác vụ có."""
     if task and task.entities and task.entities.topic_keyword:
         return f"{task.entities.topic_keyword}{TOPIC_SEPARATOR}{text}"
     return text

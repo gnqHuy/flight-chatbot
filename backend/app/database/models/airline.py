@@ -1,8 +1,10 @@
+"""Bảng airlines: thông tin các hãng bay."""
 from sqlmodel import SQLModel, Field, Relationship
 from sqlalchemy import Column, JSON, Text
 from typing import Optional, List
 
 class Airline(SQLModel, table=True):
+    """Một hãng bay: mã, tên, website, logo."""
     __tablename__ = "airlines"
 
     id: Optional[int] = Field(default=None, primary_key=True)

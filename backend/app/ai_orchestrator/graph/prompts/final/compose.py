@@ -52,6 +52,7 @@ def build_airline_prompt(parts: list[str], airline_name: str) -> tuple[str, list
 
 
 def select_modules(parts: list[str]) -> list[str]:
+    """Các module prompt cần lắp theo loại dữ liệu trong context; ≥ 2 loại thì thêm MULTI."""
     found: set[str] = set()
     for part in parts:
         for prefix, name in MODULE_TAGS:

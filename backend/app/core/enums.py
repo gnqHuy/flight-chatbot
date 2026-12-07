@@ -1,10 +1,14 @@
+"""Các enum dùng chung giữa graph, schema và API: vai trò tin nhắn, loại giao diện, intent, hạng vé, kiểu sắp xếp,
+lý do bỏ trang."""
 from enum import Enum
 
+# Vai trò người gửi tin nhắn.
 class ChatRole(str, Enum):
     USER = "user"
     ASSISTANT = "assistant"
     SYSTEM = "system"
 
+# Loại thành phần giao diện mà frontend hiển thị kèm tin nhắn.
 class ComponentType(str, Enum):
     NONE = "none"
     ERROR = "error"
@@ -18,6 +22,7 @@ class ComponentType(str, Enum):
     SHOW_PROMO_CARD = "show_promo_card"
     SHOW_SOURCES = "show_sources"
 
+# Loại tác vụ mà extract_intent tách ra từ câu hỏi.
 class ChatIntent(str, Enum):
     SEARCH_FLIGHT = "search_flight"
     ANALYZE_FLIGHTS = "analyze_flights"
@@ -26,12 +31,14 @@ class ChatIntent(str, Enum):
     PROMO_SEARCH = "promo_search"
     OUT_OF_SCOPE = "out_of_scope"
 
+# Hạng ghế khi tìm vé.
 class TravelClass(str, Enum):
     ECONOMY = "ECONOMY"
     BUSINESS = "BUSINESS"
     FIRST = "FIRST"
     PREMIUM_ECONOMY = "PREMIUM_ECONOMY"
 
+# Kiểu sắp xếp danh sách chuyến bay.
 class SortPreference(str, Enum):
     PRICE_ASC = "price_asc"
     PRICE_DESC = "price_desc"
@@ -39,6 +46,7 @@ class SortPreference(str, Enum):
     ARRIVAL_TIME = "arrival_time"
     DURATION_ASC = "duration_asc"      # bay nhanh nhất / ít giờ nhất
 
+# Tiêu chí khách muốn so sánh khi phân tích chuyến bay.
 class AnalysisCriteria(str, Enum):
     PRICE = "PRICE"              
     DURATION = "DURATION"        
@@ -75,6 +83,7 @@ class StageStatus(str, Enum):
     ERROR = "ERROR"                  # xem error_stage
 
 
+# Lý do pipeline bỏ qua một trang khi xây dựng kho tri thức.
 class SkipReason(str, Enum):
     HUB = "HUB"                      # trang chỉ có link điều hướng
     EMPTY = "EMPTY"                  # gần như không có chữ

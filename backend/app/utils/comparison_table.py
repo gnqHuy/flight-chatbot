@@ -76,6 +76,7 @@ NO_DIFFERENCE = "chưa thấy khác biệt so với các vé còn lại theo d�
 
 @dataclass
 class Row:
+    """Một hàng của bảng so sánh chuyến bay."""
     label: str
     cells: list[str]
     sort_values: list[float] = field(default_factory=list)    # có → in đậm ô nhỏ nhất (giá, thời gian bay)
@@ -148,6 +149,7 @@ def fare_label(flight: dict) -> str:
 
 
 def build_rows(flights: list[dict], passengers: int) -> list[Row]:
+    """Các hàng của bảng so sánh: giá, hãng, giờ bay, thời gian bay, điểm dừng, hạng, hành lý."""
     outbound = [_itinerary(flight, 0) for flight in flights]
     rows = [
         Row(ROW_PRICE, [_price(flight, passengers) for flight in flights],
@@ -278,6 +280,7 @@ def _extreme_traits(traits: list[Traits], values: list[float], best: str, worst:
 
 
 def _stops_traits(traits: list[Traits], legs: list[dict]) -> None:
+    """Thêm ưu / nhược điểm về bay thẳng hay có điểm dừng khi các chuyến khác nhau."""
     stops = [int(leg.get("stops") or 0) if leg else None for leg in legs]
     if len({count for count in stops if count is not None}) < 2:
         return
@@ -324,6 +327,7 @@ def _condition_traits(traits: list[Traits], conditions: list[dict | None], label
 
 
 def _traits_text(trait: Traits) -> str:
+    """Câu ưu / nhược điểm của một cột."""
     segments = []
     if trait.pros:
         segments.append("Ưu: " + ", ".join(trait.pros))
@@ -333,6 +337,7 @@ def _traits_text(trait: Traits) -> str:
 
 
 def _group_by_airline(flights: list[dict]) -> bool:
+    """Có nên gộp ưu / nhược điểm theo hãng không (nhiều chuyến của ≥ 2 hãng)."""
     numbers = {_itinerary(flight, 0).get("flightNumber") or "?" for flight in flights}
     airlines = {_airline(flight) for flight in flights}
     return len(numbers) > GROUP_BY_AIRLINE_AFTER and len(airlines) >= 2
@@ -352,6 +357,7 @@ def _airline_group_lines(flights: list[dict], titles: list[str], traits: list[Tr
 
 
 def _merge_group(indexes: list[int], titles: list[str], items_per_column: list[list[str]]) -> list[str]:
+    """Gộp ưu / nhược điểm của các chuyến cùng hãng: điểm chung giữ một lần."""
     owners: dict[str, list[int]] = {}
     for index in indexes:
         for item in items_per_column[index]:
@@ -388,6 +394,7 @@ def _split_rows(rows: list[Row], kept_labels: set[str], comparing: bool) -> tupl
 
 
 def _duration_facts(legs: list[dict], titles: list[str]) -> list[str]:
+    """Câu so sánh thời gian bay ngắn nhất / dài nhất giữa các chuyến."""
     minutes = [duration_minutes(leg.get("duration")) for leg in legs]
     known = [index for index, value in enumerate(minutes) if value != float("inf")]
     if len(known) < 2:
@@ -438,6 +445,7 @@ def _fare_step_fact(lower: dict, higher: dict, lower_title: str, higher_title: s
 
 
 def _baggage_step(lower: str, higher: str) -> str | None:
+    """Mô tả khác biệt hành lý ký gửi giữa hai hạng liền kề."""
     if lower == higher or MISSING in (lower, higher):
         return None
     if lower == NO_BAGGAGE_PREFIX:
@@ -468,10 +476,12 @@ def _condition_step(label: str, lower: dict | None, higher: dict | None) -> str 
 
 
 def _header_line(titles: list[str]) -> str:
+    """Dòng tiêu đề của bảng Markdown."""
     return "| | " + " | ".join(titles) + " |"
 
 
 def _row_line(row: Row, bold_best: bool) -> str:
+    """Một hàng bảng Markdown, in đậm ô tốt nhất nếu chênh lệch đủ lớn."""
     cells = list(row.cells)
     finite = [value for value in row.sort_values if value != float("inf")]
     spread = (max(finite) - min(finite)) if finite else 0
@@ -482,6 +492,7 @@ def _row_line(row: Row, bold_best: bool) -> str:
 
 
 def _requested_rows(criteria: list[str] | None) -> set[str]:
+    """Nhãn các hàng ứng với tiêu chí khách hỏi."""
     labels: set[str] = set()
     for criterion in criteria or []:
         labels.update(CRITERIA_ROWS.get(str(getattr(criterion, "value", criterion)).upper(), ()))
@@ -489,25 +500,30 @@ def _requested_rows(criteria: list[str] | None) -> set[str]:
 
 
 def _itinerary(flight: dict, index: int) -> dict:
+    """Chiều bay thứ index của vé, không có thì dict rỗng."""
     itineraries = flight.get("itineraries") or []
     return itineraries[index] if index < len(itineraries) else {}
 
 
 def _airline(flight: dict) -> str:
+    """Tên hãng của vé."""
     codes = flight.get("airlines") or []
     return " / ".join(AIRLINE_NAMES.get(code.upper(), code.upper()) for code in codes) or MISSING
 
 
 def _money(amount: float, passengers: int) -> str:
+    """Số tiền định dạng VND, thêm "~" khi là giá trung bình nhiều khách."""
     approx = "~" if passengers > 1 else ""            # > 1 khách: giá trung bình (vé trẻ em / em bé rẻ hơn)
     return f"{approx}{format_money(amount)}đ"
 
 
 def _price(flight: dict, passengers: int) -> str:
+    """Giá mỗi người của vé."""
     return _money(price_per_person(float(flight.get("price") or 0), passengers), passengers)
 
 
 def _times(leg: dict) -> str:
+    """Giờ cất cánh → hạ cánh, đánh dấu (+1) khi đến ngày hôm sau."""
     departure, arrival = _at(leg, "departure"), _at(leg, "arrival")
     if not departure or not arrival:
         return MISSING
@@ -516,6 +532,7 @@ def _times(leg: dict) -> str:
 
 
 def _at(leg: dict, end: str) -> datetime | None:
+    """Thời điểm đi hoặc đến của chặng."""
     try:
         return datetime.fromisoformat((leg.get(end) or {}).get("at") or "")
     except ValueError:
@@ -523,6 +540,7 @@ def _at(leg: dict, end: str) -> datetime | None:
 
 
 def _stops(leg: dict) -> str:
+    """Số điểm dừng dạng chữ."""
     if not leg:
         return MISSING
     stops = int(leg.get("stops") or 0)
@@ -530,6 +548,7 @@ def _stops(leg: dict) -> str:
 
 
 def _cabin_class(flight: dict) -> str:
+    """Tên hạng ghế tiếng Việt."""
     return CABIN_TEXT.get((flight.get("cabin") or "").upper(), flight.get("cabin") or MISSING)
 
 
@@ -551,6 +570,7 @@ def _aircraft(leg: dict) -> str:
 
 
 def _baggage(text: str | None) -> str:
+    """Hành lý ký gửi dạng ngắn gọn."""
     if not text:
         return MISSING
     return NO_BAGGAGE_PREFIX if text.startswith(NO_BAGGAGE_PREFIX) else text
@@ -570,6 +590,7 @@ def _condition(condition: dict | None) -> str:
 
 
 def _return_leg(leg: dict) -> str:
+    """Mô tả chiều về: số hiệu, giờ bay, thời gian bay."""
     if not leg:
         return MISSING
     return f"{leg.get('flightNumber') or '?'} {_times(leg)} · {leg.get('duration') or MISSING}"

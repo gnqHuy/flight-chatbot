@@ -11,20 +11,24 @@ from sqlmodel import Field, SQLModel
 
 
 def _now() -> datetime:
+    """Thời điểm hiện tại theo UTC."""
     return datetime.now(timezone.utc)
 
 
 def _ts(index: bool = False) -> Any:
+    """Cột thời điểm có múi giờ, mặc định là lúc tạo dòng."""
     return Field(default_factory=_now, sa_column=Column(DateTime(timezone=True), nullable=False, index=index))
 
 
 def _json(default=list) -> Any:
+    """Cột JSONB không null với giá trị mặc định."""
     return Field(default_factory=default, sa_column=Column(JSONB, nullable=False))
 
 
 # ── Tab 1, 2, 3: log mỗi lượt chat ────────────────────────────────────────────
 
 class ChatTurnLog(SQLModel, table=True):
+    """Nhật ký từng lượt chat: intent, hãng, độ trễ, chi phí, trace các node."""
     __tablename__ = "chat_turn_logs"
     __table_args__ = (
         Index("ix_turn_logs_created_outcome", "created_at", "outcome"),
@@ -60,6 +64,7 @@ class ChatTurnLog(SQLModel, table=True):
 
 
 class MessageFeedback(SQLModel, table=True):
+    """Đánh giá 👍 / 👎 của người dùng cho một tin nhắn bot."""
     __tablename__ = "message_feedback"
     __table_args__ = (UniqueConstraint("message_id", "user_id", name="uq_feedback_message_user"),)
 
@@ -74,6 +79,7 @@ class MessageFeedback(SQLModel, table=True):
 # ── Tab 8: nhật ký thao tác ───────────────────────────────────────────────────
 
 class AuditLog(SQLModel, table=True):
+    """Nhật ký thao tác của admin."""
     __tablename__ = "audit_logs"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

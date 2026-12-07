@@ -29,6 +29,7 @@ def is_current_format(flight: dict) -> bool:
 
 
 def to_vnd(amount: float, rate: float) -> int:
+    """Đổi số tiền sang VND theo tỉ giá, làm tròn."""
     return int(round(amount * rate))
 
 

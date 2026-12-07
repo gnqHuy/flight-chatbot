@@ -1,3 +1,4 @@
+"""Bảng messages: tin nhắn trong hội thoại, kèm action giao diện."""
 from sqlmodel import SQLModel, Field, Relationship
 from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
     from app.database.models.conversation import Conversation
 
 class Message(SQLModel, table=True):
+    """Một tin nhắn của người dùng hoặc bot."""
     __tablename__ = "messages"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)

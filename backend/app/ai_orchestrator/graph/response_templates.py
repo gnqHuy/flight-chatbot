@@ -84,6 +84,7 @@ FORM_TYPES = (ComponentType.REQUIRE_LOCATION.value, ComponentType.REQUIRE_DATE.v
 
 @dataclass
 class ResponsePlan:
+    """Kế hoạch câu trả lời: dùng câu mẫu hay gọi LLM, và các phần đặt trước / sau."""
     mode: str                                             # MODE_TEMPLATE | MODE_LLM
     lead: list[str] = field(default_factory=list)         # câu soạn sẵn (đầu câu trả lời), theo thứ tự task
     forms: list[str] = field(default_factory=list)        # lời mời điền form — luôn cuối câu trả lời
@@ -91,9 +92,11 @@ class ResponsePlan:
 
     @property
     def prewritten(self) -> str:
+        """Phần câu soạn sẵn đặt ở đầu câu trả lời."""
         return join_paragraphs(self.lead)
 
     def template_text(self) -> str:
+        """Câu trả lời hoàn chỉnh khi không cần gọi LLM."""
         return join_paragraphs(self.lead + self.forms)
 
 
@@ -147,6 +150,7 @@ def classify_part(part: str) -> str:
 
 
 def _add_part(plan: ResponsePlan, state: dict, kind: str, part: str, searched: bool, has_forms: bool) -> None:
+    """Xếp một kết quả node vào phần câu mẫu, form hoặc phần đưa cho LLM."""
     if kind == KIND_LLM:
         plan.llm_parts.append(part)
         if part.startswith(ContextTag.FLIGHT_ANALYSIS):      # bảng code dựng → đặt nguyên văn, LLM chỉ nhận xét
@@ -168,6 +172,7 @@ def _add_part(plan: ResponsePlan, state: dict, kind: str, part: str, searched: b
 
 
 def _add_tables(plan: ResponsePlan, part: str) -> None:
+    """Đặt các bảng so sánh do code dựng vào đầu câu trả lời."""
     tables = table_blocks(part)
     if tables:
         _add_unique(plan.lead, ANALYSIS_INTRO)
@@ -176,6 +181,7 @@ def _add_tables(plan: ResponsePlan, part: str) -> None:
 
 
 def _fixed_sentence(part: str) -> str:
+    """Câu mẫu cho một thẻ lỗi / thông báo cố định."""
     if part.startswith(validators.UNSUPPORTED_AIRLINE_PREFIX):
         return UNSUPPORTED_AIRLINE_SENTENCE
     return FIXED_SENTENCES[part]
@@ -184,6 +190,7 @@ def _fixed_sentence(part: str) -> str:
 # ── câu tìm vé / lọc vé ───────────────────────────────────────────────────────────────────────────────────────
 
 def search_sentence(state: dict) -> str:
+    """Câu báo kết quả tìm vé: số chuyến khớp và chuyến rẻ nhất."""
     filters = state.get("search_filters") or {}
     view = turn_facts.search_view(state)
     if view.status != turn_facts.SEARCH_FOUND:            # hội thoại cũ chưa có last_search
@@ -199,16 +206,19 @@ def search_sentence(state: dict) -> str:
 
 
 def zero_match_sentence(view: turn_facts.SearchView, filters: dict) -> str:
+    """Câu báo có chuyến nhưng không chuyến nào khớp bộ lọc."""
     return (f"Dạ, có {view.total} chuyến {route_text(filters)} ngày {dates_text(filters)} nhưng chưa chuyến nào khớp "
             f"bộ lọc hiện tại ({filters_text(filters)}). Bạn thử nới bộ lọc giúp mình nhé.")
 
 
 def not_found_sentence(filters: dict) -> str:
+    """Câu báo không có chuyến cho hành trình."""
     return (f"Dạ, hiện chưa có chuyến {route_text(filters)} ngày {dates_text(filters)}. "
             "Bạn thử ngày khác hoặc sân bay lân cận nhé.")
 
 
 def filter_sentence(state: dict) -> str:
+    """Câu báo kết quả sau khi lọc / sắp xếp vé."""
     filters = state.get("search_filters") or {}
     view = turn_facts.search_view(state)
     if view.status != turn_facts.SEARCH_FOUND:
@@ -248,6 +258,7 @@ def _panel_promo_count(ui_actions: list[dict]) -> int:
 # ── form đang chờ ─────────────────────────────────────────────────────────────────────────────────────────────
 
 def form_sentences(ui_actions: list[dict], filters: dict) -> list[str]:
+    """Lời mời điền các form đang hiển thị, không lặp."""
     sentences: list[str] = []
     for action in ui_actions:
         sentence = _form_sentence(action, filters)
@@ -257,6 +268,7 @@ def form_sentences(ui_actions: list[dict], filters: dict) -> list[str]:
 
 
 def _form_sentence(action: dict, filters: dict) -> str | None:
+    """Lời mời điền một form."""
     action_type = action.get("type")
     payload = action.get("payload") or {}
     if action_type == ComponentType.REQUIRE_DATE.value:
@@ -271,6 +283,7 @@ def _form_sentence(action: dict, filters: dict) -> str | None:
 
 
 def _date_target(field_name: str | None, filters: dict) -> str:
+    """Chọn ngày đi, ngày về hay cả hai."""
     if field_name == "return_date":
         return "về"
     if filters.get("round_trip") and not filters.get("return_date"):
@@ -279,6 +292,7 @@ def _date_target(field_name: str | None, filters: dict) -> str:
 
 
 def _location_target(target_field: str | None, filters: dict) -> str:
+    """Chọn điểm đi, điểm đến hay cả hai."""
     if target_field == "destination":
         return "điểm đến"
     if not filters.get("destination"):
@@ -305,10 +319,12 @@ def join_paragraphs(sentences: list[str]) -> str:
 
 
 def route_text(filters: dict) -> str:
+    """Hành trình dạng "điểm đi → điểm đến"."""
     return f"{_place(filters.get('origin'))} → {_place(filters.get('destination'))}"
 
 
 def dates_text(filters: dict) -> str:
+    """Ngày đi (và ngày về nếu khứ hồi) dạng chữ."""
     text = turn_facts.format_day(filters.get("departure_date")) or "chưa chọn"
     if filters.get("round_trip") and filters.get("return_date"):
         text += f", về {turn_facts.format_day(filters.get('return_date'))}"
@@ -342,35 +358,43 @@ def filters_text(filters: dict) -> str:
 
 
 def money(amount: float) -> str:
+    """Số tiền định dạng VND."""
     return f"{format_money(amount)}đ"
 
 
 def per_person_price(brief: FlightBrief, passengers: int) -> str:
+    """Giá mỗi người của vé."""
     return money(price_per_person(brief.price, passengers))
 
 
 def cheapest_of(view: turn_facts.SearchView) -> FlightBrief:
+    """Chuyến rẻ nhất trong các chuyến khớp bộ lọc."""
     return min(view.matching, key=EXTREME_KEYS["price"])
 
 
 def airline_name(brief: FlightBrief) -> str:
+    """Tên hãng của vé."""
     return " / ".join(_airline_label(code) for code in brief.airlines) or "?"
 
 
 def _airline_label(code: str) -> str:
+    """Tên đầy đủ của hãng theo mã."""
     return AIRLINE_NAMES.get(str(code).upper(), str(code).upper())
 
 
 def _flight_number(brief: FlightBrief) -> str:
+    """Số hiệu chiều đi."""
     return brief.legs[0].flight_number if brief.legs else "?"
 
 
 def _departure_hour(brief: FlightBrief) -> str:
+    """Giờ cất cánh chiều đi dạng HH:MM."""
     at = brief.legs[0].departure_at if brief.legs else ""
     return at[11:16] if len(at) >= 16 else "?"           # "2027-01-10T17:35:00" → "17:35"
 
 
 def _hours_text(start_hour: int | None, end_hour: int | None) -> str | None:
+    """Khoảng giờ cất cánh của bộ lọc dạng chữ."""
     if start_hour is None and end_hour is None:
         return None
     if end_hour is None:
@@ -381,9 +405,11 @@ def _hours_text(start_hour: int | None, end_hour: int | None) -> str | None:
 
 
 def _place(iata: str | None) -> str:
+    """Tên sân bay theo mã IATA."""
     return airports.label(iata) if iata else "?"
 
 
 def _add_unique(items: list[str], item: str) -> None:
+    """Thêm phần tử nếu chưa có trong danh sách."""
     if item and item not in items:
         items.append(item)

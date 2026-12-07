@@ -18,6 +18,7 @@ from sqlmodel import Field, SQLModel
 
 
 def utc_now() -> datetime:
+    """Thời điểm hiện tại theo UTC."""
     return datetime.now(timezone.utc)
 
 
@@ -35,6 +36,7 @@ class RunStatus:
 
 
 class PipelineRun(SQLModel, table=True):
+    """Một lần chạy pipeline, đồng thời là một mục trong hàng đợi của worker."""
     __tablename__ = "pipeline_runs"
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     pipeline_type: str
@@ -65,6 +67,7 @@ class PipelineRun(SQLModel, table=True):
 
 
 class PipelineEvent(SQLModel, table=True):
+    """Một dòng log của lần chạy pipeline, hiển thị trên trang admin."""
     __tablename__ = "pipeline_events"
     __table_args__ = (Index("ix_pipeline_events_run_id_id", "run_id", "id"),)   # đọc tiếp "sau id X" của 1 run
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -77,6 +80,7 @@ class PipelineEvent(SQLModel, table=True):
 
 
 class PipelineWorker(SQLModel, table=True):
+    """Tiến trình worker đang hoặc đã chạy, kèm nhịp heartbeat."""
     __tablename__ = "pipeline_workers"
     id: str = Field(primary_key=True)                            # "<máy>:<pid>"
     started_at: datetime = Field(default_factory=utc_now, sa_column=Column(TIMESTAMP(timezone=True), nullable=False))

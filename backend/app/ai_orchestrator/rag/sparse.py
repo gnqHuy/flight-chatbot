@@ -24,6 +24,7 @@ K1, B = 1.2, 0.75
 
 
 def tokens(text: str) -> list[str]:
+    """Tách từ cho BM25: từ đơn, cặp từ liền nhau và số kèm đơn vị."""
     t = unicodedata.normalize("NFC", (text or "").lower())
     words = WORD.findall(t)
     out = [w for w in words if w not in STOP and len(w) > 1 or w.isdigit()]
@@ -33,15 +34,18 @@ def tokens(text: str) -> list[str]:
 
 
 def _index(tok: str) -> int:
+    """Chỉ số của token trong vector sparse (băm)."""
     return int.from_bytes(hashlib.blake2b(tok.encode("utf-8"), digest_size=4).digest(), "little") & 0x7FFFFFFF
 
 
 def _merge(weights: dict[int, float]) -> tuple[list[int], list[float]]:
+    """Vector sparse dạng (chỉ số, trọng số) đã sắp theo chỉ số."""
     items = sorted(weights.items())
     return [i for i, _ in items], [round(v, 5) for _, v in items]
 
 
 def doc_sparse(text: str, avgdl: float) -> tuple[list[int], list[float]]:
+    """Vector sparse BM25 của văn bản."""
     toks = tokens(text)
     tf = Counter(toks)
     dl = max(len(toks), 1)
@@ -54,8 +58,10 @@ def doc_sparse(text: str, avgdl: float) -> tuple[list[int], list[float]]:
 
 
 def query_sparse(text: str) -> tuple[list[int], list[float]]:
+    """Vector sparse của câu truy vấn (mỗi token trọng số 1)."""
     return _merge({_index(t): 1.0 for t in set(tokens(text))})
 
 
 def avg_len(texts: list[str]) -> float:
+    """Độ dài trung bình (số token) của các văn bản."""
     return sum(len(tokens(t)) for t in texts) / max(len(texts), 1)

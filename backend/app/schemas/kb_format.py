@@ -10,6 +10,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+# Một mục nội dung của trang.
 class Section(BaseModel):
     path: list[str] = Field(description="Tiêu đề mục từ lớn đến nhỏ, KHÔNG gồm tiêu đề trang. Ví dụ "
                                         "['Tiêu chuẩn hành lý xách tay', 'Hạng Phổ thông']")
@@ -17,11 +18,13 @@ class Section(BaseModel):
                                   "tự hiểu được khi đứng một mình. Câu hỏi thường gặp: 'Hỏi: ...\\nĐáp: ...'")
 
 
+# Một chặng bay áp dụng khuyến mãi.
 class Route(BaseModel):
     from_code: Optional[str] = Field(description="Mã IATA điểm đi, vd HAN; null nếu không rõ")
     to_code: Optional[str] = Field(description="Mã IATA điểm đến, vd DAD; null nếu không rõ")
 
 
+# Thông tin chương trình khuyến mãi LLM điền từ trang.
 class Promo(BaseModel):
     promo_name: str = Field(description="Tên chương trình, đúng như tiêu đề trang")
     promo_code: Optional[str] = Field(description="Mã nhập khi thanh toán; null nếu không có")
@@ -38,6 +41,7 @@ class Promo(BaseModel):
                                         "kênh mua, đầu BIN, giới hạn số lần, chặng / hạng vé…")
 
 
+# Trang đã format (bản v5).
 class PageDoc(BaseModel):
     title: str
     summary: str = Field(description="1–2 câu (≤ 40 từ): trang nói về gì, của hãng nào")
@@ -49,6 +53,7 @@ class PageDoc(BaseModel):
     sections: list[Section]
 
 
+# Trang khuyến mãi đã format (bản v5).
 class PromoPageDoc(BaseModel):
     """Trang khuyến mãi. `promo` BẮT BUỘC (không Optional) và đứng TRƯỚC sections: khi được phép null, model
     trả null cho hầu hết ưu đãi thanh toán / đối tác (VN 11/2026: 28/34 trang) dù trang ghi rõ mức hoàn, đầu BIN…"""
@@ -63,6 +68,7 @@ class PromoPageDoc(BaseModel):
     sections: list[Section]
 
 
+# Các mục của phần sau khi trang dài bị chia (bản v5).
 class PartDoc(BaseModel):
     sections: list[Section]
 
@@ -74,6 +80,7 @@ from app.services.data_pipeline.config import SECTION_TOPICS  # noqa: E402 — t
 SectionTopic = Literal[tuple(SECTION_TOPICS)]
 
 
+# Một mục nội dung kèm chủ đề và nguồn chữ / ảnh (bản v6).
 class SectionV6(BaseModel):
     path: list[str] = Field(description="Tên mục từ lớn đến nhỏ, KHÔNG gồm tiêu đề trang, KHÔNG có ký hiệu Markdown "
                                         "(#, *, **). Ví dụ ['Tiêu chuẩn hành lý xách tay', 'Hạng Phổ thông']")
@@ -85,6 +92,7 @@ class SectionV6(BaseModel):
                                   "tự hiểu được khi đứng một mình. Câu hỏi thường gặp: 'Hỏi: ...\nĐáp: ...'")
 
 
+# Trang đã format (bản v6, đang dùng).
 class PageDocV6(BaseModel):
     title: str
     summary: str = Field(description="1–2 câu (≤ 40 từ): trang nói về gì, của hãng nào")
@@ -96,6 +104,7 @@ class PageDocV6(BaseModel):
     sections: list[SectionV6]
 
 
+# Trang khuyến mãi đã format (bản v6, đang dùng).
 class PromoPageDocV6(BaseModel):
     """Như PromoPageDoc (promo BẮT BUỘC, trước sections), section dạng v6."""
     title: str
@@ -109,5 +118,6 @@ class PromoPageDocV6(BaseModel):
     sections: list[SectionV6]
 
 
+# Các mục của phần sau khi trang dài bị chia (bản v6, đang dùng).
 class PartDocV6(BaseModel):
     sections: list[SectionV6]

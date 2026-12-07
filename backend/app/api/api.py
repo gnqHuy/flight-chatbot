@@ -1,3 +1,4 @@
+"""Gộp mọi router của API; nhóm admin yêu cầu quyền admin."""
 from fastapi import APIRouter, Depends
 
 from app.api.permissions import require_role

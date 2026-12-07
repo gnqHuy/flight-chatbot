@@ -22,7 +22,9 @@ FlightData = list[dict[str, Any]]
 
 
 class RedisService:
+    """Lưu và đọc danh sách vé theo phiên tìm kiếm trong Redis."""
     def __init__(self):
+        """Kết nối Redis theo biến môi trường."""
         self.client = redis.Redis(
             host=os.getenv("REDIS_HOST", "localhost"),
             port=int(os.getenv("REDIS_PORT", "6379")),
@@ -36,12 +38,14 @@ class RedisService:
         self.ttl_seconds = int(os.getenv("REDIS_TTL", "3600"))
 
     def save_flight_offers(self, flights: FlightData) -> str:
+        """Lưu danh sách vé có hạn dùng, trả mã phiên tìm kiếm."""
         search_id = f"search_{uuid.uuid4().hex[:12]}"
         self.client.set(search_id, json.dumps(flights, ensure_ascii=False), ex=self.ttl_seconds)
         logger.info("[Redis] Saved %d flights -> %s", len(flights), search_id)
         return search_id
 
     def get_flight_offers(self, search_id: str) -> Optional[FlightData]:
+        """Danh sách vé của phiên tìm kiếm; không có, lỗi hoặc định dạng cũ → None."""
         if not search_id:
             return None
         try:

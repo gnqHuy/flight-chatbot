@@ -21,6 +21,7 @@ DB = Annotated[Session, Depends(get_session)]
 
 
 def _graph(request: Request):
+    """Graph của server, chưa khởi tạo xong → 503."""
     graph = getattr(request.app.state, "flight_graph", None)
     if graph is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Graph chưa sẵn sàng.")
@@ -28,6 +29,7 @@ def _graph(request: Request):
 
 
 def _check_owner(thread_id: str, user: User | None, db: Session) -> dict:
+    """Kiểm tra quyền truy cập hội thoại và trả config của thread LangGraph."""
     try:
         convo = ConversationRepository(db).get_by_id(UUID(thread_id))
     except ValueError:
@@ -40,6 +42,7 @@ def _check_owner(thread_id: str, user: User | None, db: Session) -> dict:
 
 
 def _load_flights(search_id: str) -> list[dict]:
+    """Danh sách vé của phiên tìm trong Redis, hết hạn → 404."""
     flights = redis_service.get_flight_offers(search_id)
     if not flights:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Phiên tìm vé đã hết hạn, vui lòng tìm lại.")
@@ -47,6 +50,7 @@ def _load_flights(search_id: str) -> list[dict]:
 
 
 def _match(flight: dict, key: str) -> bool:
+    """Vé có khớp id hoặc số hiệu chuyến bay không."""
     if flight.get("id") == key:
         return True
     its = flight.get("itineraries") or []
@@ -55,6 +59,7 @@ def _match(flight: dict, key: str) -> bool:
 
 @router.get("/cache/{search_id}")
 def get_cached_flights(search_id: str, user: OptionalUser):
+    """Danh sách vé của một phiên tìm kiếm."""
     return {"search_id": search_id, "flights": _load_flights(search_id)}
 
 
@@ -72,6 +77,7 @@ async def save_flight_to_cart(request: Request, thread_id: str, search_id: str, 
 
 @router.get("/saved/{thread_id}")
 async def get_saved_flights(request: Request, thread_id: str, user: OptionalUser, db: DB):
+    """Các chuyến bay khách đã lưu trong hội thoại."""
     config = _check_owner(thread_id, user, db)
     snapshot = await _graph(request).aget_state(config)
     return {"flights": (snapshot.values or {}).get("saved_flights") or []}
@@ -79,6 +85,7 @@ async def get_saved_flights(request: Request, thread_id: str, user: OptionalUser
 
 @router.delete("/saved/{thread_id}")
 async def clear_saved_flights(request: Request, thread_id: str, user: OptionalUser, db: DB):
+    """Xoá các chuyến bay đã lưu của hội thoại."""
     config = _check_owner(thread_id, user, db)
     await _graph(request).aupdate_state(config, {"saved_flights": ["CLEAR"]})
     return {"msg": "Đã xoá giỏ hàng."}

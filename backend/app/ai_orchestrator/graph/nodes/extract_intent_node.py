@@ -90,6 +90,7 @@ class ExtractParseError(ValueError):
 
 @dataclass
 class Extraction:
+    """Kết quả bước tách tác vụ kèm nguồn model, phiên bản prompt và thời gian."""
     output: ExtractionOutput
     provider: str               # PROVIDER_LOCAL | PROVIDER_FALLBACK | PROVIDER_OPENAI
     prompt_version: str
@@ -97,6 +98,7 @@ class Extraction:
 
 
 async def extract_intent_node(state: ChatState) -> dict:
+    """Node đầu lượt: tách câu hỏi thành tác vụ và hợp nhất tham số vào trạng thái tìm kiếm."""
     if state.get("tasks"):
         return {}
 
@@ -149,6 +151,7 @@ async def run_extraction(state: ChatState, current_time: str) -> Extraction:
 
 
 async def _run_extraction(state: ChatState, current_time: str) -> Extraction:
+    """Gọi model local, lỗi thì quay về OpenAI; trả kết quả kèm nguồn model đã dùng."""
     started = time.perf_counter()
     user_text = build_user_text(state, current_time)
     provider = PROVIDER_OPENAI
@@ -266,6 +269,7 @@ def keep_valid_compare_flights(targets: dict, user_message: str,
     known = _last_search_flight_keys(last_search)
 
     def is_valid(flight: str) -> bool:
+        """Số hiệu có trong tin nhắn hiện tại và trong kết quả tìm vé không."""
         key = flight_key(flight)
         return key in mentioned and (known is None or key in known)
 
@@ -297,6 +301,7 @@ def build_messages(state: ChatState, current_time: str) -> list:
 
 
 def openai_messages(user_text: str) -> list:
+    """Tin nhắn system + user gửi OpenAI khi tách tác vụ."""
     return [SystemMessage(EXTRACT_PROMPT_MINI), HumanMessage(user_text)]
 
 
@@ -317,15 +322,18 @@ def format_current_time(moment: datetime) -> str:
 
 
 def filters_text(filters: dict) -> str:
+    """Trạng thái tìm kiếm hiện tại dạng JSON cho prompt."""
     return json.dumps(filters, ensure_ascii=False, default=str) if filters else "{}"
 
 
 def history_text(state: ChatState) -> str:
+    """Vài lượt chat gần nhất cho prompt, câu trả lời bot dài được cắt ngắn."""
     msgs = (state.get("chat_history") or {}).get("messages", [])
     return "\n".join(_shorten_bot_reply(turn) for turn in msgs[-EXTRACT_HISTORY_TURNS:]) or "Chưa có lịch sử."
 
 
 def _shorten_bot_reply(turn: str) -> str:
+    """Cắt phần trả lời của bot trong một lượt lịch sử."""
     user_part, separator, bot_part = turn.partition(BOT_PREFIX)
     if not separator or len(bot_part) <= BOT_REPLY_MAX_CHARS:
         return turn
@@ -353,6 +361,7 @@ def _plain_value(value):
 
 
 def _ms_since(started: float) -> int:
+    """Số mili giây kể từ mốc thời gian."""
     return int((time.perf_counter() - started) * 1000)
 
 
@@ -377,10 +386,12 @@ def _normalize_dates(new_filters: dict, old_filters: dict, today: date) -> None:
 
 
 def _has_date(value) -> bool:
+    """Có ngày thật (không rỗng, không phải dấu CLEAR)."""
     return bool(value) and value != CLEAR
 
 
 def _changes(new_filters: dict, old_filters: dict, core: bool) -> list[str]:
+    """Các dòng mô tả tham số vừa đổi (nhóm cốt lõi hoặc nhóm bộ lọc)."""
     lines = []
     for key, value in new_filters.items():
         plain = value[REPLACE] if isinstance(value, dict) and REPLACE in value else value

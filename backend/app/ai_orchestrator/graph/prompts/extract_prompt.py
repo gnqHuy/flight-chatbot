@@ -11,10 +11,11 @@ Lưu ý: prompt chứa dấu { } của JSON → KHÔNG đưa qua ChatPromptTempl
 Dựng tin nhắn trực tiếp: [SystemMessage(EXTRACT_PROMPT_...), HumanMessage(USER_TEMPLATE.format(...))].
 """
 
-# v3 = bản thử 16/11/2026, kết quả kém → bỏ (không dùng lại tên: data/eval/out/v3_* còn kết quả cũ).
+# v3 = bản thử 16/11/2026, kết quả kém → bỏ (không dùng lại tên: kết quả cũ v3_* nay ở backups/2026-12-07_don_source/).
 # v4 (25/11/2026): query_context viết lại có dấu khi khách gõ không dấu — tìm kho tri thức bằng câu không dấu gần như
 # không ra (Recall@10 0.08 so với 0.75, eval oracle dev 24/11/2026). Đổi cả EXTRACT_PROMPT_FT: model local train lại
-# bằng prompt này — ft-v2 (data/finetune/5_final), rồi ft-v3 (6_final, đang dùng từ 28/11/2026; cùng prompt FT).
+# bằng prompt này — ft-v2 (data/finetune/5_final), ft-v3 (6_final),
+# rồi ft-v4 (7_final, đang dùng từ 01/12/2026; cùng prompt FT).
 # Model ft-v1 train với prompt cũ (scripts/eval/prompts/v2_extract_prompt.py)
 PROMPT_VERSION = "extract-v4"
 

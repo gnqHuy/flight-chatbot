@@ -1,3 +1,4 @@
+"""API đăng ký, đăng nhập và lấy thông tin người dùng hiện tại."""
 from fastapi import APIRouter, Depends
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session
@@ -13,6 +14,7 @@ from app.database.models.user import User
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 def get_auth_service(session: Session = Depends(get_session)) -> AuthService:
+    """Dependency tạo AuthService cho request."""
     return AuthService(UserRepository(session))
 
 @router.post("/register", response_model=UserRead)
@@ -20,6 +22,7 @@ def register(
     user_in: UserCreate,
     service: AuthService = Depends(get_auth_service)
 ):
+    """Đăng ký tài khoản mới."""
     return service.register(user_in)
 
 @router.post("/login", response_model=Token)
@@ -27,6 +30,7 @@ def login(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     service: AuthService = Depends(get_auth_service)
 ):
+    """Đăng nhập bằng email và mật khẩu, trả JWT."""
     return service.authenticate(email=form_data.username, password=form_data.password)
 
 @router.get("/me", response_model=UserRead)

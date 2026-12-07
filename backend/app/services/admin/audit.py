@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 def audit(db: Session, user_id: uuid.UUID, action: str, target: str | None = None, **detail) -> None:
+    """Ghi một dòng nhật ký thao tác admin; lỗi ghi không làm hỏng thao tác chính."""
     try:
         db.add(AuditLog(user_id=user_id, action=action, target=target, detail=detail))
         db.commit()

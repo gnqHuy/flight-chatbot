@@ -33,6 +33,7 @@ MAX_PER_AIRLINE = 2
 
 
 def _parse_day(s: str | None) -> date | None:
+    """Đọc ngày ở các định dạng thường gặp."""
     if not s:
         return None
     s = str(s).strip()
@@ -50,6 +51,7 @@ def _parse_day(s: str | None) -> date | None:
 
 
 def _route_ok(p: FlightPromotion, origin: str | None, dest: str | None) -> bool:
+    """Khuyến mãi có áp dụng cho chặng đang tìm không."""
     if p.routes:
         if not (origin or dest):
             return False
@@ -62,6 +64,7 @@ def _route_ok(p: FlightPromotion, origin: str | None, dest: str | None) -> bool:
 
 
 def _travel_ok(p: FlightPromotion, day: date | None) -> bool:
+    """Ngày bay có nằm trong thời gian bay của khuyến mãi không."""
     if not day:
         return True
     return (not p.travel_start_date or p.travel_start_date <= day) and (not p.travel_end_date or day <= p.travel_end_date)
@@ -69,6 +72,7 @@ def _travel_ok(p: FlightPromotion, day: date | None) -> bool:
 
 @dataclass
 class MatchedPromo:
+    """Khuyến mãi khớp chuyến đang tìm, kèm mã hãng."""
     promo: FlightPromotion
     airline: str                 # mã hãng (VN / VJ)
 
@@ -133,4 +137,5 @@ def promo_hint(matches: list[MatchedPromo]) -> str:
 
 
 def _iso(day: date | None) -> str | None:
+    """Ngày dạng YYYY-MM-DD, không có thì None."""
     return day.isoformat() if day else None

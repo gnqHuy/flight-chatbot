@@ -5,7 +5,7 @@ Dùng ở: kb_search (embed câu hỏi), retrieval (rerank), steps/indexer (embe
 Không đọc / ghi DB.
 
 Thiết bị: EMBED_DEVICE / RERANK_DEVICE trong .env = auto | cuda | cpu (mặc định auto = cuda nếu torch thấy GPU).
-Tách 2 biến để sau này embed câu hỏi ở CPU, nhường VRAM cho rerank + model intent (Ollama).
+Tách 2 biến để sau này embed câu hỏi ở CPU, nhường VRAM cho rerank + model extract local (llama-server).
 GPU nạp fp16 (nửa VRAM, nhanh hơn; điểm lệch fp32 rất nhỏ), CPU giữ fp32.
 Nạp lên GPU bị hết VRAM (vd server + worker cùng chạy = 2 bản model ≈ 4,6 GB > 4 GB của RTX 3050 Ti) → cảnh báo
 và lùi về CPU fp32, không làm sập server / worker.
@@ -41,14 +41,17 @@ _load_lock = threading.Lock()        # 2 request đầu cùng lúc (2 thread) �
 
 
 def get_embedder():
+    """Model embedding, nạp lần đầu khi cần."""
     return _get_model("embed", _build_embedder, "EMBED_DEVICE")
 
 
 def get_reranker():
+    """Model rerank, nạp lần đầu khi cần."""
     return _get_model("rerank", _build_reranker, "RERANK_DEVICE")
 
 
 def embed_documents(texts: list[str], batch_size: int = 16) -> list[list[float]]:
+    """Vector đã chuẩn hoá của danh sách văn bản."""
     vecs = get_embedder().encode(texts, batch_size=batch_size, normalize_embeddings=True,
                                  show_progress_bar=len(texts) > 200)
     return vecs.tolist()
@@ -109,14 +112,17 @@ def vram_mb() -> int:
 
 
 def _encode_query(text: str):
+    """Vector đã chuẩn hoá của câu truy vấn."""
     return get_embedder().encode(text, normalize_embeddings=True)
 
 
 def _predict_scores(query: str, docs: list[str]):
+    """Điểm rerank của từng cặp câu hỏi – đoạn văn."""
     return get_reranker().predict([(query, doc) for doc in docs], batch_size=config.RAG_RERANK_BATCH)
 
 
 def _get_model(kind: str, build, device_env: str):
+    """Lấy model đã nạp hoặc nạp mới (một lần, có khoá)."""
     model = _models.get(kind)
     if model is not None:
         return model
@@ -153,12 +159,14 @@ def _model_dtype(model) -> str:
 
 
 def _is_out_of_memory(error: RuntimeError) -> bool:
+    """Lỗi có phải do hết bộ nhớ GPU không."""
     import torch  # nặng — xem docstring đầu file
 
     return isinstance(error, torch.cuda.OutOfMemoryError) or "out of memory" in str(error).lower()
 
 
 def _build_embedder(device: str, dtype):
+    """Nạp model embedding lên thiết bị chỉ định."""
     from sentence_transformers import SentenceTransformer
     logger.info("Loading embedding model %s on %s ...", EMBED_MODEL_NAME, device)
     model = SentenceTransformer(EMBED_MODEL_NAME, device=device, model_kwargs={"dtype": dtype})
@@ -167,6 +175,7 @@ def _build_embedder(device: str, dtype):
 
 
 def _build_reranker(device: str, dtype):
+    """Nạp model rerank lên thiết bị chỉ định."""
     import torch  # nặng — xem docstring đầu file
     from sentence_transformers import CrossEncoder
     if device == "cuda" and not config.RAG_RERANK_FP16:     # RAG_RERANK_FP16=0 → GPU chạy fp32

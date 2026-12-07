@@ -68,6 +68,7 @@ _running_turns: set[asyncio.Task] = set()
 
 @dataclass
 class StreamEvent:
+    """Một sự kiện SSE gửi cho client."""
     name: str                   # status | ui_actions | delta | done | error
     data: dict[str, Any]
 
@@ -86,6 +87,7 @@ def session_service_factory(graph) -> ServiceFactory:
     """ChatService dùng Session DB riêng của task nền (session của request đóng khi khách ngắt kết nối)."""
     @contextmanager
     def factory():
+        """ChatService mở session DB riêng cho task nền."""
         with Session(engine) as session:
             yield ChatService(graph, ConversationRepository(session), MessageRepository(session))
     return factory
@@ -109,6 +111,7 @@ async def run_turn(service_factory: ServiceFactory, conversation_id: uuid.UUID, 
 
 
 async def sse_stream(queue: asyncio.Queue) -> AsyncIterator[str]:
+    """Đọc sự kiện từ hàng đợi và phát SSE, gửi heartbeat khi rảnh."""
     while True:
         try:
             item = await asyncio.wait_for(queue.get(), HEARTBEAT_SECONDS)
@@ -121,6 +124,7 @@ async def sse_stream(queue: asyncio.Queue) -> AsyncIterator[str]:
 
 
 def encode_sse(event: StreamEvent) -> str:
+    """Một sự kiện dạng chuỗi SSE."""
     # json.dumps không xuống dòng → 1 dòng "data:" (dữ liệu nhiều dòng phải tách nhiều dòng data theo chuẩn SSE)
     return f"event: {event.name}\ndata: {json.dumps(event.data, ensure_ascii=False)}\n\n"
 
@@ -130,11 +134,13 @@ class TurnEventRouter:
     run_with_trace — không await, không ném lỗi ra ngoài (run_with_trace bắt và ghi log)."""
 
     def __init__(self, conversation_id: str, emit: Callable[[StreamEvent], None]) -> None:
+        """Giữ hàm phát sự kiện và bộ định dạng chữ stream."""
         self.emit = emit
         self.formatter = StreamFormatter(conversation_id)
         self.last_status = ""
 
     def __call__(self, event: dict) -> None:
+        """Nhận sự kiện LangGraph: báo trạng thái khi node bắt đầu, xử lý kết quả khi node xong."""
         kind, name = event["event"], event.get("name")
         node = (event.get("metadata") or {}).get("langgraph_node")
         data = event.get("data") or {}
@@ -152,6 +158,7 @@ class TurnEventRouter:
             self._send(self.formatter.on_llm_end(airline_of(event)))
 
     def _node_end(self, node: str, output: Any) -> None:
+        """Node xong: gửi chữ câu trả lời (final_response) hoặc action giao diện."""
         if not isinstance(output, dict):
             return
         if node == FINAL_NODE:
@@ -162,6 +169,7 @@ class TurnEventRouter:
             self.emit(StreamEvent("ui_actions", {"ui_actions": [client_action(action) for action in actions]}))
 
     def _send(self, outputs: list[StreamOutput]) -> None:
+        """Phát các phần chữ / trạng thái của câu trả lời."""
         for output in outputs:
             if output.kind == KIND_DELTA:
                 self.emit(StreamEvent("delta", {"text": output.text}))
@@ -169,12 +177,14 @@ class TurnEventRouter:
                 self._status(output.text)
 
     def _status(self, text: str | None) -> None:
+        """Phát dòng trạng thái nếu khác dòng vừa gửi."""
         if text and text != self.last_status:
             self.last_status = text
             self.emit(StreamEvent("status", {"text": text}))
 
 
 def status_text(node: str, state: Any) -> str | None:
+    """Dòng trạng thái của node, điền tên hãng với node chính sách / khuyến mãi."""
     template = NODE_STATUS.get(node)
     if template is None or node not in AIRLINE_NODES:
         return template
@@ -202,4 +212,5 @@ def chunk_text(chunk: Any) -> str:
 
 
 def client_action(action: dict) -> dict:
+    """Action giao diện dạng JSON gửi cho client."""
     return UI_ACTION.dump_python(to_client(action), mode="json")

@@ -48,6 +48,7 @@ class ContextTag:
 
 
 class ValidationTag:
+    """Thẻ đánh dấu lỗi kiểm tra tham số mà node ghi vào kết quả để final_response nhận ra."""
     MISSING_INFO = "[THIẾU THÔNG TIN]"
     INVALID_AIRLINE = "[HÃNG KHÔNG HỖ TRỢ]"
     NEED_AGE = "[CẦN XÁC NHẬN TUỔI]"
@@ -68,4 +69,5 @@ def now() -> datetime:
 
 
 def now_str() -> str:
+    """Thời điểm hiện tại (giờ Việt Nam) dạng chuỗi kèm thứ trong tuần, dùng trong prompt."""
     return now().strftime("%Y-%m-%d %H:%M (%A)")

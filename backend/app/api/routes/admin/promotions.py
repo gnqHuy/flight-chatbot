@@ -33,12 +33,14 @@ PROMO_CODE_MAX_CHARS = 50              # = độ dài cột flight_promotions.pr
 
 
 class RouteItem(BaseModel):
+    """Một chặng áp dụng khuyến mãi."""
     from_: Optional[str] = Field(default=None, alias="from")
     to: Optional[str] = None
 
     @field_validator("from_", "to")
     @classmethod
     def _airport_code(cls, code: Optional[str]) -> Optional[str]:
+        """Chuẩn hoá mã sân bay thành 3 chữ cái viết hoa."""
         if code is None:
             return None
         code = code.strip().upper()
@@ -62,6 +64,7 @@ class PromotionPatch(BaseModel):
 
     @model_validator(mode="after")
     def _check(self):
+        """Kiểm tra tên không rỗng và ngày bắt đầu không sau ngày kết thúc."""
         sent = self.model_fields_set
         if "promo_name" in sent and not self.promo_name:
             raise ValueError("promo_name không được để trống")
@@ -85,6 +88,7 @@ class PromotionPatch(BaseModel):
 
 
 def _check_range(start: Optional[date], end: Optional[date], label: str) -> None:
+    """Báo lỗi nếu ngày bắt đầu sau ngày kết thúc."""
     if start and end and start > end:
         raise ValueError(f"{label}_start_date phải trước {label}_end_date")
 
@@ -95,18 +99,21 @@ def _check_range(start: Optional[date], end: Optional[date], label: str) -> None
 def list_promotions(db: DB, airline: Optional[str] = None,
                     state: Annotated[Optional[Literal["active", "upcoming", "expired", "no_date"]], Query()] = None,
                     q: Optional[str] = None):
+    """Danh sách khuyến mãi, lọc theo hãng, tình trạng hiệu lực, từ khoá."""
     items = promo_service.list_promotions(db, now().date(), airline=airline, state=state, q=q)
     return {"items": items, "total": len(items)}
 
 
 @router.get("/{promo_id}")
 def get_promotion(promo_id: int, db: DB):
+    """Chi tiết một khuyến mãi."""
     promo = _get_or_404(db, promo_id)
     return promo_service.promotion_json(promo, _airline_code(db, promo), now().date())
 
 
 @router.patch("/{promo_id}")
 def patch_promotion(promo_id: int, body: PromotionPatch, db: DB, user: AdminUser):
+    """Sửa tay khuyến mãi và ghi nhật ký."""
     promo = _get_or_404(db, promo_id)
     changes = body.changes()
     if not changes:
@@ -121,17 +128,20 @@ def patch_promotion(promo_id: int, body: PromotionPatch, db: DB, user: AdminUser
 
 @router.post("/{promo_id}/hide")
 def hide_promotion(promo_id: int, db: DB, user: AdminUser):
+    """Ẩn khuyến mãi khỏi chatbot."""
     return _set_hidden(db, user, promo_id, hidden=True)
 
 
 @router.post("/{promo_id}/unhide")
 def unhide_promotion(promo_id: int, db: DB, user: AdminUser):
+    """Hiện lại khuyến mãi đã ẩn."""
     return _set_hidden(db, user, promo_id, hidden=False)
 
 
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _set_hidden(db: Session, user, promo_id: int, hidden: bool) -> dict:
+    """Đổi trạng thái ẩn, đồng bộ Qdrant và ghi nhật ký."""
     promo = _get_or_404(db, promo_id)
     qdrant_synced = promo_service.set_hidden(db, promo, hidden, user.id)
     audit(db, user.id, "promotion.hide" if hidden else "promotion.unhide", target=str(promo_id))
@@ -154,6 +164,7 @@ def _queue_rechunk(db: Session, user, promo: FlightPromotion) -> dict:
 
 
 def _get_or_404(db: Session, promo_id: int) -> FlightPromotion:
+    """Lấy khuyến mãi theo id hoặc trả 404."""
     promo = db.get(FlightPromotion, promo_id)
     if promo is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có khuyến mãi này")
@@ -161,5 +172,6 @@ def _get_or_404(db: Session, promo_id: int) -> FlightPromotion:
 
 
 def _airline_code(db: Session, promo: FlightPromotion) -> str | None:
+    """Mã hãng của khuyến mãi."""
     airline = db.get(Airline, promo.airline_id)
     return airline.code if airline else None

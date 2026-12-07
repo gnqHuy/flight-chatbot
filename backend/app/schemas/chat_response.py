@@ -1,3 +1,4 @@
+"""Schema phản hồi của API chat và body của /resume."""
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from app.schemas.ui_actions import UIAction
 
 
 class ChatResponse(BaseModel):
+    """Câu trả lời của bot trong một lượt, kèm các action giao diện."""
     conversation_id: UUID
     message_id: Optional[UUID] = Field(default=None)
     role: ChatRole
@@ -18,6 +20,7 @@ class ChatResponse(BaseModel):
 
 
 class ResumeRequest(BaseModel):
+    """Các chuyến bay khách chọn để graph chạy tiếp sau interrupt."""
     selected_flight_ids: List[str]
 
 

@@ -31,6 +31,7 @@ EXPIRED_NOTE = f"{ContextTag.SYS_NOT_FOUND}: Phiên tìm kiếm hết hạn. Vui
 
 
 def analyze_flights_node(state: ChatState) -> dict:
+    """Node so sánh chuyến bay: dựng bảng so sánh và ưu / nhược điểm từ các chuyến khách chọn."""
     action_targets = state.get("action_targets", {})
     current_search_id = state.get("current_search_id")
     remaining_tasks = consume_task(state.get("tasks", []), ChatIntent.ANALYZE_FLIGHTS)
@@ -111,6 +112,7 @@ def _task_text(state: ChatState) -> str:
 
 
 def _analysis_output(analysis_context: str, remaining_tasks: list) -> dict:
+    """Kết quả của node: context phân tích, tác vụ còn lại, xoá mục tiêu so sánh."""
     return {
         "node_results": [f"{ContextTag.FLIGHT_ANALYSIS}:\n{analysis_context}"],
         "tasks": remaining_tasks,

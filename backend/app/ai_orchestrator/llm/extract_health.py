@@ -38,6 +38,7 @@ class ExtractServerUnavailable(RuntimeError):
 
 @dataclass
 class ExtractHealth:
+    """Tình trạng llama-server và số lượt phải fallback sang OpenAI."""
     up: bool | None = None       # None = chưa kiểm
     detail: str = ""             # lý do lần kiểm gần nhất ("ok", "ConnectError", "HTTP 503")
     fallback_count: int = 0      # số lượt extract fallback OpenAI từ lúc khởi động
@@ -87,6 +88,7 @@ def start_monitor(interval_s: float = HEALTH_INTERVAL_S) -> asyncio.Task | None:
 
 
 async def stop_monitor() -> None:
+    """Dừng task kiểm tra llama-server định kỳ."""
     global _monitor
     if _monitor is None:
         return
@@ -160,6 +162,7 @@ def non_local_turns(providers: list[str | None]) -> list[int]:
 
 
 async def _monitor_loop(interval_s: float) -> None:
+    """Kiểm tra llama-server định kỳ cho đến khi bị huỷ."""
     while True:
         await asyncio.sleep(interval_s)
         try:

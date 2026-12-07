@@ -70,12 +70,14 @@ SOURCES_LINE_LOOKBACK = 3
 
 @dataclass
 class SourcesLine:
+    """Câu trả lời đã tách dòng NGUỒN và các mã nguồn trong đó."""
     reply: str                      # câu trả lời đã bỏ dòng NGUỒN
     codes: list[str] | None         # None = không có dòng NGUỒN; [] = "NGUỒN: không" (hoặc không có mã nào)
 
 
 @dataclass
 class LinkedReply:
+    """Câu trả lời đã đổi mã đoạn thành link, kèm mã đã dẫn."""
     text: str                                   # mã đoạn đã đổi thành link / đã xoá
     codes: list[str] = field(default_factory=list)   # mã hợp lệ LLM đã dẫn (theo thứ tự xuất hiện) → trace
 
@@ -91,6 +93,7 @@ def link_citations(text: str, policy_sources: list[dict]) -> LinkedReply:
     codes: list[str] = []
 
     def replace(match: re.Match) -> str:
+        """Đổi một nhóm mã đoạn thành nhóm link trong ngoặc."""
         candidates: list[tuple[str, str]] = []           # (url, chữ link) chưa gắn ở đâu, theo thứ tự LLM dẫn
         for airline, number in REF_CODE.findall(match.group(1).upper()):
             code = f"{airline}-{int(number)}"
@@ -124,6 +127,7 @@ def link_text(ref: dict) -> str:
 
 
 def _truncate_words(text: str, limit: int) -> str:
+    """Cắt chữ ở ranh giới từ, thêm "…"."""
     if len(text) <= limit:
         return text
     cut = text[:limit - 1].rsplit(" ", 1)[0].rstrip(" ,.;:-")     # cắt ở ranh giới từ, chừa chỗ cho "…"
@@ -142,6 +146,7 @@ def _pick_links(candidates: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
 
 def _tidy_punctuation(text: str) -> str:
+    """Dọn khoảng trắng và dấu phẩy thừa sau khi xoá mã."""
     text = SPACE_BEFORE_PUNCTUATION.sub(r"\1", text)
     text = COMMA_BEFORE_END.sub(r"\1", text)
     return TRAILING_COMMA.sub("", text)
@@ -183,6 +188,7 @@ def _best_per_airline(policy_sources: list[dict]) -> list[dict]:
 
 
 def _unique_items(refs: list[dict], limit: int) -> list[SourceItem]:
+    """Danh sách nguồn không trùng URL, tối đa limit mục."""
     items: list[SourceItem] = []
     seen: set[str] = set()
     for ref in refs:
@@ -199,6 +205,7 @@ def _unique_items(refs: list[dict], limit: int) -> list[SourceItem]:
 
 
 def normalize_source_url(url: str) -> str:
+    """Chuẩn hoá URL nguồn: host VJ về newweb, bỏ phần #."""
     parts = urlsplit(url.strip())
     host = parts.netloc.lower()
     if host in VJ_HOSTS:

@@ -72,6 +72,7 @@ def normalize_date(value, today: date) -> Optional[str]:
 
 
 def _parse_date(value: str, today: date) -> Optional[date]:
+    """Đọc ngày dạng "+N", YYYY-MM-DD hoặc dd/mm[/yyyy]."""
     relative = RELATIVE_DAYS.match(value)
     if relative:
         return today + timedelta(days=int(relative.group(1)))
@@ -91,10 +92,12 @@ def _parse_date(value: str, today: date) -> Optional[date]:
 
 
 def replace_value(value) -> dict:
+    """Đánh dấu giá trị cần thay thế hẳn (không gộp) khi cập nhật trạng thái."""
     return {REPLACE: value}
 
 
 def merge_dicts(left: dict, right: dict) -> dict:
+    """Reducer trạng thái: gộp dict, xử lý dấu CLEAR và thay thế hẳn."""
     merged = dict(left or {})
     for k, v in (right or {}).items():
         if isinstance(v, dict) and REPLACE in v:
@@ -115,6 +118,7 @@ def merge_dicts(left: dict, right: dict) -> dict:
 
 
 def merge_chat_history(left: dict, right: dict) -> dict:
+    """Reducer lịch sử chat: nối và giữ số tin nhắn gần nhất, CLEAR thì xoá."""
     if right and right.get(CLEAR):
         return {"messages": [], "search_ids": []}
     left, right = left or {}, right or {}
@@ -124,6 +128,7 @@ def merge_chat_history(left: dict, right: dict) -> dict:
 
 
 def _flight_key(f: dict) -> str:
+    """Khoá nhận diện vé để bỏ trùng."""
     if f.get("id"):
         return str(f["id"])
     its = f.get("itineraries") or [{}]
@@ -131,6 +136,7 @@ def _flight_key(f: dict) -> str:
 
 
 def merge_saved_flights(left: list, right: list) -> list:
+    """Reducer chuyến bay đã lưu: gộp, bỏ trùng, CLEAR thì xoá."""
     if right == [CLEAR]:
         return []
     combined = [f for f in (left or []) + (right or []) if isinstance(f, dict)]
@@ -138,12 +144,14 @@ def merge_saved_flights(left: list, right: list) -> list:
 
 
 def merge_search_id(left: Optional[str], right: Optional[str]) -> Optional[str]:
+    """Reducer mã phiên tìm kiếm: giá trị mới thay giá trị cũ, CLEAR thì xoá."""
     if right == CLEAR:
         return None
     return right if right is not None else left
 
 
 def merge_node_results(left: list, right: list) -> list:
+    """Reducer kết quả node: nối thêm, CLEAR thì xoá."""
     if right == [CLEAR]:
         return []
     return (left or []) + (right or [])
@@ -158,4 +166,5 @@ def merge_ui_actions(left: list, right: list) -> list:
 
 
 def overwrite_dict(left: dict, right: dict) -> dict:
+    """Reducer ghi đè: luôn lấy giá trị mới."""
     return right or {}

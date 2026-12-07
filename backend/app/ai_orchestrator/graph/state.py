@@ -1,9 +1,11 @@
+"""Kiểu dữ liệu trạng thái của graph LangGraph: trạng thái tìm kiếm, mục tiêu so sánh và reducer từng trường."""
 from typing import TypedDict, Annotated, List, Dict, Any, Optional
 from app.schemas.chat_state import Task
 from app.utils.helpers import merge_chat_history, merge_dicts, merge_node_results, merge_saved_flights, merge_search_id, merge_ui_actions, overwrite_dict
 
 
 class SearchFiltersState(TypedDict, total=False):
+    """Trạng thái tìm kiếm: tham số chuyến bay và bộ lọc hiển thị."""
     origin: Optional[str]
     destination: Optional[str]
     departure_date: Optional[str]
@@ -23,11 +25,13 @@ class SearchFiltersState(TypedDict, total=False):
     sort_preference: Optional[str]
 
 class ActionTargetsState(TypedDict, total=False):
+    """Mục tiêu của tác vụ so sánh: chuyến, hãng, tiêu chí."""
     compare_flights: Optional[List[str]]
     compare_airlines: Optional[List[str]]
     analysis_criteria: Optional[List[str]]
 
 class ChatState(TypedDict):
+    """Trạng thái của một hội thoại, lưu qua các lượt bằng checkpointer."""
     user_message: str  
     tasks: List[Task] 
     node_results: Annotated[list[str], merge_node_results]

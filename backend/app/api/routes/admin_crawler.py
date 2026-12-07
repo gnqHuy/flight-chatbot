@@ -15,6 +15,7 @@ router = APIRouter(prefix="/urls", tags=["Crawler Urls"])
 
 @router.post("/bulk")
 def add_crawler_urls_bulk(request: BulkUrlCreateRequest, session: Session = Depends(get_session)):
+    """Thêm nhiều URL cho một hãng, bỏ qua URL trùng."""
     try:
         result = storage.add_urls(session, request.airline_code, request.urls, request.tier.value)
     except storage.UnknownAirlineError as e:

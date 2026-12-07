@@ -34,6 +34,7 @@ NODES = {
 
 
 def route_tasks(state: ChatState) -> str:
+    """Chọn node tiếp theo theo intent của tác vụ đầu hàng đợi; hết tác vụ → final_response."""
     tasks = state.get("tasks") or []
     if not tasks:
         return FINAL
@@ -44,6 +45,7 @@ def route_tasks(state: ChatState) -> str:
 
 
 def build_flight_graph(checkpointer):
+    """Dựng và biên dịch graph LangGraph của chatbot với checkpointer."""
     graph = StateGraph(ChatState)
     for name, fn in NODES.items():
         graph.add_node(name, fn)

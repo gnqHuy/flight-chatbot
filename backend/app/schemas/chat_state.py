@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.enums import AnalysisCriteria, ChatIntent, SortPreference, TravelClass
 
 
+# Tham số trích từ câu hỏi.
 class ExtractedEntities(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -43,6 +44,7 @@ class ExtractedEntities(BaseModel):
     topic_keyword: Optional[str] = None
 
 
+# Một tác vụ tách từ câu hỏi: intent, câu truy vấn, tham số.
 class Task(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,5 +53,6 @@ class Task(BaseModel):
     entities: ExtractedEntities = Field(default_factory=ExtractedEntities)
 
 
+# Đầu ra của node extract_intent: danh sách tác vụ.
 class ExtractionOutput(BaseModel):
     tasks: List[Task]

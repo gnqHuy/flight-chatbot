@@ -86,6 +86,7 @@ PROMO_NOT_FOUND_PREFIX = f"{ContextTag.SYS_NOT_FOUND}: Hiện chưa có chương
 
 @dataclass(frozen=True)
 class RetrievalSettings:
+    """Tham số truy xuất (số ứng viên, top-k, ngưỡng rerank, giới hạn token…)."""
     candidates: int
     top_k: int
     min_rerank: float
@@ -104,6 +105,7 @@ class RetrievalSettings:
     family_cap_prefixes: tuple[str, ...] = ()   # chỉ cap họ có URL chứa 1 đoạn này (RAG_FAMILY_CAP_PREFIXES); () = mọi họ
 
     def as_dict(self) -> dict:
+        """Tham số dạng dict để ghi trace."""
         return asdict(self)
 
     def search_sizes(self) -> tuple[int, int]:
@@ -116,6 +118,7 @@ _override: ContextVar[RetrievalSettings | None] = ContextVar("retrieval_settings
 
 
 def settings_from_config() -> RetrievalSettings:
+    """Tham số truy xuất đọc từ .env."""
     return RetrievalSettings(candidates=config.RAG_CANDIDATES, top_k=config.RAG_TOP_K,
                              min_rerank=config.RAG_MIN_RERANK, max_per_url=config.RAG_MAX_PER_URL,
                              context_max_tokens=config.RAG_CONTEXT_MAX_TOKENS,
@@ -137,6 +140,7 @@ def content_hash_dedup_enabled(flag: str, collection: str) -> bool:
 
 
 def current_settings() -> RetrievalSettings:
+    """Tham số đang áp dụng: bản ghi đè nếu có, không thì theo .env."""
     return _override.get() or settings_from_config()
 
 
@@ -152,6 +156,7 @@ def use_settings(settings: RetrievalSettings) -> Iterator[None]:
 
 @dataclass
 class Candidate:
+    """Một chunk ứng viên kèm điểm hybrid, điểm rerank và đã được dùng chưa."""
     chunk_id: str
     airline: str | None
     category: str | None
@@ -170,6 +175,7 @@ class Candidate:
 
 @dataclass
 class RetrievalResult:
+    """Kết quả truy xuất: context cho LLM và danh sách ứng viên cho trace."""
     query: str
     categories: list[str]
     airlines: list[str]
@@ -385,6 +391,7 @@ def prune_chunks(hits: list, settings: RetrievalSettings) -> list:
 
 
 def _contained_index(payload: dict, text: str, kept: list, kept_texts: list[str]) -> int | None:
+    """Vị trí chunk đã giữ cùng URL mà nội dung chứa / nằm trong chunk mới."""
     url = payload.get("source_url")
     for index, (other, other_text) in enumerate(zip(kept, kept_texts)):
         if (other.payload or {}).get("source_url") == url and (text in other_text or other_text in text):
@@ -393,6 +400,7 @@ def _contained_index(payload: dict, text: str, kept: list, kept_texts: list[str]
 
 
 def _exact_unique(hits: list) -> list:
+    """Bỏ các chunk trùng nội dung hoàn toàn."""
     seen, unique = set(), []
     for hit in hits:
         content = ((hit.payload or {}).get("text") or "").strip()
@@ -403,6 +411,7 @@ def _exact_unique(hits: list) -> list:
 
 
 def _near_same(a: str, b: str, ratio: float) -> bool:
+    """Hai đoạn gần như giống nhau (cùng dãy số liệu và đủ tỉ lệ giống)."""
     if a == b:
         return True
     if NUMBER.findall(a) != NUMBER.findall(b):                 # khác số liệu (kg, giá, kích thước…) → giữ cả hai
@@ -515,6 +524,7 @@ def estimate_tokens(text: str) -> int:
 
 
 def _context_text(payload: dict) -> str:
+    """Nội dung đưa vào context: đoạn cha nếu có, không thì chính chunk."""
     return payload.get("parent_text") or payload.get("text") or ""
 
 
@@ -546,6 +556,7 @@ def _policy_context(query: str, scope: str | None, airlines: list[str], chosen: 
 
 
 def _is_legal(payload: dict) -> bool:
+    """Chunk có thuộc văn bản pháp luật chung không."""
     return payload.get("doc_type") == LEGAL_DOC_TYPE
 
 
@@ -660,6 +671,7 @@ def _group_by_program(hits: list) -> tuple[list[int], dict[int, list[dict]]]:
 
 
 def _drop_hidden(order: list[int], promos: dict[int, FlightPromotion]) -> list[int]:
+    """Bỏ các khuyến mãi bị ẩn."""
     return [uid for uid in order if not (promos.get(uid) and promos[uid].hidden)]
 
 
@@ -693,11 +705,13 @@ def _merge_programs(orders: list[list[int]], scores: dict[int, float], top_k: in
 
 
 def _format_day(day) -> str:
+    """Ngày dạng dd/mm/yyyy, không có thì "không ghi"."""
     return day.strftime("%d/%m/%Y") if day else "không ghi"
 
 
 def _promo_context(question: str, order: list[int], chunks: dict[int, list[dict]],
                    promos: dict[int, FlightPromotion]) -> str:
+    """Context khuyến mãi cho LLM: câu hỏi, ngày hệ thống và từng chương trình."""
     today = now().date()
     lines = [ContextTag.PROMO_INFO, f"- CÂU HỎI: {question}", f"- NGÀY HỆ THỐNG: {now_str()}"]
     for i, uid in enumerate(order, 1):
@@ -717,6 +731,7 @@ def _promo_context(question: str, order: list[int], chunks: dict[int, list[dict]
 
 
 def _promo_lines(i: int, first: dict, promo: FlightPromotion, today) -> list[str]:
+    """Các dòng mô tả một chương trình khuyến mãi."""
     status = ""
     if promo.booking_start_date and promo.booking_start_date > today:
         status = f" (SẮP MỞ BÁN từ {_format_day(promo.booking_start_date)})"
@@ -737,6 +752,7 @@ def _promo_lines(i: int, first: dict, promo: FlightPromotion, today) -> list[str
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _candidate(hit, top: float, rerank: float | None, used: bool) -> Candidate:
+    """Đổi kết quả tìm kiếm thành Candidate kèm điểm."""
     payload = hit.payload or {}
     return Candidate(chunk_id=str(hit.id), airline=payload.get("airline"), category=payload.get("category"),
                      url=payload.get("source_url"), title=payload.get("title"), section=payload.get("section"),

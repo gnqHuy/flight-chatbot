@@ -17,6 +17,7 @@ FE_FILTER_KEYS = ("max_price", "start_hour", "end_hour", "non_stop",
 
 
 def _redirect_to_search(state: ChatState, note: str | None = None) -> dict:
+    """Chuyển tác vụ lọc thành tác vụ tìm vé mới khi chưa có hoặc đã hết phiên tìm."""
     search_task = Task(intent=ChatIntent.SEARCH_FLIGHT, query_context=state.get("user_message", ""))
     out = {"current_search_id": CLEAR,
            "tasks": consume_task(state.get("tasks"), ChatIntent.FILTER_SORT_FLIGHTS, next_task=search_task)}
@@ -26,6 +27,7 @@ def _redirect_to_search(state: ChatState, note: str | None = None) -> dict:
 
 
 async def filter_sort_flights_node(state: ChatState) -> dict:
+    """Node lọc / sắp xếp danh sách vé đang hiển thị theo tham số mới."""
     filters = state.get("search_filters") or {}
     search_id = state.get("current_search_id")
 

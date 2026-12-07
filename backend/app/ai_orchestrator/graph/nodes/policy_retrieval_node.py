@@ -48,6 +48,7 @@ FLIGHT_WORDS = ("chuyen", "ve ")
 
 
 def _current_task(state: ChatState):
+    """Tác vụ hỏi chính sách đầu tiên trong hàng đợi."""
     return next((t for t in state.get("tasks") or [] if intent_of(t) == ChatIntent.POLICY_QUESTION), None)
 
 
@@ -76,6 +77,7 @@ original_question = question_text.original_text
 
 
 async def policy_retrieval_node(state: ChatState) -> dict:
+    """Node chính sách: truy xuất kho tri thức theo câu hỏi và ghi context cho final_response."""
     task = _current_task(state)
     remaining = consume_task(state.get("tasks"), ChatIntent.POLICY_QUESTION)
     query = build_query(task, state)
@@ -111,6 +113,7 @@ def asked_flight_context(task, state: ChatState) -> str | None:
 
 
 def _asked_briefs(task, state: ChatState, view: turn_facts.SearchView) -> list[FlightBrief]:
+    """Các chuyến bay khách đang hỏi tới trong câu hỏi chính sách."""
     targets = (state.get("action_targets") or {}).get("compare_flights") or []
     if targets:                                       # extract đã lọc: chỉ số hiệu có trong tin nhắn + kết quả tìm
         keys = {flight_key(target) for target in targets}

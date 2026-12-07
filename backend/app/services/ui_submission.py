@@ -32,11 +32,13 @@ class InvalidSubmission(ValueError):
 
 @dataclass
 class FormResult:
+    """Kết quả xử lý form: tham số ghi vào trạng thái tìm kiếm và câu ghi làm tin nhắn."""
     filters_update: dict     # ghi vào search_filters
     message: str             # câu ghi làm user_message của lượt (log, lịch sử ngữ cảnh cho LLM)
 
 
 def form_update(action: dict, values: dict, current_filters: dict, today: date | None = None) -> FormResult:
+    """Kiểm tra giá trị form khách gửi và đổi thành cập nhật trạng thái tìm kiếm."""
     action_type = action.get("type")
     if action_type == ComponentType.REQUIRE_LOCATION.value:
         return _location(action.get("payload") or {}, values)
@@ -63,6 +65,7 @@ def active_filters_update(active: dict) -> dict:
 
 
 def ages_to_passengers(ages: list[int], current_adults: int) -> dict:
+    """Đổi danh sách tuổi trẻ thành số người lớn / trẻ em / em bé; kiểm tra giới hạn."""
     infants = sum(1 for age in ages if age <= INFANT_MAX_AGE)
     children = sum(1 for age in ages if INFANT_MAX_AGE < age <= CHILD_MAX_AGE)
     adults = current_adults + sum(1 for age in ages if age > CHILD_MAX_AGE)
@@ -76,6 +79,7 @@ def ages_to_passengers(ages: list[int], current_adults: int) -> dict:
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _location(payload: dict, values: dict) -> FormResult:
+    """Form chọn sân bay → điểm đi hoặc điểm đến."""
     target = payload.get("target_field")
     if target not in ("origin", "destination"):
         raise InvalidSubmission("form chọn sân bay thiếu target_field")
@@ -87,6 +91,7 @@ def _location(payload: dict, values: dict) -> FormResult:
 
 
 def _ages(values: dict, current_filters: dict) -> FormResult:
+    """Form xác nhận tuổi → số hành khách theo loại."""
     ages = values.get("ages")
     if not isinstance(ages, list) or not ages or len(ages) > MAX_CHILDREN_IN_FORM:
         raise InvalidSubmission(f"Cần 1–{MAX_CHILDREN_IN_FORM} tuổi")
@@ -99,6 +104,7 @@ def _ages(values: dict, current_filters: dict) -> FormResult:
 
 
 def _date(payload: dict, values: dict, current_filters: dict, today: date) -> FormResult:
+    """Form chọn ngày → ngày đi / ngày về, kiểm tra không ở quá khứ và ngày về sau ngày đi."""
     field = payload.get("field")
     if field not in DATE_FIELDS:
         raise InvalidSubmission("form chọn ngày thiếu field")
@@ -122,6 +128,7 @@ def _date(payload: dict, values: dict, current_filters: dict, today: date) -> Fo
 
 
 def _iso_date(raw) -> date:
+    """Đọc ngày dạng YYYY-MM-DD, sai định dạng hoặc không tồn tại → lỗi."""
     if not isinstance(raw, str) or not ISO_DATE.match(raw):
         raise InvalidSubmission("Ngày phải dạng YYYY-MM-DD")
     try:

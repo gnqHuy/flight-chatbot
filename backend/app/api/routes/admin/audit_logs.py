@@ -14,6 +14,7 @@ DB = Annotated[Session, Depends(get_session)]
 @router.get("")
 def list_audit_logs(db: DB, action: Optional[str] = None,
                     page: Annotated[int, Query(ge=1)] = 1, size: Annotated[int, Query(ge=1, le=100)] = 50):
+    """Nhật ký thao tác admin, lọc theo tiền tố action, phân trang."""
     rows = db.execute(text("""
         SELECT a.id, a.action, a.target, a.detail, a.created_at, u.email AS user_email, count(*) OVER () AS total
         FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id

@@ -29,10 +29,12 @@ _write_lock = threading.Lock()          # 2 request cùng ghi trong 1 server →
 
 
 class InvalidExtraction(ValueError):
+    """Nhãn tác vụ admin nhập không đúng schema."""
     pass
 
 
 class AlreadyConverted(ValueError):
+    """Đánh giá này đã được chuyển thành case trước đó."""
     pass
 
 
@@ -53,6 +55,7 @@ def validate_extraction(expected: dict) -> dict:
 
 
 def converted_feedback_ids() -> set[str]:
+    """Id các đánh giá đã chuyển thành case."""
     return {case.get("source_feedback_id") for case in _read(DATASET_PATH) if case.get("source_feedback_id")}
 
 
@@ -73,6 +76,7 @@ def append_case(question: str, expected: dict, feedback_id: str) -> dict:
 
 
 def _read(path: Path) -> list[dict]:
+    """Đọc danh sách case từ file JSON; chưa có file thì trả rỗng."""
     if not path.exists():
         return []
     with open(path, encoding="utf-8") as file:
@@ -80,6 +84,7 @@ def _read(path: Path) -> list[dict]:
 
 
 def _next_number(cases: list[dict]) -> int:
+    """Số thứ tự tiếp theo cho id case mới."""
     numbers = [int(case["id"][len(ID_PREFIX):]) for case in cases
                if str(case.get("id", "")).startswith(ID_PREFIX) and case["id"][len(ID_PREFIX):].isdigit()]
     return max(numbers, default=0) + 1

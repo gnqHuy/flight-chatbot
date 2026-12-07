@@ -21,6 +21,7 @@ REVIEW_ITEMS_PER_GROUP = 200
 
 @dataclass
 class UrlFilters:
+    """Điều kiện lọc danh sách URL của kho tri thức."""
     airline: str | None = None
     category: str | None = None
     status: str | None = None        # crawler_staging.status, hoặc NO_STAGING
@@ -55,6 +56,7 @@ def review_queue(session: Session) -> list[dict]:
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _url_rows_query():
+    """Câu truy vấn URL kèm mã hãng, staging và số chunk."""
     chunk_counts = (select(KbChunk.url_id, func.count().label("n_chunks"))
                     .group_by(KbChunk.url_id).subquery())
     return (select(CrawlerUrl, Airline.code, CrawlerStaging, chunk_counts.c.n_chunks)
@@ -64,6 +66,7 @@ def _url_rows_query():
 
 
 def _filtered(query, filters: UrlFilters):
+    """Thêm điều kiện lọc theo hãng, loại trang, trạng thái, lý do, khoá, từ khoá."""
     if filters.airline:
         query = query.where(Airline.code == filters.airline.upper())
     if filters.category:
@@ -87,6 +90,7 @@ def _filtered(query, filters: UrlFilters):
 
 
 def _review_reason(staging: CrawlerStaging) -> str:
+    """Lý do để nhóm trang trong hàng chờ duyệt."""
     if staging.status == "SKIPPED":
         return staging.skip_reason
     if staging.status == "ERROR":
@@ -96,6 +100,7 @@ def _review_reason(staging: CrawlerStaging) -> str:
 
 def _url_row_json(url_row: CrawlerUrl, airline_code: str, staging: CrawlerStaging | None,
                   n_chunks: int | None) -> dict:
+    """Một URL kèm trạng thái pipeline dạng JSON cho trang admin."""
     return {"id": url_row.id, "url": url_row.url, "title": url_row.title, "airline": airline_code,
             "category": url_row.category, "kind": url_row.kind, "is_active": url_row.is_active,
             "status": staging.status if staging else None,

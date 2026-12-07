@@ -29,6 +29,7 @@ logger = logging.getLogger("app")
 
 
 def _init_db() -> None:
+    """Tạo bảng mới, thêm cột còn thiếu và cảnh báo nếu DB vẫn thiếu cột so với model."""
     SQLModel.metadata.create_all(engine)  # tạo các bảng MỚI; TODO giai đoạn 2: chuyển sang Alembic
     schema_patches.ensure_pipeline_schema(engine)  # cột mới của bảng pipeline (admin: hàng đợi, khoá text, sửa khuyến mãi)
     # sau khi đã thêm cột: model còn cột DB thiếu → cảnh báo (gợi ý backup + ADD COLUMN, không bao giờ xoá bảng)
@@ -50,6 +51,7 @@ def _init_db() -> None:
 
 
 def _warm_up_rag_models() -> None:
+    """Nạp sẵn model embedding và rerank lúc khởi động server."""
     # nạp sẵn model embed + rerank để câu hỏi đầu tiên không phải chờ nạp; lỗi (vd chưa tải được model) không chặn
     # server khởi động — model sẽ được nạp lại ở truy vấn đầu tiên
     try:
@@ -60,6 +62,7 @@ def _warm_up_rag_models() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Vòng đời server: khởi tạo DB, model extract local, model RAG và checkpointer của LangGraph."""
     await run_in_threadpool(_init_db)
     # EXTRACT_PROVIDER=llamacpp: client dùng chung + /health + warm-up; server chưa chạy chỉ cảnh báo (fallback từng lượt)
     await local_extract.startup()

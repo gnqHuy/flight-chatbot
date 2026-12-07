@@ -34,6 +34,7 @@ SEARCH_ERROR_NOTE = f"{ContextTag.SYS_ERROR}: Lỗi kết nối hệ thống."
 
 
 async def search_flights_node(state: ChatState) -> dict:
+    """Node tìm vé: kiểm tra tham số, hỏi thêm bằng form nếu thiếu, gọi Duffel và lưu kết quả."""
     search_filters = state.get("search_filters", {})
     current_search_id = state.get("current_search_id")
     remaining_tasks = consume_task(state.get("tasks", []), [ChatIntent.SEARCH_FLIGHT])
@@ -90,6 +91,7 @@ async def search_flights_node(state: ChatState) -> dict:
 
 
 def _found_summary(search_id: str, filters: dict, flights: list[dict]) -> dict:
+    """Bản rút gọn kết quả tìm vé lưu vào last_search."""
     return turn_facts.new_last_search(turn_facts.SEARCH_FOUND, filters, search_id, brief_flights(flights))
 
 

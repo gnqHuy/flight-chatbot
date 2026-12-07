@@ -16,12 +16,14 @@ _PATTERNS = [
 
 
 def _mask(m: re.Match) -> str:
+    """Che phần đầu của chuỗi khớp, giữ vài ký tự cuối."""
     raw = m.group(0)
     keep = 3 if len(raw) > 6 else 1
     return "•" * max(len(raw) - keep, 3) + raw[-keep:]
 
 
 def mask_pii(text: str | None) -> str | None:
+    """Che email, số điện thoại, CCCD, hộ chiếu, số thẻ trong văn bản."""
     if not text:
         return text
     for rx in _PATTERNS:

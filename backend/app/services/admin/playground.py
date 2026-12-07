@@ -20,6 +20,7 @@ SCOPE_NONE = "none"        # không lọc phạm vi
 
 async def search(query: str, airlines: list[str], categories: list[str] | None, scope: str = SCOPE_AUTO,
                  top_k: int | None = None, with_answer: bool = False) -> dict:
+    """Chạy truy xuất như chatbot và (tuỳ chọn) soạn câu trả lời bằng đúng hàm của final_response."""
     categories = categories or list(POLICY_CATEGORIES)
     started = time.perf_counter()
     result = await retrieval.retrieve(query, categories, airlines, _scope_filter(query, scope), top_k)
@@ -37,6 +38,7 @@ async def search(query: str, airlines: list[str], categories: list[str] | None, 
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _scope_filter(query: str, scope: str) -> str | None:
+    """Phạm vi nội địa / quốc tế: tự đoán từ câu hỏi, bỏ lọc, hoặc theo lựa chọn của admin."""
     if scope == SCOPE_AUTO:
         return detect_scope(query)
     if scope == SCOPE_NONE:
@@ -69,9 +71,11 @@ def token_usage(message) -> tuple[int, int]:
 
 
 def token_cost(tokens_in: int, tokens_out: int) -> float:
+    """Chi phí USD của số token vào / ra với model trả lời."""
     # cùng bảng giá + cách khớp tên (dài nhất trước) với trace_collector — core/llm_models
     return llm_models.cost_usd(FINAL_MODEL, tokens_in, tokens_out)
 
 
 def _ms_since(started: float) -> int:
+    """Số mili giây kể từ mốc thời gian."""
     return int((time.perf_counter() - started) * 1000)

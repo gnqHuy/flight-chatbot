@@ -1,3 +1,4 @@
+"""Dependency xác thực: lấy người dùng từ JWT (bắt buộc hoặc tuỳ chọn)."""
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
@@ -16,6 +17,7 @@ def get_current_user(
     token: str = Depends(oauth2_scheme),
     session: Session = Depends(get_session)
 ) -> User:
+    """Người dùng của JWT; token sai hoặc thiếu → 401."""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -43,6 +45,7 @@ def get_optional_user(
     token: str | None = Depends(oauth2_scheme_optional),
     session: Session = Depends(get_session)
 ) -> User | None:
+    """Người dùng của JWT nếu có token hợp lệ, ngược lại None (khách chưa đăng nhập)."""
     if not token:
         return None
     try:

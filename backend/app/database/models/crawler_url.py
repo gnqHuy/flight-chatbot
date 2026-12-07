@@ -15,10 +15,12 @@ if TYPE_CHECKING:
 
 
 def utc_now() -> datetime:
+    """Thời điểm hiện tại theo UTC."""
     return datetime.now(timezone.utc)
 
 
 class CrawlerUrl(SQLModel, table=True):
+    """Một URL nguồn của kho tri thức cùng loại trang và trạng thái bật / tắt."""
     __tablename__ = "crawler_urls"
     __table_args__ = (UniqueConstraint("url", name="uq_crawler_urls_url"),)
 

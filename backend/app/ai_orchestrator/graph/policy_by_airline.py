@@ -48,6 +48,7 @@ HEADING = re.compile(r"^### ", re.MULTILINE)
 
 @dataclass
 class AirlinePart:
+    """Phần context của một hãng khi sinh câu trả lời theo hãng."""
     code: str                    # "VN"
     name: str                    # "Vietnam Airlines"
     parts: list[str] = field(default_factory=list)    # context đưa LLM; rỗng = hãng không có dữ liệu (câu mẫu)
@@ -55,11 +56,13 @@ class AirlinePart:
 
 @dataclass
 class PolicySplit:
+    """Context chính sách đã tách theo hãng kèm chủ đề."""
     topic: str | None            # "hành lý xách tay" — cho câu dẫn / câu mẫu; None → câu chung
     airlines: list[AirlinePart]  # theo thứ tự AIRLINE_NAMES (VN → VJ), hãng lạ xếp sau
 
     @property
     def with_data(self) -> list[AirlinePart]:
+        """Các hãng có dữ liệu để gọi LLM."""
         return [airline for airline in self.airlines if airline.parts]
 
 
@@ -102,10 +105,12 @@ def intro_sentence(topic: str | None, has_lead: bool) -> str:
 
 
 def heading(airline: AirlinePart) -> str:
+    """Tiêu đề mục của một hãng trong câu trả lời."""
     return f"### {airline.name}"
 
 
 def missing_sentence(topic: str | None, name: str) -> str:
+    """Câu mẫu khi hãng không có dữ liệu về chủ đề."""
     subject = topic or "nội dung này"
     return f"Hiện mình chưa có thông tin về {subject} của {name}."
 
@@ -143,6 +148,7 @@ def topic_of(header: str) -> str | None:
 
 
 def airline_name(code: str) -> str:
+    """Tên đầy đủ của hãng theo mã."""
     return AIRLINE_NAMES.get(code, code)
 
 
@@ -181,6 +187,7 @@ def _listed_airlines(pattern: re.Pattern, header: str) -> set[str]:
 
 
 def _ordered(codes: set[str]) -> list[str]:
+    """Mã hãng theo thứ tự cố định (VN → VJ), hãng lạ xếp sau."""
     known = [code for code in AIRLINE_NAMES if code in codes]
     return known + sorted(codes - set(known))
 

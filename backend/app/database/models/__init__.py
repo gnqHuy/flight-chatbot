@@ -1,3 +1,4 @@
+"""Nạp mọi model bảng để SQLModel.metadata có đủ bảng."""
 from .conversation import Conversation
 from .message import Message
 from .user import User

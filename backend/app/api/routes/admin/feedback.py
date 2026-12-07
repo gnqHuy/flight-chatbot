@@ -24,6 +24,7 @@ DEFAULT_SIZE, MAX_SIZE = 30, 100
 
 
 class ToEvalRequest(BaseModel):
+    """Body chuyển một đánh giá 👎 thành case kiểm thử intent."""
     type: Literal["intent"]
     expected_extraction: dict = Field(description='{"tasks": [{"intent": ...}]}')
 
@@ -34,6 +35,7 @@ def list_feedback(db: DB,
                   rating: Annotated[int, Query(ge=-1, le=1, description="-1 = 👎, 1 = 👍, 0 = cả hai")] = -1,
                   airline: Optional[str] = None, date_from: Optional[date] = None, date_to: Optional[date] = None,
                   page: Annotated[int, Query(ge=1)] = 1, size: Annotated[int, Query(ge=1, le=MAX_SIZE)] = DEFAULT_SIZE):
+    """Danh sách đánh giá của người dùng, lọc theo loại, hãng, thời gian."""
     filters = feedback_service.FeedbackFilters(rating=rating or None, airline=airline, date_from=date_from,
                                                date_to=date_to)
     items, total = feedback_service.list_feedback(db, filters, page, size)
@@ -42,6 +44,7 @@ def list_feedback(db: DB,
 
 @router.post("/{feedback_id}/to-eval", status_code=status.HTTP_201_CREATED)
 def to_eval(feedback_id: uuid.UUID, body: ToEvalRequest, db: DB, user: AdminUser):
+    """Chuyển đánh giá 👎 thành case kiểm thử intent trong golden_feedback.json."""
     try:
         case = feedback_service.to_intent_case(db, feedback_id, body.expected_extraction)
         result = {"type": "intent", "case_id": case["id"], "file": str(intent_dataset.DATASET_PATH.name)}

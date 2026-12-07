@@ -1,3 +1,4 @@
+"""Bảng conversations: các cuộc hội thoại của người dùng."""
 from sqlmodel import SQLModel, Field, Relationship
 from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
@@ -6,6 +7,7 @@ from uuid import UUID, uuid4
 from typing import Optional, List
 
 class Conversation(SQLModel, table=True):
+    """Một cuộc hội thoại; xoá là xoá mềm qua is_active."""
     __tablename__ = "conversations"
     id: UUID = Field(default_factory=uuid4, primary_key=True)
 

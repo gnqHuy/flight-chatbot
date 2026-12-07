@@ -1,3 +1,4 @@
+"""Gọi Duffel API tìm chuyến bay và lọc theo các hãng được hỗ trợ."""
 import logging
 import httpx
 from typing import Optional, List, Dict, Any
@@ -17,6 +18,7 @@ DUFFEL_HEADERS = {
 }
 
 class FlightService:
+    """Tìm chuyến bay qua Duffel."""
     def _build_payload(
         self, origin: str, destination: str, departure_date: str, 
         return_date: Optional[str], round_trip: bool, 

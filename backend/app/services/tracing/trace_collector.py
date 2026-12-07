@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class TurnTrace:
+    """Dữ liệu trace gom được trong một lượt chạy graph."""
     started: float = field(default_factory=time.perf_counter)
     node_spans: list[dict] = field(default_factory=list)
     retrieved: list[dict] = field(default_factory=list)
@@ -44,10 +45,12 @@ class TurnTrace:
     error: str | None = None
 
     def ms(self) -> int:
+        """Số mili giây từ đầu lượt."""
         return int((time.perf_counter() - self.started) * 1000)
 
 
 def _intent_value(task: Any) -> str:
+    """Tên intent của tác vụ (object hoặc dict)."""
     raw = getattr(task, "intent", None) or (task.get("intent") if isinstance(task, dict) else None)
     return getattr(raw, "value", str(raw))
 
@@ -58,6 +61,7 @@ def _span_extra(node_output: dict) -> dict:
 
 
 def _add_usage(trace: TurnTrace, ev: dict) -> None:
+    """Cộng số token của một lần gọi LLM vào trace."""
     out = ev["data"].get("output")
     usage = getattr(out, "usage_metadata", None) or {}
     tin, tout = int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
@@ -123,6 +127,7 @@ async def run_with_trace(graph, inputs: dict, config: dict,
 
 
 def _notify(on_event: Callable[[dict], None], ev: dict) -> None:
+    """Chuyển sự kiện cho streaming; lỗi ở đó không làm hỏng lượt."""
     try:
         on_event(ev)
     except Exception:  # noqa: BLE001 — streaming hỏng không được làm hỏng lượt (vẫn lưu tin nhắn / log)
@@ -146,6 +151,7 @@ def _log_timings(config: dict, steps: dict, trace: TurnTrace) -> None:
 
 
 def outcome_of(final_state: dict, trace: TurnTrace) -> str:
+    """Kết quả của lượt: ok, not_found hoặc error."""
     if trace.error or final_state.get("error_msg"):
         return "error"
     results = " ".join(final_state.get("node_results") or [])

@@ -25,18 +25,21 @@ def overview(db: DB, date_from: From = None, date_to: To = None, airline: Airlin
 def timeseries(db: DB, metric: Literal["turns", "latency", "cost", "error_rate", "feedback", "tokens"],
                granularity: Literal["day", "week"] = "day",
                date_from: From = None, date_to: To = None, airline: Airline = None):
+    """Chuỗi số liệu theo thời gian cho biểu đồ thống kê."""
     return StatsService(db).timeseries(metric, granularity, date_from, date_to, airline)
 
 
 @router.get("/breakdown")
 def breakdown(db: DB, dimension: Literal["intent", "airline", "error", "node", "outcome"],
               date_from: From = None, date_to: To = None, airline: Airline = None):
+    """Phân bố số lượt theo một chiều (intent, hãng, lỗi, node, kết quả)."""
     return StatsService(db).breakdown(dimension, date_from, date_to, airline)
 
 
 @router.get("/intent-mix")
 def intent_mix(db: DB, granularity: Literal["day", "week"] = "week",
                date_from: From = None, date_to: To = None, airline: Airline = None):
+    """Tỉ lệ intent theo thời gian."""
     return StatsService(db).intent_mix(granularity, date_from, date_to, airline)
 
 

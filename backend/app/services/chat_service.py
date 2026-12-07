@@ -49,7 +49,9 @@ class UIActionAlreadySubmitted(RuntimeError):
 
 
 class ChatService:
+    """Xử lý một lượt chat: lưu tin nhắn, chạy graph, ghi log lượt."""
     def __init__(self, graph, conversation_repo: ConversationRepository, message_repo: MessageRepository):
+        """Giữ graph và các repository dùng trong lượt."""
         self.graph = graph
         self.conversation_repo = conversation_repo
         self.message_repo = message_repo
@@ -57,6 +59,7 @@ class ChatService:
     async def process_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None,
                               user_message: str, ui_context: dict | None = None,
                               on_event: Callable[[dict], None] | None = None) -> dict:
+        """Lượt chat từ tin nhắn người dùng: lưu tin nhắn, chạy graph, trả câu trả lời."""
         title_snippet = (user_message or "").strip()[:60] or "New Chat"
         self._ensure_conversation(conversation_id, user_id, initial_title=title_snippet)
         self.message_repo.create(conversation_id=conversation_id, role=ChatRole.USER, content=user_message)
@@ -85,6 +88,7 @@ class ChatService:
 
     async def resume_message(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None,
                              selected_flight_ids: list[str]) -> dict:
+        """Chạy tiếp lượt sau khi khách chọn chuyến bay để so sánh."""
         self._ensure_conversation(conversation_id, user_id, create=False)
         tasks = [Task(intent=ChatIntent.ANALYZE_FLIGHTS, query_context=RESUME_TEXT)]
         return await self._run_structured(conversation_id, user_id, RESUME_TEXT, tasks,
@@ -128,12 +132,14 @@ class ChatService:
         return await self._run(conversation_id, inputs, user_id)
 
     async def _current_filters(self, conversation_id: uuid.UUID) -> dict:
+        """Trạng thái tìm kiếm hiện tại của hội thoại trong checkpoint."""
         config = {"configurable": {"thread_id": str(conversation_id)}}
         snapshot = await self.graph.aget_state(config)
         return dict((snapshot.values or {}).get("search_filters") or {}) if snapshot else {}
 
     async def _run(self, conversation_id: uuid.UUID, inputs: dict, user_id: uuid.UUID | None,
                    on_event: Callable[[dict], None] | None = None) -> dict:
+        """Chạy graph có trace, lưu câu trả lời và ghi log lượt."""
         config = {"configurable": {"thread_id": str(conversation_id)}, "recursion_limit": RECURSION_LIMIT}
         if on_event is None:
             final_state, trace = await run_with_trace(self.graph, inputs, config)
@@ -147,6 +153,7 @@ class ChatService:
 
     def _ensure_conversation(self, conversation_id: uuid.UUID, user_id: uuid.UUID | None, create: bool = True,
                              initial_title: str = "New Chat") -> None:
+        """Tạo hội thoại nếu chưa có; hội thoại của người khác → PermissionError."""
         convo = self.conversation_repo.get_by_id(conversation_id)
         if convo is None:
             if not create:
@@ -158,6 +165,7 @@ class ChatService:
             self.conversation_repo.update_title(conversation_id, initial_title)
 
     def _format_and_save_response(self, conversation_id: uuid.UUID, final_state: dict) -> dict:
+        """Dựng câu trả lời kèm action giao diện từ trạng thái cuối và lưu tin nhắn bot."""
         content = final_state.get("response_text") or FALLBACK_REPLY
         filters = final_state.get("search_filters") or {}
         # action do node tạo bằng dict (flight_list, apply_filters…) chưa có id → thêm id + submitted

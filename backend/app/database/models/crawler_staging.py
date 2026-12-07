@@ -1,3 +1,4 @@
+"""Bảng crawler_staging: kết quả từng bước pipeline (fetch, extract, format) cho mỗi URL."""
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
@@ -11,14 +12,17 @@ if TYPE_CHECKING:
 
 
 def utc_now() -> datetime:
+    """Thời điểm hiện tại theo UTC."""
     return datetime.now(timezone.utc)
 
 
 def _tz():
+    """Cột thời điểm có múi giờ, mặc định null."""
     return Field(default=None, sa_column=Column(TIMESTAMP(timezone=True)))
 
 
 class CrawlerStaging(SQLModel, table=True):
+    """Trạng thái và dữ liệu trung gian của một URL qua các bước pipeline."""
     __tablename__ = "crawler_staging"
 
     id: Optional[int] = Field(default=None, primary_key=True)

@@ -14,10 +14,12 @@ from sqlmodel import Field, SQLModel
 
 
 def utc_now() -> datetime:
+    """Thời điểm hiện tại theo UTC."""
     return datetime.now(timezone.utc)
 
 
 class KbChunk(SQLModel, table=True):
+    """Một chunk của kho tri thức, trùng id với point trong Qdrant."""
     __tablename__ = "kb_chunks"
     __table_args__ = (UniqueConstraint("url_id", "chunk_index", name="uq_kb_chunks_url_idx"),)
 
