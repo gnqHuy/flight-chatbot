@@ -54,11 +54,13 @@ INACTIVE_CATEGORIES = ("exclude", "review")    # có trong DB để xem lại nh
 
 
 def import_categories(session: Session, opts: PipelineOptions) -> dict:
+    """Bước import: nạp danh sách URL đã chốt của từng hãng vào crawler_urls."""
     now = datetime.now(timezone.utc)
     return {code: _import_airline(session, code, now) for code in opts.airlines}
 
 
 def _import_airline(session: Session, code: str, now: datetime) -> dict:
+    """Nạp URL của một hãng: thêm mới, cập nhật, tắt URL không còn trong danh sách."""
     get_adapter(code)        # hãng chưa có adapter (vd QH) → báo lỗi rõ ràng trước khi đụng DB
     airline = session.exec(select(Airline).where(Airline.code == code)).first()
     if not airline:
@@ -92,6 +94,7 @@ def final_rows(code: str) -> list[dict]:
 
 
 def _without_promotions(code: str, rows: list[dict]) -> list[dict]:
+    """Bỏ URL khuyến mãi (đi luồng riêng)."""
     kept = [row for row in rows if (row.get("category") or "") != "promotion"]
     n_promo = len(rows) - len(kept)
     if n_promo:
@@ -122,6 +125,7 @@ def _upsert(session: Session, airline_id: int, rows: list[dict], existing: dict[
 
 
 def _url_fields(url: str, row: dict) -> dict:
+    """Các cột crawler_urls lấy từ một dòng của danh sách URL."""
     category = (row.get("category") or "review").strip()
     return {
         "category": category,
@@ -264,6 +268,7 @@ def classify(adapter: AirlineAdapter, url: str, title: str = "") -> str:
 
 
 def category_of(url: str, title: str = "") -> str:
+    """Loại trang của URL theo đường dẫn và tiêu đề."""
     path = rel_path(url)
     text = f"{path} {_fold(title)}"
     if re.search(DOC_OR_ASSET, path):
@@ -322,6 +327,7 @@ def _news_category(text: str) -> str:
 
 
 def _too_old(path: str) -> bool:
+    """URL có năm quá cũ trong đường dẫn không."""
     match = YEAR_IN_PATH.search(f"/{path}/")
     return bool(match) and CURRENT_YEAR - int(match.group(1)) > NOTICE_MAX_AGE_YEARS
 

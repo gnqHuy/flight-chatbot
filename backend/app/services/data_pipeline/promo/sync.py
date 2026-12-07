@@ -54,6 +54,7 @@ REFRESH_KEEP_STATES = ("FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED")   # po
 
 @dataclass
 class SyncPlan:
+    """Kế hoạch đồng bộ khuyến mãi của một hãng: thêm, bật lại, giữ, tắt."""
     code: str
     airline_id: int | None
     deactivate_allowed: bool
@@ -84,6 +85,7 @@ def plan_sync(session: Session, discovery: AirlineDiscovery, today: date) -> Syn
 
 
 def _plan_item(session: Session, plan: SyncPlan, item: PromoItem, url_row: CrawlerUrl | None, today: date) -> None:
+    """Xếp một khuyến mãi tìm thấy vào nhóm mới / đang chạy / đã tắt vì hết hạn / bật lại."""
     if url_row is None:
         plan.new.append(item)
     elif url_row.category == PROMOTION and url_row.is_active and url_row.kind == item.kind:
@@ -101,6 +103,7 @@ def is_expired(session: Session, url_row: CrawlerUrl, today: date) -> bool:
 
 
 def promo_end_date(session: Session, url_row: CrawlerUrl) -> date | None:
+    """Ngày hết hạn của khuyến mãi: từ flight_promotions, không có thì từ trang đã format."""
     promotion = _promotion(session, url_row.id)
     if promotion is not None:
         return promotion.booking_end_date or promotion.travel_end_date
@@ -124,6 +127,7 @@ def protect_reason(session: Session, url_row: CrawlerUrl) -> str | None:
 
 def _add_deactivation(session: Session, target: list[CrawlerUrl], protected: list[tuple[CrawlerUrl, str]],
                       url_row: CrawlerUrl) -> None:
+    """Thêm URL vào danh sách tắt, hoặc danh sách được bảo vệ nếu admin đã sửa / ẩn / nhập tay."""
     reason = protect_reason(session, url_row)
     if reason:
         protected.append((url_row, reason))
@@ -132,6 +136,7 @@ def _add_deactivation(session: Session, target: list[CrawlerUrl], protected: lis
 
 
 def _promotion(session: Session, url_id: int) -> FlightPromotion | None:
+    """Dòng flight_promotions của URL."""
     return session.exec(select(FlightPromotion).where(FlightPromotion.url_id == url_id)).first()
 
 
@@ -161,6 +166,7 @@ def apply_sync(session: Session, plan: SyncPlan, now: datetime) -> set[int]:
 
 
 def _reactivate(session: Session, url_row: CrawlerUrl, kind: str, now: datetime) -> None:
+    """Bật lại URL khuyến mãi và đưa staging về FORMATTED để chunk + index lại."""
     url_row.category, url_row.is_active, url_row.kind, url_row.updated_at = PROMOTION, True, kind, now
     session.add(url_row)
     staging = url_row.staging
@@ -189,6 +195,7 @@ def write_inline_page(session: Session, code: str, item: PromoItem, url_row: Cra
 
 
 def _same_saved_html(staging: CrawlerStaging, path: str, data: bytes) -> bool:
+    """HTML đã lưu giống hệt dữ liệu mới không."""
     try:
         return staging.html_path == path and read_raw(path) == data
     except OSError:                                       # file đã bị xoá → coi như khác, ghi lại
@@ -284,6 +291,7 @@ def _route_doc_format(routes) -> list[dict]:
 
 
 def is_hidden(url_is_active: bool, promo_hidden: bool) -> bool:
+    """Chunk bị ẩn khi URL tắt hoặc khuyến mãi bị admin ẩn."""
     return (not url_is_active) or promo_hidden
 
 
@@ -303,6 +311,7 @@ def update_url_payload(session: Session, url_id: int, payload: dict) -> bool:
 
 
 def set_qdrant_payload(url_id: int, payload: dict) -> None:
+    """Cập nhật payload mọi point Qdrant của một URL."""
     # import trong hàm: qdrant_client nạp ~1,6 s, chỉ cần khi admin ẩn / sửa
     from qdrant_client import models
 

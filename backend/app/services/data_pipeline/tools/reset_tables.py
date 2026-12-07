@@ -32,6 +32,7 @@ RED, RESET_COLOR = "\033[91m", "\033[0m"      # màu đỏ cho cảnh báo DB th
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Điểm vào CLI xoá và tạo lại bảng pipeline, có bước xác nhận."""
     parser = argparse.ArgumentParser(prog="python -m app.services.data_pipeline.tools.reset_tables",
                                      description="XOÁ & tạo lại các bảng pipeline (mất toàn bộ dữ liệu kho tri thức). "
                                                  "DB thật (tên không chứa 'test') phải gõ lại tên DB để xác nhận.")
@@ -58,6 +59,7 @@ def database_name() -> str:
 
 
 def is_test_database(name: str) -> bool:
+    """Tên DB có phải DB test không."""
     return TEST_DB_MARKER in (name or "").lower()
 
 
@@ -99,6 +101,7 @@ def seed_airlines(session: Session) -> None:
 
 
 def _drop_qdrant_collection() -> None:
+    """Xoá collection Qdrant của kho tri thức."""
     # import trong hàm: qdrant_client nạp ~1,6 s, chỉ cần khi có --qdrant
     from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, get_client
     if get_client().collection_exists(COLLECTION_NAME):
@@ -107,6 +110,7 @@ def _drop_qdrant_collection() -> None:
 
 
 def _print_reset_plan(name: str, row_counts: dict[str, int | None], qdrant_collection: str | None) -> None:
+    """In những gì sẽ bị xoá và lệnh backup cần chạy trước."""
     lines = [f"Sẽ XOÁ (rồi tạo lại rỗng) trên DB '{name}':"]
     for table, count in row_counts.items():
         lines.append(f"  - bảng {table}: {'chưa có bảng' if count is None else f'{count:,} dòng'}")

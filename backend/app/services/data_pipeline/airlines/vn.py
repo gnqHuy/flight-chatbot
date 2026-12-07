@@ -115,6 +115,7 @@ SLUG_MAX_CHARS = 80
 
 
 class VietnamAirlines(AirlineAdapter):
+    """Adapter website Vietnam Airlines (AEM)."""
     code = "VN"
     host = HOST
     promo_list_pages = PROMO_PAGES
@@ -124,30 +125,38 @@ class VietnamAirlines(AirlineAdapter):
     image_only_exceptions = IMAGE_ONLY_EXCEPTIONS
 
     def boilerplate_for(self, url: str) -> list[str]:
+        """Dòng giao diện cần bỏ, thêm dòng riêng của trang khuyến mãi."""
         if PROMO_PAGE.search(url):
             return self.boilerplate_lines + PROMO_BOILERPLATE_LINES
         return self.boilerplate_lines
 
     def boilerplate_patterns_for(self, url: str) -> tuple[re.Pattern, ...]:
+        """Mẫu regex dòng giao diện riêng của trang khuyến mãi."""
         return PROMO_BOILERPLATE_PATTERNS if PROMO_PAGE.search(url) else ()
 
     def canonical_host(self, host: str) -> str:
+        """Đưa vietnamairlines.com về host chuẩn có www."""
         return HOST if host in ("vietnamairlines.com", HOST) else host
 
     def is_vietnamese_url(self, url: str) -> bool:
+        """Đường dẫn có tiền tố ngôn ngữ tiếng Việt."""
         return bool(VI_PATH.match(urlsplit(url).path))
 
     def clean(self, soup: BeautifulSoup) -> None:
+        """Bỏ các khối widget theo tiêu đề (vd "Tìm chuyến bay")."""
         drop_widget_blocks(soup, WIDGET_TITLES)
 
     def faq_group(self, url: str) -> str | None:
+        """Nhóm câu hỏi thường gặp của trang help-desk."""
         match = FAQ_GROUP.search(urlsplit(url).path)
         return match.group(1).lower() if match else None
 
     def faq_index(self, url: str) -> bool:
+        """Trang có phải trang mục lục của nhóm câu hỏi thường gặp không."""
         return bool(FAQ_INDEX.search(urlsplit(url).path.rstrip("/")))
 
     def fixed_title(self, url: str, h1: str, lead: str) -> str | None:
+        """Tiêu đề ghi tay hoặc dựng từ URL cho các trang có tiêu đề gốc sai."""
         path = VI_PATH.sub("", urlsplit(url).path.rstrip("/")).lower()
         if path in TITLE_OVERRIDES:
             return TITLE_OVERRIDES[path]
@@ -169,6 +178,7 @@ class VietnamAirlines(AirlineAdapter):
 
     # ── khuyến mãi ──
     async def list_promos(self, page, list_url: str) -> list[PromoItem]:
+        """Danh sách khuyến mãi trên trang danh sách VN."""
         html = await load_list_page(page, list_url)
         return self.parse_promo_page(html, page.url, datetime.now(timezone.utc))
 
@@ -191,6 +201,7 @@ class VietnamAirlines(AirlineAdapter):
         return items
 
     def _from_promotion_entry(self, entry: dict, base: str) -> list[PromoItem]:
+        """Khuyến mãi từ một mục JSON: có link thì là trang, không thì là tài liệu inline từ popup."""
         title = re.sub(r"\s+", " ", entry.get("title") or "").strip()
         link = self._promo_url(entry.get("ctaDirect") or "", base)
         if link:
@@ -203,6 +214,7 @@ class VietnamAirlines(AirlineAdapter):
                           source="promotionList")]
 
     def _promo_url(self, raw: str, base: str) -> str | None:
+        """URL trang khuyến mãi đã chuẩn hoá; link không hợp lệ hoặc ngoài website → None."""
         raw = raw.strip()
         if not raw or raw.startswith(("javascript:", "mailto:", "tel:", "data:", "#")):
             return None
@@ -212,12 +224,14 @@ class VietnamAirlines(AirlineAdapter):
         return url
 
     def promo_exclude(self, url: str, title: str) -> str | None:
+        """Lý do loại khuyến mãi theo URL (trang vé theo chặng, hội viên…), không loại thì None."""
         return next((reason for pattern, reason in PROMO_EXCLUDE if pattern.search(url)), None)
 
 
 # ── experience fragment ───────────────────────────────────────────────────────────────────────────────────────
 
 def dot_title(slug: str, h1: str) -> str | None:
+    """Tiêu đề trang DOT: H1 nếu khớp nghĩa slug, không thì nghĩa slug."""
     # import trong hàm: steps/extractor import airlines.registry (→ file này) → import ở đầu file sẽ vòng
     from app.services.data_pipeline.steps.extractor import shares_word
     meaning = DOT_SLUG_TITLES.get(slug)
@@ -279,12 +293,14 @@ def _applies_paragraph(entry: dict) -> str:
 
 
 def _card_title(card: Tag) -> str:
+    """Tiêu đề của thẻ khuyến mãi trên lịch."""
     box = card.find_parent(class_=re.compile("promotion-calendar-card")) or card
     heading = box.find(re.compile("^h[1-6]$"))
     return re.sub(r"\s+", " ", (heading or box).get_text(" ", strip=True))[:200]
 
 
 def _iso(value) -> datetime | None:
+    """Đọc thời điểm ISO 8601, lỗi thì None."""
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
     except ValueError:

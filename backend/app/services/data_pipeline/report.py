@@ -15,6 +15,7 @@ from app.database.models.kb_chunk import KbChunk
 
 @dataclass
 class ReportData:
+    """Số liệu báo cáo trạng thái kho tri thức cho trang admin."""
     rows: list[tuple[str, str | None, str | None, int]]   # (category, status, skip_reason, số URL) — URL đang bật
     n_chunks: int
     n_indexed: int
@@ -24,6 +25,7 @@ class ReportData:
 
 
 def build_report(session: Session) -> ReportData:
+    """Đếm URL theo trạng thái, số chunk, token, trang cần duyệt và trang lỗi."""
     return ReportData(
         rows=_status_counts(session),
         n_chunks=session.exec(select(func.count()).select_from(KbChunk)).one(),
@@ -47,6 +49,7 @@ def _status_counts(session: Session) -> list[tuple[str, str | None, str | None, 
 
 
 def _needs_review_pages(session: Session) -> list[tuple[str, dict | None]]:
+    """Các trang đang bật ở trạng thái NEEDS_REVIEW."""
     query = (select(CrawlerUrl.url, CrawlerStaging.validation)
              .join(CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id)
              .where(CrawlerStaging.status == "NEEDS_REVIEW")
@@ -55,6 +58,7 @@ def _needs_review_pages(session: Session) -> list[tuple[str, dict | None]]:
 
 
 def _error_pages(session: Session) -> list[tuple[str, str | None, str | None]]:
+    """Các trang lỗi kèm bước và thông báo lỗi."""
     query = (select(CrawlerUrl.url, CrawlerStaging.error_stage, CrawlerStaging.error_message)
              .join(CrawlerStaging, CrawlerStaging.url_id == CrawlerUrl.id)
              .where(CrawlerStaging.status == "ERROR"))

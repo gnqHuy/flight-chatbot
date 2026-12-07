@@ -58,6 +58,7 @@ Chỉ trả về phần chữ đã chép."""
 
 @dataclass
 class ImageText:
+    """Chữ đọc được từ một ảnh, nguồn và token đã dùng."""
     file: str                        # đường dẫn file ảnh
     source: str                      # alt | llm | cache | none (tầng 3–4, alt chưa đủ nghĩa) | ocr | filter (bị lọc)
     text: str                        # "" = không có chữ
@@ -68,10 +69,12 @@ class ImageText:
 
     @property
     def has_text(self) -> bool:
+        """Ảnh có chữ không."""
         return bool(self.text.strip())
 
 
 def alt_is_meaningful(alt: str) -> bool:
+    """Alt có đủ nghĩa (có số hoặc đủ dài, không phải tên file) để thay cho đọc ảnh."""
     alt = (alt or "").strip()
     if not alt or GENERIC_ALT.match(alt) or FILE_NAME.search(alt):
         return False
@@ -121,14 +124,17 @@ def read_image(file: str, alt: str, client, allow_llm: bool = True, queue: bool 
 
 
 def cache_path(file: str) -> Path:
+    """Đường dẫn file cache chữ của ảnh."""
     return Path(KB_DIR) / "raw" / "images_text" / f"{Path(file).stem}.md"
 
 
 def usage_path(cached: Path) -> Path:
+    """Đường dẫn file ghi số token của lần đọc ảnh."""
     return cached.with_suffix(".usage.json")
 
 
 def write_usage(cached: Path, tokens_in: int, tokens_out: int, model: str = "") -> None:
+    """Ghi số token và model của lần đọc ảnh."""
     usage_path(cached).write_text(json.dumps({"in": tokens_in, "out": tokens_out, "model": model}), encoding="utf-8")
 
 
@@ -139,6 +145,7 @@ def cached_model(file: str) -> str:
 
 
 def _usage(cached: Path) -> tuple[int, int]:
+    """Số token đã ghi của lần đọc ảnh."""
     path = usage_path(cached)
     if not path.exists():
         return 0, 0
@@ -147,10 +154,12 @@ def _usage(cached: Path) -> tuple[int, int]:
 
 
 def _clean(raw: str) -> str:
+    """Chữ model trả, rỗng nếu model báo ảnh không có chữ."""
     return "" if raw.strip().upper().startswith(NO_TEXT) else raw.strip()
 
 
 def _transcribe(client, file: str, model: str = "") -> tuple[str, int, int]:
+    """Gửi ảnh cho model vision để chép nguyên văn chữ."""
     # import trong hàm: image_filter nạp PyMuPDF / PIL
     from app.services.data_pipeline.steps.image_filter import request_options
     extension = Path(file).suffix.lstrip(".").lower()
@@ -192,4 +201,5 @@ def should_insert(page_text: str, image_text: str, image_only: bool) -> tuple[bo
 
 
 def _plain(text: str) -> str:
+    """Chữ chỉ còn từ, viết thường, để so trùng."""
     return re.sub(r"\s+", " ", re.sub(r"[|#*\-]", " ", text)).strip().lower()

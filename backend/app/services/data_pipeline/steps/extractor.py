@@ -107,6 +107,7 @@ REPROCESSED_STATES = ("FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED")   # đ�
 
 @dataclass
 class Page:
+    """Một trang đang extract: dòng chữ, số ảnh, tiêu đề, lỗi."""
     staging: CrawlerStaging
     url_row: CrawlerUrl
     lines: list[Line] = field(default_factory=list)
@@ -119,6 +120,7 @@ class Page:
 
 @dataclass
 class Extraction:
+    """Kết quả extract một trang: văn bản và chỉ số."""
     page: Page
     text: str | None                 # None khi đọc / tách HTML lỗi
     info: dict                       # text_len, link_density, n_sentences, n_images, reason (+ hash)
@@ -143,12 +145,14 @@ def extract_page(html: str, adapter: "AirlineAdapter", base_url: str = "", known
 
 @dataclass
 class TitleChoice:
+    """Tiêu đề chọn được, nguồn của nó và lý do cần xem lại."""
     title: str
     source: str              # adapter | h1 | breadcrumb | known | title_tag | heading | first_line | faq_index
     review: str = ""         # lý do người cần xem lại ("" = ổn)
 
 
 def page_title(html: str, known_title: str = "", lines: list[Line] | None = None, url: str = "") -> str:
+    """Tiêu đề kho của trang."""
     return choose_title(html, known_title, lines, url).title
 
 
@@ -174,6 +178,7 @@ def choose_title(html: str, known_title: str = "", lines: list[Line] | None = No
 
 
 def _first_good_title(candidates: list[tuple[str, str]], url: str) -> TitleChoice:
+    """Ứng viên tiêu đề tốt đầu tiên; không có thì ứng viên đầu tiên có chữ."""
     for source, title in candidates:
         if title and title.lower() not in GENERIC_TITLES and not _weak_title(title, url):
             return TitleChoice(title, source, _title_note(source, title, dict(candidates)))
@@ -223,11 +228,13 @@ def _weak_title(title: str, url: str = "") -> bool:
 
 
 def _is_body_sentence(title: str) -> bool:
+    """Tiêu đề có thực ra là câu thân bài kiểu "…: a, b, c" không."""
     rest = title.split(":", 1)[1].strip() if ":" in title else ""
     return bool(rest) and rest[0].islower() and rest.count(",") >= BODY_SENTENCE_MIN_COMMAS
 
 
 def _is_cms_placeholder(text: str) -> bool:
+    """Chữ có phải chữ mẫu của CMS (không có chữ Việt) không."""
     return not VI_CHARS.search(text) and bool(CMS_PLACEHOLDER.search(text))
 
 
@@ -245,14 +252,17 @@ def _is_page_name(title: str, url: str) -> bool:
 
 
 def _url_slug(url: str) -> str:
+    """Đoạn cuối đường dẫn URL đã giải mã."""
     return unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
 
 
 def _compact(text: str) -> str:
+    """Chỉ giữ chữ thường và số."""
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
 def shares_word(title: str, other: str) -> bool:
+    """Hai chuỗi có chung từ nội dung nào không."""
     return bool(_content_words(title) & _content_words(other))
 
 
@@ -264,11 +274,13 @@ def _content_words(text: str) -> set[str]:
 
 
 def strip_accents(text: str) -> str:
+    """Bỏ dấu tiếng Việt (kể cả đ → d)."""
     text = unicodedata.normalize("NFD", text)
     return "".join(char for char in text if unicodedata.category(char) != "Mn").replace("đ", "d").replace("Đ", "D")
 
 
 def first_heading(lines: list[Line]) -> str:
+    """Chữ của tiêu đề đầu tiên trong các dòng."""
     return next((line.text.lstrip("# ") for line in lines if line.kind == "h"), "")
 
 
@@ -320,6 +332,7 @@ def breadcrumb_title(soup: BeautifulSoup) -> str:
 
 
 def clean_title(title: str) -> str:
+    """Bỏ phần tên website / ký tự thừa trong tiêu đề."""
     title = norm_ws(title or "")
     for pattern in SITE_TITLE_NOISE:
         title = pattern.sub("", title)
@@ -327,6 +340,7 @@ def clean_title(title: str) -> str:
 
 
 def content_hash(text: str) -> str:
+    """Hash nội dung để phát hiện trang trùng / không đổi."""
     return _content_hash(text)
 
 
@@ -346,13 +360,16 @@ def clean_and_measure(lines: list[Line], n_images: int, image_only_exempt: bool 
 
 
 class Extractor:
+    """Bước extract: HTML gốc → văn bản sạch, chọn tiêu đề, đánh dấu trang bị bỏ."""
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        """Nhận tham số lần chạy."""
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.categories = opts.force, opts.categories     # None = mọi category (cả promotion)
         self.url_ids = opts.url_ids                                   # None = mọi URL
         self.stats: Counter = Counter()
 
     def run(self) -> dict:
+        """Extract lần lượt từng hãng, báo tiến độ và kiểm tra huỷ giữa các hãng."""
         # huỷ / tiến độ theo HÃNG: mỗi hãng commit 1 lần ở cuối
         for number, code in enumerate(self.codes):
             runs.raise_if_cancelled(self.run_id)
@@ -362,6 +379,7 @@ class Extractor:
         return dict(self.stats)
 
     def _extract_airline(self, code: str) -> None:
+        """Extract mọi trang của một hãng: tách FAQ dùng chung, đo, chọn bản chính khi trùng, ghi DB."""
         pages = self._load(code)
         logger.info("[extract] %s: %d trang", code, len(pages))
         self._cut_shared_faq(code, pages)
@@ -376,6 +394,7 @@ class Extractor:
     # ── đọc + đo ──────────────────────────────────────────────────────────────────────────────────────────────
 
     def _load(self, code: str) -> list[Page]:
+        """Đọc và tách dòng các trang của hãng thuộc phạm vi lần chạy."""
         pages = []
         for staging, url_row in self._html_rows(code):
             if self.categories and url_row.category not in self.categories:
@@ -433,6 +452,7 @@ class Extractor:
 
     @staticmethod
     def _faq_groups(adapter: "AirlineAdapter", pages: list[Page]) -> dict[str, list[Page]]:
+        """Gom các trang theo nhóm câu hỏi thường gặp."""
         groups: dict[str, list[Page]] = {}
         for page in pages:
             key = None if page.error else adapter.faq_group(page.url_row.url)
@@ -480,6 +500,7 @@ class Extractor:
 
     @staticmethod
     def _measure(page: Page) -> Extraction:
+        """Làm sạch và đo chỉ số của trang."""
         if page.error:
             return Extraction(page, None, {})
         text, info = clean_and_measure(page.lines, page.n_images, page.image_only_exempt, page.image_only_forced)
@@ -488,11 +509,13 @@ class Extractor:
     # ── ghi ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     def _should_write(self, staging: CrawlerStaging) -> bool:
+        """Có ghi kết quả extract cho trang này không."""
         if self.force:
             return True
         return staging.status == "FETCHED" or (staging.status == "ERROR" and staging.error_stage == "extract")
 
     def _write(self, result: Extraction, canonical: dict[str, Page], now: datetime) -> None:
+        """Ghi kết quả extract hoặc lỗi vào staging."""
         page, staging = result.page, result.page.staging
         if page.error:
             staging.status, staging.error_stage = "ERROR", "extract"
@@ -505,6 +528,7 @@ class Extractor:
         self.session.add(staging)
 
     def _write_extraction(self, result: Extraction, canonical: dict[str, Page], now: datetime) -> None:
+        """Ghi văn bản, chỉ số và trạng thái (EXTRACTED / SKIPPED) vào staging."""
         page, staging, info = result.page, result.page.staging, result.info
         content_hash = info.get("hash") or _content_hash(result.text or "")
         # force mà nội dung không đổi và trang đã đi tiếp → giữ trạng thái (không format lại tốn LLM)
@@ -579,6 +603,7 @@ def _skip_reason(prose: str, total: int, density: float, sentences: int, n_image
 
 
 def _content_hash(text: str) -> str:
+    """SHA-256 của nội dung đã chuẩn hoá từng dòng."""
     return hashlib.sha256(line_key(text).encode()).hexdigest()
 
 
@@ -594,6 +619,7 @@ def _canonical_by_hash(results: list[Extraction]) -> dict[str, Page]:
 
 
 def _canonical_order(page: Page) -> tuple:
+    """Thứ hạng chọn bản giữ lại khi nhiều trang trùng nội dung."""
     url_row = page.url_row
     preferred = registry.get_adapter(url_row.airline.code).prefers_in_duplicates(url_row.url)
     return canonical_rank(url_row.url, page.staging.final_url, url_row.tier, url_row.orphan, url_row.category, url_row.id,
@@ -618,6 +644,7 @@ def is_redirected(url: str, final_url: str | None) -> bool:
     if not final_url:
         return False
     def key(address: str) -> str:
+        """URL đã bỏ giao thức, "/" cuối, viết thường."""
         return address.split("://", 1)[-1].rstrip("/").lower()
     return key(url) != key(final_url)
 
@@ -665,6 +692,7 @@ ACCORDION_MIN_CHARS = 15           # nút accordion = câu hỏi; nút ngắn ("
 
 @dataclass
 class Line:
+    """Một dòng chữ tách từ HTML kèm loại và số ký tự nằm trong link."""
     text: str
     link_chars: int = 0
     kind: str = "p"          # p | h | li | tr | img (chữ đọc từ ảnh)
@@ -760,6 +788,7 @@ def drop_boilerplate(lines: list[Line], boilerplate: list[str], patterns: tuple 
 
 
 def _is_boilerplate(key: str, keys: set[str], patterns: tuple) -> bool:
+    """Dòng có phải dòng giao diện cần bỏ không."""
     return key in keys or any(pattern.fullmatch(key) for pattern in patterns)
 
 
@@ -791,6 +820,7 @@ def merge_numbered_questions(lines: list[Line]) -> list[Line]:
 
 
 def drop_slug_headings(lines: list[Line]) -> list[Line]:
+    """Bỏ các tiêu đề mục chỉ là slug."""
     return [line for line in lines if not (line.kind == "h" and SLUG_HEADING.match(line.text))]
 
 
@@ -806,6 +836,7 @@ def content_images(html: str, adapter: "AirlineAdapter", base_url: str) -> list[
 
 
 def _prepare(soup: BeautifulSoup, adapter: "AirlineAdapter", base_url: str) -> tuple[Tag, list[ContentImage]]:
+    """Dọn DOM, thay ảnh, giữ link tài liệu, lấy vùng nội dung chính."""
     adapter.clean(soup)
     drop_page_chrome(soup)
     images = replace_images(soup, base_url)
@@ -865,6 +896,7 @@ def replace_images(soup: BeautifulSoup, base_url: str = "") -> list[ContentImage
 
 
 def _is_social_image(img: Tag, src: str) -> bool:
+    """Ảnh có phải icon mạng xã hội (theo tên ảnh hoặc link bao ngoài) không."""
     link = img.find_parent("a")
     return bool(SOCIAL_IMG.search(src) or (link is not None and SOCIAL_IMG.search(link.get("href") or "")))
 
@@ -923,6 +955,7 @@ def pick_main(soup: BeautifulSoup, selectors: list[str]) -> Tag:
 
 
 def _selector_looks_outdated(main: Tag, body: Tag) -> bool:
+    """Vùng chính quá ít chữ so với cả trang — selector có thể đã lỗi thời."""
     main_size = text_size(main)
     body_size = text_size(body)
     return main_size < MIN_TEXT_CHARS and body_size > max(BODY_MUCH_LARGER_FACTOR * main_size,
@@ -930,6 +963,7 @@ def _selector_looks_outdated(main: Tag, body: Tag) -> bool:
 
 
 def text_size(el) -> int:
+    """Số ký tự chữ của phần tử."""
     return len(el.get_text(" ", strip=True))
 
 
@@ -972,18 +1006,21 @@ class _LineWalker:
     danh sách thì xả bộ đệm thành 1 dòng."""
 
     def __init__(self, image_lines: dict[str, list[Line]] | None = None):
+        """Khởi tạo bộ duyệt với chữ ảnh đã đọc (nếu có)."""
         self.image_lines = image_lines or {}          # data-i của thẻ ảnh → dòng chữ ảnh (D2a)
         self.lines: list[Line] = []
         self._buffer: list[str] = []
         self._buffer_link_chars = 0
 
     def flush(self) -> None:
+        """Đưa phần chữ đang gom thành một dòng."""
         text = norm_ws(" ".join(self._buffer))
         if text:
             self.lines.append(Line(text, min(self._buffer_link_chars, len(text))))
         self._buffer, self._buffer_link_chars = [], 0
 
     def walk(self, node) -> None:
+        """Duyệt các con của node, gom chữ thành dòng."""
         for child in list(node.children):
             if isinstance(child, NavigableString):
                 self._add_string(child)
@@ -991,6 +1028,7 @@ class _LineWalker:
                 self._add_tag(child)
 
     def _add_string(self, string: NavigableString) -> None:
+        """Gom chữ thường (bỏ comment, script…)."""
         if string.__class__.__name__ in SKIPPED_STRINGS:
             return
         text = str(string)
@@ -998,6 +1036,7 @@ class _LineWalker:
             self._buffer.append(text)
 
     def _add_tag(self, tag: Tag) -> None:
+        """Xử lý thẻ theo loại: tiêu đề, accordion, bảng, danh sách, ảnh, khối."""
         name = tag.name
         if name in HEADINGS:
             self._add_heading(tag)
@@ -1031,6 +1070,7 @@ class _LineWalker:
             self.walk(tag)
 
     def _add_heading(self, tag: Tag) -> None:
+        """Thêm dòng tiêu đề Markdown."""
         self.flush()
         text, _ = _inline(tag)
         if text:
@@ -1049,6 +1089,7 @@ class _LineWalker:
                 self.lines.extend(lines)
 
     def _add_toggle(self, tag: Tag) -> None:
+        """Thêm tiêu đề của accordion / nút mở rộng."""
         text, _ = _inline(tag)
         self.flush()
         if len(text) >= ACCORDION_MIN_CHARS:
@@ -1087,6 +1128,7 @@ class _LineWalker:
             self.lines.append(Line("| " + " | ".join(label for label in header.labels if label) + " |", 0, "tr"))
 
     def _add_list(self, list_tag: Tag) -> None:
+        """Thêm các mục danh sách, danh sách con thụt lề một mức."""
         self.flush()
         for item in list_tag.find_all("li", recursive=False):
             nested_lists = [sub.extract() for sub in item.find_all(["ul", "ol"], recursive=False)]
@@ -1096,6 +1138,7 @@ class _LineWalker:
                     self._add_list_item(sub_item, "  - ")
 
     def _add_list_item(self, item: Tag, prefix: str) -> None:
+        """Thêm một mục danh sách."""
         text, link_chars = _inline(item)
         if text:
             self.lines.append(Line(prefix + text, link_chars, "li"))
@@ -1104,6 +1147,7 @@ class _LineWalker:
 
 @dataclass
 class TableHeader:
+    """Hàng tiêu đề của bảng và nhãn từng cột."""
     row: Tag
     labels: list[str]                # theo cột; ô góc trống → ""
 

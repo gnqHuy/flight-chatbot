@@ -32,6 +32,7 @@ UNCHANGED_STATES = ("FORMATTED", "NEEDS_REVIEW", "CHUNKED", "INDEXED")   # extra
 
 @dataclass
 class AirlinePromoReport:
+    """Số liệu đồng bộ khuyến mãi của một hãng cho báo cáo admin."""
     code: str
     found: int = 0                                     # thẻ / bài trên trang danh sách (trước khi lọc)
     excluded: dict[str, int] = field(default_factory=dict)   # lý do → số bài
@@ -52,6 +53,7 @@ class AirlinePromoReport:
 
 @dataclass
 class PromoRun:
+    """Trạng thái của một lần chạy luồng khuyến mãi."""
     started_at: datetime
     reports: dict[str, AirlinePromoReport]
     live_ids: dict[str, set[int]]                      # hãng → id URL khuyến mãi đang chạy
@@ -59,13 +61,16 @@ class PromoRun:
 
     @property
     def all_live_ids(self) -> set[int]:
+        """Id URL mọi khuyến mãi đang chạy của các hãng."""
         return set().union(*self.live_ids.values()) if self.live_ids else set()
 
     def stats(self) -> dict:
+        """Báo cáo của từng hãng dạng dict."""
         return {code: asdict(report) for code, report in self.reports.items()}
 
 
 def prepare(session: Session, opts: PipelineOptions) -> PromoRun:
+    """Tìm khuyến mãi, lập kế hoạch đồng bộ và áp dụng vào crawler_urls cho từng hãng."""
     now = datetime.now(timezone.utc)
     discoveries = asyncio.run(promo_discover.discover(opts.airlines))
     run = PromoRun(started_at=now, reports={}, live_ids={}, new_ids=set())
@@ -82,6 +87,7 @@ def prepare(session: Session, opts: PipelineOptions) -> PromoRun:
 
 
 def report_from(discovery: AirlineDiscovery, plan: SyncPlan) -> AirlinePromoReport:
+    """Báo cáo của hãng từ kết quả tìm và kế hoạch đồng bộ."""
     excluded: dict[str, int] = {}
     for _item, reason in discovery.excluded:
         excluded[reason] = excluded.get(reason, 0) + 1
@@ -93,6 +99,7 @@ def report_from(discovery: AirlineDiscovery, plan: SyncPlan) -> AirlinePromoRepo
 
 
 def options_for(stage: str, opts: PipelineOptions, run: PromoRun) -> PipelineOptions:
+    """Tham số của từng bước trong luồng khuyến mãi (fetch tải lại, extract so hash)."""
     live = run.all_live_ids
     if stage == "fetch":
         return replace(opts, only_ids=live, refresh=True)
@@ -102,6 +109,7 @@ def options_for(stage: str, opts: PipelineOptions, run: PromoRun) -> PipelineOpt
 
 
 def after_stage(stage: str, session: Session, run: PromoRun) -> None:
+    """Sau extract: đếm bài đổi / không đổi / bị bỏ cho báo cáo."""
     if stage != "extract":
         return
     for code, live in run.live_ids.items():
@@ -138,6 +146,7 @@ def finish(session: Session, run: PromoRun) -> dict:
 
 
 def _stagings(session: Session, url_ids: set[int]) -> list[CrawlerStaging]:
+    """Các dòng staging của danh sách URL."""
     if not url_ids:
         return []
     return list(session.exec(select(CrawlerStaging).where(CrawlerStaging.url_id.in_(url_ids))).all())

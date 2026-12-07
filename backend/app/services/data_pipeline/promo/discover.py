@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class AirlineDiscovery:
+    """Kết quả tìm khuyến mãi của một hãng: bài đang chạy, bị loại, trùng, lỗi."""
     code: str
     pages: list[str]                                         # trang danh sách đã đọc
     found: int = 0                                           # tổng số thẻ / bài tìm thấy (trước khi lọc)
@@ -33,6 +34,7 @@ class AirlineDiscovery:
 
 
 async def discover(codes: list[str]) -> dict[str, AirlineDiscovery]:
+    """Mở trình duyệt, đọc trang danh sách khuyến mãi của từng hãng."""
     # import trong hàm: Playwright nạp chậm, module này còn được import để dùng PromoItem / dataclass
     from playwright.async_api import async_playwright
     results = {}
@@ -48,6 +50,7 @@ async def discover(codes: list[str]) -> dict[str, AirlineDiscovery]:
 
 
 async def _discover_airline(browser, adapter: AirlineAdapter) -> AirlineDiscovery:
+    """Đọc các trang danh sách của một hãng, loại và gộp trùng khuyến mãi."""
     list_pages = list(adapter.promo_list_pages)
     result = AirlineDiscovery(code=adapter.code, pages=list_pages)
     context = await browser.new_context(locale="vi-VN", user_agent=HEADERS["User-Agent"])
@@ -87,6 +90,7 @@ def select_live(adapter: AirlineAdapter, items: list[PromoItem], result: Airline
 
 
 def exclude_reason(adapter: AirlineAdapter, item: PromoItem) -> str | None:
+    """Lý do loại một khuyến mãi (website khác, không phải tiếng Việt, luật của hãng)."""
     if item.kind == "page":
         if urlsplit(item.url).netloc != adapter.host:
             return "website khác"
@@ -96,6 +100,7 @@ def exclude_reason(adapter: AirlineAdapter, item: PromoItem) -> str | None:
 
 
 def _drop_same_url(items: list[PromoItem], duplicates: list[PromoItem]) -> list[PromoItem]:
+    """Bỏ các mục cùng URL, ghi vào danh sách trùng."""
     by_url: dict[str, PromoItem] = {}
     for item in items:
         if item.url in by_url:

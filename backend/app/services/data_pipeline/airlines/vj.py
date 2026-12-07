@@ -110,6 +110,7 @@ SLUG_TIMESTAMP = re.compile(r"-(\d{13})$")       # mã bài = thời điểm t�
 
 
 class Vietjet(AirlineAdapter):
+    """Adapter website Vietjet (React / MUI, luôn mở bằng trình duyệt)."""
     code = "VJ"
     host = HOST
     promo_list_pages = [PROMO_LIST]
@@ -120,26 +121,32 @@ class Vietjet(AirlineAdapter):
     duplicate_preferred = DUPLICATE_PREFERRED
 
     def canonical_host(self, host: str) -> str:
+        """Đưa các host bí danh về newweb.vietjetair.com."""
         return HOST if host in ALIAS_HOSTS else host
 
     def is_vietnamese_url(self, url: str) -> bool:
+        """Đường dẫn bắt đầu bằng /vi/."""
         return (urlsplit(url).path.lower() + "/").startswith("/vi/")
 
     def needs_browser(self, url: str) -> bool:
+        """Website VJ dựng nội dung bằng JS nên luôn cần trình duyệt."""
         return True
 
     def boilerplate_for(self, url: str) -> list[str]:
+        """Dòng giao diện cần bỏ, thêm chân trang SkyJoy cho host skyjoy."""
         if urlsplit(url).netloc.lower() == SKYJOY_HOST:
             return self.boilerplate_lines + SKYJOY_FOOTER
         return self.boilerplate_lines
 
     def page_notes(self, url: str) -> list[str]:
+        """Thêm dòng "Ngày đăng" cho bài khuyến cáo di chuyển."""
         if NOTICE_PATH not in urlsplit(url).path:
             return []
         posted = article_date(url)
         return [f"Ngày đăng: {posted:%d/%m/%Y}"] if posted else []
 
     def clean(self, soup: BeautifulSoup) -> None:
+        """Bỏ widget cuối bài, đổi icon có / không thành chữ [Bao gồm] / [Không bao gồm]."""
         drop_widget_blocks(soup, WIDGET_TITLES)
         for img in soup.find_all("img"):
             src = (img.get("src") or "") + " " + " ".join(img.get("class") or [])
@@ -150,9 +157,11 @@ class Vietjet(AirlineAdapter):
 
     # ── khuyến mãi ──
     async def list_promos(self, page, list_url: str) -> list[PromoItem]:
+        """Danh sách bài khuyến mãi lấy từ API bài viết mà trang danh sách gọi."""
         first: dict = {}
 
         async def on_response(response):
+            """Giữ response đầu tiên của API bài viết khuyến mãi."""
             if POST_API in response.url and "isFeature" not in response.url and "url" not in first:
                 try:
                     first.update(url=response.url, data=await response.json())
@@ -183,6 +192,7 @@ async def _all_posts(page, api_url: str, first_page: dict) -> list[dict]:
 
 
 def _with_page(api_url: str, number: int) -> str:
+    """URL API với số trang khác."""
     parts = urlsplit(api_url)
     query = dict(parse_qsl(parts.query))
     query["page"] = str(number)

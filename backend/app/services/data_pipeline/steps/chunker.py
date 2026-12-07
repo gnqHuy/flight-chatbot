@@ -47,7 +47,9 @@ PROMO_CARD_PATH = ["Thông tin chương trình"]
 
 
 class Chunker:
+    """Bước chunk: chia trang đã format thành kb_chunks, dựng dòng flight_promotions cho trang khuyến mãi."""
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        """Nhận tham số lần chạy."""
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.include_review = opts.force, opts.include_review
         self.categories = opts.categories                                # None = mọi category
@@ -55,6 +57,7 @@ class Chunker:
         self.stats = {"pages": 0, "chunks": 0, "promotions": 0, "promo_no_data": 0}
 
     def run(self) -> dict:
+        """Chunk mọi trang thoả điều kiện, mỗi trang commit riêng."""
         rows = self.session.exec(self._query()).all()
         storage.require_kb_titles([(staging, url_row) for staging, url_row in rows
                                    if self._wanted(staging, url_row, url_row.airline.code)], "chunk")
@@ -68,6 +71,7 @@ class Chunker:
         return dict(self.stats)
 
     def _wanted(self, staging: CrawlerStaging, url_row: CrawlerUrl, code: str) -> bool:
+        """Trang có thuộc hãng / URL / loại trang của lần chạy không."""
         if code not in self.codes or not staging.formatted:
             return False
         if self.url_ids is not None and url_row.id not in self.url_ids:
@@ -75,6 +79,7 @@ class Chunker:
         return not self.categories or url_row.category in self.categories
 
     def _query(self):
+        """Truy vấn trang theo trạng thái cần chunk."""
         states = ["FORMATTED"]
         if self.include_review:
             states += ["NEEDS_REVIEW"]
@@ -85,6 +90,7 @@ class Chunker:
                 .where(CrawlerStaging.status.in_(states)))
 
     def _chunk_page(self, staging: CrawlerStaging, url_row: CrawlerUrl, code: str) -> None:
+        """Chunk một trang (áp dụng sửa tay của admin, đánh dấu ẩn) và ghi DB."""
         promotion = self._promotion_of(url_row)
         # admin sửa khuyến mãi → thẻ "Thông tin chương trình" + valid_until dùng giá trị admin, không phải của LLM
         doc = promo_sync.with_overrides(staging.formatted, promotion.manual_overrides if promotion else None)
@@ -107,6 +113,7 @@ class Chunker:
         self.stats["chunks"] += len(chunks)
 
     def _promotion_of(self, url_row: CrawlerUrl) -> FlightPromotion | None:
+        """Dòng flight_promotions của trang khuyến mãi."""
         if url_row.category != "promotion":
             return None
         return self.session.exec(select(FlightPromotion).where(FlightPromotion.url_id == url_row.id)).first()
@@ -152,6 +159,7 @@ def _pieces(doc: dict, url_row: CrawlerUrl, title: str) -> list[tuple[list[str],
 
 def _chunk(i: int, path: list[str], text: str, parent: str | None, doc: dict, url_row: CrawlerUrl, code: str,
            doc_type: str, page: dict) -> dict:
+    """Một chunk dạng dict: header, nội dung, metadata cho payload Qdrant."""
     section = " > ".join(path)
     category_label = CATEGORY_LABEL.get(url_row.category, url_row.category)
     header_parts = [page["airline_name"], category_label,
@@ -203,6 +211,7 @@ def _split_headings(sections: list[dict], title: str) -> list[dict]:
 
 
 def _append_if_text(out: list[dict], path: list[str], lines: list[str]) -> None:
+    """Thêm mục vào danh sách nếu có chữ."""
     text = "\n".join(lines).strip()
     if text:
         out.append({"path": path, "text": text})
@@ -233,6 +242,7 @@ def _merge_small(sections: list[dict]) -> list[dict]:
 
 
 def _can_merge(last: dict, path: list[str], text: str) -> bool:
+    """Mục mới có được gộp vào mục trước không (mục trước ngắn, cùng mục cấp 1, không phải FAQ)."""
     if _is_faq(text) or _is_faq(last["text"]):
         return False
     last_tokens = ntok(last["text"])
@@ -241,6 +251,7 @@ def _can_merge(last: dict, path: list[str], text: str) -> bool:
 
 
 def _common_prefix(a: list[str], b: list[str]) -> list[str]:
+    """Phần đầu chung của hai đường dẫn mục."""
     prefix = []
     for x, y in zip(a, b):
         if x != y:
@@ -278,12 +289,14 @@ def _parent_window(parts: list[str], i: int) -> str:
 
 
 def _is_faq(text: str) -> bool:
+    """Nội dung có phải dạng "Hỏi: … Đáp: …" không."""
     return text.lstrip().startswith("Hỏi:")
 
 
 # ── khuyến mãi ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _promo_card(promo: dict) -> str:
+    """Thẻ "Chương trình khuyến mãi" dạng chữ đặt đầu chunk của trang khuyến mãi."""
     routes = ", ".join(f"{route.get('from_code') or '?'}–{route.get('to_code') or '?'}"
                        for route in promo.get("routes") or [])
     lines = [f"Chương trình khuyến mãi: {promo.get('promo_name')}"]
@@ -349,6 +362,7 @@ def has_promo_data(promo: dict) -> bool:
 
 
 def _fill_dates_from_text(promo: dict, text: str) -> None:
+    """Điền ngày đặt vé từ dòng "Thời gian áp dụng" khi LLM không điền."""
     match = APPLY_DATES.search(text or "")
     if match:
         promo["booking_start"] = promo.get("booking_start") or _dmy_to_iso(match.group(1))
@@ -356,6 +370,7 @@ def _fill_dates_from_text(promo: dict, text: str) -> None:
 
 
 def _fill_promotion_row(row: FlightPromotion, promo: dict, doc: dict) -> None:
+    """Ghi thông tin khuyến mãi vào dòng flight_promotions."""
     row.promo_name = promo["promo_name"]
     row.promo_code = (promo.get("promo_code") or None) and promo["promo_code"][:PROMO_CODE_MAX_CHARS]
     row.booking_start_date = parse_date(promo.get("booking_start"))
@@ -390,11 +405,13 @@ def parse_date(value) -> date | None:
 
 
 def _date_str(value) -> str | None:
+    """Ngày dạng YYYY-MM-DD, không đọc được thì None."""
     parsed = parse_date(value)
     return str(parsed) if parsed else None
 
 
 def _dmy_or_unknown(value) -> str:
+    """Ngày dạng dd/mm/yyyy, không có thì "không ghi"."""
     parsed = parse_date(value)
     return parsed.strftime("%d/%m/%Y") if parsed else "không ghi"
 

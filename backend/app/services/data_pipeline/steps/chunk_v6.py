@@ -52,6 +52,7 @@ CountTokens = Callable[[str], int]
 
 @dataclass
 class SectionInput:
+    """Một mục nội dung đầu vào của bước chunk."""
     path: list[str]
     text: str
     topic: str
@@ -64,6 +65,7 @@ class SectionInput:
 
 @dataclass
 class PageInput:
+    """Một trang (hoặc văn bản PDF / luật) đầu vào của bước chunk."""
     doc_key: str                  # khoá ổn định cho id chunk (URL trang web / khoá văn bản PDF, luật)
     url: str
     title: str
@@ -82,6 +84,7 @@ class PageInput:
 
 @dataclass
 class Chunk:
+    """Một chunk đã dựng: header, nội dung, chủ đề, số token."""
     id: str
     doc_key: str
     url: str
@@ -117,11 +120,13 @@ class Chunk:
 
 @dataclass
 class DroppedChunk:
+    """Chunk bị bỏ kèm luật đã bỏ nó."""
     chunk: Chunk
     rule: str                     # expired | advert | too_short
 
 
 def chunk_page(page: PageInput, count_tokens: CountTokens, today: date) -> tuple[list[Chunk], list[DroppedChunk]]:
+    """Chia trang thành chunk: cắt mục dài, gộp mục ngắn cùng cha, bỏ chunk hết hạn / quảng cáo / quá ngắn."""
     units = []
     for section in lift_step_sections(page.sections):
         if section.text.strip():                  # section rỗng sau khi dọn (chỉ có tên file) → không tạo chunk
@@ -151,6 +156,7 @@ QUESTION_LINE = re.compile(r"^Hỏi:\s*(.+)$")
 
 @dataclass
 class CleanupStats:
+    """Số dòng tên file và câu hỏi lặp đã dọn."""
     file_lines: int = 0
     faq_echoes: int = 0
 
@@ -195,6 +201,7 @@ def lift_step_sections(sections: list[SectionInput]) -> list[SectionInput]:
 
 
 def make_header(title: str, path: list[str]) -> str:
+    """Header của chunk: tiêu đề trang và đường dẫn mục."""
     return HEADER_SEPARATOR.join([title] + [name for name in path if name])
 
 
@@ -225,14 +232,17 @@ def has_distinct_answer(content: str) -> bool:
 
 
 def _normalized(text: str) -> str:
+    """Văn bản chỉ còn từ, viết thường."""
     return " ".join(WORD.findall(text.lower()))
 
 
 def has_fact(content: str) -> bool:
+    """Nội dung có số liệu / thông tin cụ thể không."""
     return bool(FACT.search(content))
 
 
 def is_advert(content: str) -> bool:
+    """Nội dung có phải lời mời quảng cáo ngắn không có số liệu không."""
     lowered = content.lower()
     sentences = [sentence for sentence in SENTENCE_END.split(content.replace("\n", " ")) if sentence.strip()]
     has_invitation = any(phrase in lowered for phrase in ADVERT_PHRASES)
@@ -243,12 +253,14 @@ def is_advert(content: str) -> bool:
 
 @dataclass
 class _Unit:
+    """Một mục (hoặc một phần của mục dài) chờ gộp thành chunk."""
     section: SectionInput
     body: str
     part: list[int] | None = None
 
 
 def _section_units(page: PageInput, section: SectionInput, count_tokens: CountTokens) -> list[_Unit]:
+    """Đơn vị của một mục; mục quá giới hạn token thì cắt thành nhiều phần."""
     header = make_header(page.title, section.path)
     body = section.text.strip()
     if count_tokens(f"{header}\n{body}") <= CHUNK_MAX_TOKENS:
@@ -297,6 +309,7 @@ def _table_head(pieces: list[str], index: int, current: list[str]) -> list[str]:
 
 
 def _fit_line(line: str, budget: int, count_tokens: CountTokens) -> list[str]:
+    """Cắt một dòng dài theo câu cho vừa ngân sách token."""
     if count_tokens(line) <= budget:
         return [line]
     out, current = [], ""
@@ -312,6 +325,7 @@ def _fit_line(line: str, budget: int, count_tokens: CountTokens) -> list[str]:
 
 
 def _fit_words(sentence: str, budget: int, count_tokens: CountTokens) -> list[str]:
+    """Cắt một câu dài theo từ cho vừa ngân sách token."""
     if count_tokens(sentence) <= budget:
         return [sentence]
     out, current = [], ""
@@ -328,16 +342,19 @@ def _fit_words(sentence: str, budget: int, count_tokens: CountTokens) -> list[st
 # ── gộp section nhỏ cùng cha ─────────────────────────────────────────────────────────────────────────────────
 
 def _mergeable(unit: _Unit) -> bool:
+    """Đơn vị có được gộp với đơn vị khác không."""
     return unit.section.mergeable and unit.part is None and not unit.body.startswith(FAQ_PREFIX)
 
 
 def _parent(unit: _Unit) -> tuple[str, ...]:
+    """Mục cha dùng để quyết định gộp."""
     if unit.section.parent is not None:
         return unit.section.parent
     return tuple(unit.section.path[:-1])
 
 
 def _merge_units(units: list[_Unit], title: str, count_tokens: CountTokens) -> list[list[_Unit]]:
+    """Gộp các đơn vị liền nhau cùng cha thành nhóm, trong giới hạn token."""
     groups: list[list[_Unit]] = []
     for unit in units:
         last = groups[-1] if groups else None
@@ -367,6 +384,7 @@ def _can_join(group: list[_Unit], unit: _Unit, title: str, count_tokens: CountTo
 
 
 def _is_short(unit: _Unit) -> bool:
+    """Đơn vị có ít từ hơn ngưỡng tối thiểu không."""
     return len(WORD.findall(unit.body)) < MIN_CONTENT_WORDS
 
 
@@ -376,10 +394,12 @@ def _group_path(group: list[_Unit]) -> list[str]:
 
 
 def _group_text(group: list[_Unit], title: str) -> str:
+    """Toàn văn của nhóm (header + nội dung) để đếm token."""
     return f"{make_header(title, _group_path(group))}\n{_group_content(group)}"
 
 
 def _group_content(group: list[_Unit]) -> str:
+    """Nội dung của nhóm; nhiều mục thì mỗi mục có dòng tên mục."""
     if len(group) == 1:
         return group[0].body
     blocks = []
@@ -404,6 +424,7 @@ def _merge_label(unit: _Unit) -> str:
 
 
 def _build_chunk(page: PageInput, group: list[_Unit], index: int, count_tokens: CountTokens) -> Chunk:
+    """Dựng Chunk từ một nhóm đơn vị."""
     first = group[0]
     path = _group_path(group)
     header = make_header(page.title, path)
@@ -469,6 +490,7 @@ def _articles(paragraphs: list[str]):
 
 def _article_sections(title: str, chapter: list[str], article_title: str, paragraphs: list[str],
                       count_tokens: CountTokens) -> list[SectionInput]:
+    """Mục của một Điều luật: cả Điều nếu vừa, không thì tách theo Khoản."""
     path = chapter + [article_title]
     whole = "\n".join(paragraphs)
     if count_tokens(f"{make_header(title, path)}\n{whole}") <= CHUNK_MAX_TOKENS:

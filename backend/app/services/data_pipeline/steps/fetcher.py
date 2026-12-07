@@ -109,6 +109,7 @@ class FetchError(RuntimeError):
     stage = "fetch"                                # crawler_staging.error_stage
 
     def __init__(self, msg: str, status: int | None = None):
+        """Giữ mã HTTP của lỗi tải."""
         super().__init__(msg)
         self.status = status
 
@@ -138,6 +139,7 @@ class Fetcher:
     """Tải các URL cần tải của opts.airlines (các hãng song song), ghi file HTML + crawler_staging."""
 
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        """Nhận tham số lần chạy."""
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force = opts.force
         self.refresh = opts.refresh                  # run promo: tải lại trang đã có, giữ trạng thái đã xử lý
@@ -152,6 +154,7 @@ class Fetcher:
         self.done, self.total = 0, 0                 # mọi hãng cộng lại — cho progress trên trang admin
 
     async def run(self) -> dict:
+        """Tải các URL cần tải, theo từng hãng, rồi đóng trình duyệt."""
         todo = self._urls_to_fetch()
         self.total = len(todo)
         logger.info("[fetch] cần tải %d URL (bỏ qua %d đã có)", len(todo), self.stats["skipped_existing"])
@@ -206,6 +209,7 @@ class Fetcher:
         return status, final_url, data, "browser"
 
     async def _render(self, url: str, adapter: AirlineAdapter) -> tuple[int, str, bytes]:
+        """Tải trang bằng trình duyệt và kiểm tra trang hợp lệ."""
         status, final_url, data = await asyncio.wait_for(self._browser_fetch(url), PAGE_HARD_TIMEOUT_S)
         check_http_status(status, url)
         if not data:
@@ -214,6 +218,7 @@ class Fetcher:
         return status, final_url, data
 
     async def close(self) -> None:
+        """Đóng trình duyệt nếu đang mở."""
         if self._browser:
             await self._browser.close()
             await self._playwright.stop()
@@ -232,6 +237,7 @@ class Fetcher:
     # ── chọn URL cần tải ──────────────────────────────────────────────────────────────────────────────────────
 
     def _urls_to_fetch(self) -> list[CrawlerUrl]:
+        """Các URL đang bật cần tải trong phạm vi lần chạy."""
         query = (select(CrawlerUrl)
                  .where(CrawlerUrl.is_active == True)  # noqa: E712
                  .where(CrawlerUrl.category.in_(self.categories))
@@ -273,6 +279,7 @@ class Fetcher:
         started = time.monotonic()
 
         async def fetch_with_limit(url_row):
+            """Tải một URL trong giới hạn song song, nghỉ giữa các trang."""
             nonlocal done
             async with limit:
                 if runs.cancel_requested(self.run_id) or state.stopped:
@@ -294,6 +301,7 @@ class Fetcher:
             logger.error("[fetch] DỪNG %s: %s (còn %d URL chưa tải)", code, state.stopped, left)
 
     async def _fetch_one(self, url_row: CrawlerUrl, code: str) -> None:
+        """Tải một URL, lưu HTML gốc, ảnh (nếu cần) và trạng thái staging."""
         url, state = url_row.url, self.airline_states.setdefault(code, AirlineState())
         previous_skip = url_row.staging.skip_reason if url_row.staging else None
         try:
@@ -365,6 +373,7 @@ class Fetcher:
         self.stats["images"] = self.stats.get("images", 0) + len(saved)
 
     def _status_after_fetch(self, staging: CrawlerStaging | None) -> str:
+        """Trạng thái sau khi tải: giữ trạng thái đã xử lý khi chỉ làm mới, không thì FETCHED."""
         if self.refresh and staging is not None and staging.status in PROCESSED_STATES:
             return staging.status
         return "FETCHED"
@@ -380,6 +389,7 @@ class Fetcher:
             return self._browser
 
     async def _browser_fetch(self, url: str) -> tuple[int, str, bytes]:
+        """Mở trang bằng Playwright và lấy HTML đã dựng."""
         browser = await self._get_browser()
         context = await browser.new_context(locale="vi-VN", user_agent=HEADERS["User-Agent"])
         try:
@@ -421,6 +431,7 @@ def is_transient(error: Exception) -> bool:
 
 
 def check_http_status(status: int | None, url: str) -> None:
+    """Báo lỗi khi mã HTTP là bị chặn hoặc lỗi."""
     if status in page_checks.BLOCK_STATUS:
         raise BlockedError(f"HTTP {status} tại {url}")
     if status is None or status >= 400:
@@ -452,5 +463,6 @@ def looks_unrendered(data: bytes, final_url: str, adapter: AirlineAdapter) -> bo
 
 
 def _static_get(url: str) -> tuple[int, str, bytes, str]:
+    """Tải trang tĩnh bằng requests."""
     response = requests.get(url, headers=HEADERS, timeout=FETCH_TIMEOUT_S, allow_redirects=True)
     return response.status_code, response.url, response.content, response.headers.get("content-type", "")

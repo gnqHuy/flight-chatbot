@@ -41,12 +41,14 @@ QUESTION_STOPWORDS = set("toi co the lam the nao nhu gi khi neu duoc cua va cho 
 
 @dataclass
 class FaqItem:
+    """Một câu hỏi thường gặp và các dòng trả lời."""
     question: str                 # chữ câu hỏi (không "### ")
     lines: list[Line]             # dòng câu hỏi + câu trả lời
 
 
 @dataclass
 class FaqPage:
+    """Trang đã tách thành bài riêng, phần FAQ và phần sau FAQ."""
     own: list[Line]               # bài của trang (trước FAQ)
     heading: Line | None          # dòng "## Câu hỏi thường gặp"
     intro: list[Line]             # dòng giữa tiêu đề FAQ và câu hỏi đầu
@@ -66,6 +68,7 @@ class Placement:
 
 @dataclass
 class GroupResult:
+    """Kết quả xếp FAQ của một nhóm trang: dòng mới, nơi đặt từng câu, tiêu đề mới."""
     lines: dict[str, list[Line]]
     placements: list[Placement] = field(default_factory=list)
     titles: dict[str, str] = field(default_factory=dict)      # tiêu đề mới (trang mục lục nhận câu hỏi)
@@ -123,6 +126,7 @@ def split_page(lines: list[Line], faq_heading: str) -> FaqPage:
 
 def place_item(item: FaqItem, urls: list[str], split: dict[str, FaqPage], own_segments: dict[str, set[str]],
                common: set[str]) -> Placement:
+    """Chọn trang "nhà" cho một câu hỏi xuất hiện ở nhiều trang."""
     answer = segments(item.lines[1:])
     covered = next((url for url in sorted(split) if answer and answer <= own_segments[url]), None)
     if covered is not None:
@@ -158,6 +162,7 @@ def lost_segments(before: dict[str, list[Line]], after: dict[str, list[Line]], f
     trang hết câu hỏi). dropped_index: trang mục lục đã thay phần mục lục bằng câu hỏi (mục lục bỏ có chủ ý — không
     tính). Phải rỗng."""
     def union(pages: dict[str, list[Line]], skip_own: str | None) -> set[str]:
+        """Mọi đoạn câu của nhóm (trang được chỉ định chỉ tính phần FAQ)."""
         found: set[str] = set()
         for url, lines in pages.items():
             if url == skip_own:
@@ -168,6 +173,7 @@ def lost_segments(before: dict[str, list[Line]], after: dict[str, list[Line]], f
 
 
 def _is_question_or_heading(line: Line, faq_heading: str) -> bool:
+    """Dòng có phải câu hỏi "### …" hoặc tiêu đề FAQ không."""
     return line.text.startswith(ITEM_PREFIX) or _is_faq_heading(line, faq_heading)
 
 
@@ -203,10 +209,12 @@ def _assemble(page: FaqPage, items: list[FaqItem]) -> list[Line]:
 
 
 def _containment(answer: set[str], own: set[str]) -> float:
+    """Tỉ lệ đoạn câu trả lời có trong bài của trang."""
     return len(answer & own) / len(answer) if answer else 0.0
 
 
 def _title_overlap(question: str, url: str, page: FaqPage) -> float:
+    """Tỉ lệ từ của câu hỏi có trong tiêu đề / slug trang."""
     wanted = _question_words(question)
     title = next((line.text for line in page.own if line.kind == "h"), "")
     slug = url.rstrip("/").rsplit("/", 1)[-1].replace("-", " ")
@@ -214,13 +222,16 @@ def _title_overlap(question: str, url: str, page: FaqPage) -> float:
 
 
 def _question_words(text: str) -> set[str]:
+    """Từ nội dung (bỏ dấu, bỏ từ dừng) của câu."""
     words = re.findall(r"[a-z0-9]+", strip_accents(text.lower()))
     return {word for word in words if len(word) > 1 and word not in QUESTION_STOPWORDS}
 
 
 def _is_faq_heading(line: Line, faq_heading: str) -> bool:
+    """Dòng có phải tiêu đề mục câu hỏi thường gặp không."""
     return line.kind == "h" and line.text.lstrip("# ").strip().lower() == faq_heading
 
 
 def _level(line: Line) -> int:
+    """Cấp tiêu đề Markdown (số dấu #)."""
     return len(line.text) - len(line.text.lstrip("#"))

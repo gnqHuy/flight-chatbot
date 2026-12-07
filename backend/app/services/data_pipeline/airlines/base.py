@@ -32,6 +32,7 @@ class PromoItem:
 
 
 class AirlineAdapter:
+    """Lớp cơ sở chứa mọi logic riêng website của một hãng (URL, dọn HTML, khuyến mãi)."""
     code: str = ""
     host: str = ""                      # host chuẩn (URL lưu DB đều dùng host này)
     main_selectors: list[str] = []      # vùng nội dung chính, thử lần lượt (xem steps/extractor.pick_main)
@@ -45,12 +46,15 @@ class AirlineAdapter:
         return urlunsplit(("https", self.canonical_host(parts.netloc.lower()), path, "", ""))
 
     def canonical_host(self, host: str) -> str:
+        """Host chuẩn thay cho host bí danh của hãng."""
         return host
 
     def is_vietnamese_url(self, url: str) -> bool:
+        """URL có phải trang tiếng Việt không."""
         raise NotImplementedError
 
     def needs_browser(self, url: str) -> bool:
+        """Trang có cần mở bằng trình duyệt (nội dung dựng bằng JS) không."""
         return False
 
     def categorize(self, url: str, title: str) -> str | None:
@@ -62,6 +66,7 @@ class AirlineAdapter:
         """Dọn riêng website, chạy TRƯỚC bước dọn DOM chung (steps/extractor.py)."""
 
     def main_content(self, soup: BeautifulSoup) -> Tag:
+        """Vùng nội dung chính của trang, đã bỏ các khối dùng chung."""
         # import trong hàm: steps/extractor import airlines.registry (→ file này) → import ở đầu file sẽ vòng
         from app.services.data_pipeline.steps.extractor import pick_main
         main = pick_main(soup, self.main_selectors)
@@ -92,12 +97,15 @@ class AirlineAdapter:
         return ()
 
     def prefers_in_duplicates(self, url: str) -> bool:
+        """URL có phải bản được giữ khi trùng nội dung không."""
         return url_ends_with_any(url, self.duplicate_preferred)
 
     def image_only_exempt(self, url: str) -> bool:
+        """URL có được miễn đánh dấu IMAGE_ONLY không."""
         return url_ends_with_any(url, self.image_only_exceptions)
 
     def image_only_forced(self, url: str) -> bool:
+        """URL có bị ép đánh dấu IMAGE_ONLY không."""
         return url_ends_with_any(url, self.image_only_required)
 
     def page_notes(self, url: str) -> list[str]:
@@ -188,6 +196,7 @@ async def load_list_page(page, url: str) -> str:
 
 
 async def settle(page) -> None:
+    """Chờ trang tải xong mạng nền, quá giờ thì bỏ qua."""
     try:
         await page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
     except Exception:  # noqa: BLE001 — site có kết nối nền không bao giờ "idle"
@@ -195,6 +204,7 @@ async def settle(page) -> None:
 
 
 def block_heavy_resources(route):
+    """Chặn tải ảnh / font / media để mở trang nhanh hơn."""
     if route.request.resource_type in BLOCKED_RESOURCES:
         return route.abort()
     return route.continue_()

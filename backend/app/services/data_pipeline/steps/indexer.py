@@ -31,17 +31,21 @@ PROGRESS_EVERY_BATCHES = 20
 
 
 def today_int() -> int:
+    """Ngày hôm nay dạng số YYYYMMDD."""
     return int(now().strftime("%Y%m%d"))
 
 
 class Indexer:
+    """Bước index: embed chunk và nạp vào Qdrant (dense + sparse BM25)."""
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None):
+        """Nhận tham số lần chạy."""
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.categories = opts.force, opts.categories       # None = mọi category
         self.url_ids = opts.url_ids                                     # None = mọi URL
         self.stats = {"chunks": 0, "skipped_expired": 0, "pages": 0, "pruned_expired": 0}
 
     def run(self) -> dict:
+        """Xoá point hết hạn và point cũ của trang nạp lại, rồi nạp chunk còn hiệu lực."""
         client = get_client()
         ensure_collection(client)
         today = today_int()
@@ -73,6 +77,7 @@ class Indexer:
             client.delete(COLLECTION_NAME, points_selector=models.FilterSelector(filter=expired))
 
     def _chunks_to_index(self) -> list[KbChunk]:
+        """Các chunk cần index trong phạm vi lần chạy."""
         query = select(KbChunk).where(KbChunk.airline.in_(self.codes))
         if self.categories:
             query = query.where(KbChunk.category.in_(self.categories))
@@ -148,6 +153,7 @@ def _points(batch: list[KbChunk], avgdl: float) -> list[models.PointStruct]:
 
 
 def _delete_points_of_urls(client, url_ids: list[int]) -> None:
+    """Xoá mọi point Qdrant của các URL, theo lô."""
     for start in range(0, len(url_ids), DELETE_BATCH_URLS):
         url_filter = models.Filter(must=[models.FieldCondition(
             key="url_id", match=models.MatchAny(any=url_ids[start:start + DELETE_BATCH_URLS]))])

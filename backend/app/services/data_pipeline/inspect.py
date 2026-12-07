@@ -30,6 +30,7 @@ EVENTS_LIMIT = 50                  # số log gần nhất nhắc tới URL
 
 @dataclass
 class RawHtml:
+    """HTML gốc đã tải của một URL (có thể bị cắt)."""
     path: str | None
     html: str | None               # đã giải nén, cắt RAW_HTML_MAX_BYTES
     size: int                      # số byte thật của file (sau giải nén)
@@ -39,6 +40,7 @@ class RawHtml:
 
 @dataclass
 class UrlTrace:
+    """Toàn bộ dữ liệu của một URL qua các bước pipeline."""
     url_row: CrawlerUrl
     staging: CrawlerStaging | None
     raw: RawHtml
@@ -49,6 +51,7 @@ class UrlTrace:
 
 
 def trace_url(session: Session, url_id: int) -> UrlTrace | None:
+    """Gom dữ liệu của một URL: staging, HTML gốc, kết quả kiểm tra, chunk, khuyến mãi, log."""
     url_row = session.get(CrawlerUrl, url_id)
     if url_row is None:
         return None
@@ -62,6 +65,7 @@ def trace_url(session: Session, url_id: int) -> UrlTrace | None:
 
 
 def read_raw_html(path: str | None) -> RawHtml:
+    """Đọc HTML gốc đã nén, cắt bớt nếu quá dài."""
     if not path:
         return RawHtml(path=None, html=None, size=0, truncated=False)
     try:
@@ -88,6 +92,7 @@ LOST_LINE_MAX_SHARED = 0.5     # < 50% số từ của dòng gốc có trong k�
 
 @dataclass
 class PageReview:
+    """Kết quả kiểm tra lại trang đã format: vì sao NEEDS_REVIEW."""
     url: str
     status: str
     saved_issues: list | None        # validation.issues lưu trong DB
@@ -102,6 +107,7 @@ class PageReview:
 
 
 def review(staging: CrawlerStaging, url_row: CrawlerUrl) -> PageReview:
+    """Kiểm tra lại trang đã format bằng validate hiện tại và tìm dòng bị mất."""
     source, doc = staging.extracted_text or "", staging.formatted or {}
     sections = doc.get("sections", [])
     output = "\n".join(section["text"] for section in sections)
@@ -116,6 +122,7 @@ def review(staging: CrawlerStaging, url_row: CrawlerUrl) -> PageReview:
 
 
 def _lost_lines(source: str, output: str) -> list[str]:
+    """Các dòng nguồn mà phần lớn từ không còn trong kết quả format."""
     output_words = _words(output)
     lost = []
     for line in source.split("\n"):
@@ -126,4 +133,5 @@ def _lost_lines(source: str, output: str) -> list[str]:
 
 
 def _words(text: str) -> set[str]:
+    """Tập từ viết thường của văn bản."""
     return set(WORD.findall(text.lower()))

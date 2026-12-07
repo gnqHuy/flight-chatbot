@@ -79,6 +79,7 @@ class RunCancelled(Exception):
 
 @dataclass
 class _RunState:
+    """Trạng thái theo dõi của lần chạy trong tiến trình (bước hiện tại, đã huỷ chưa)."""
     stage: str | None = None
     cancelled: bool = False              # đã thấy cancel_requested = true → giữ luôn, không hỏi DB nữa
     last_check: float = 0.0              # time.monotonic() lần cuối đọc / ghi DB
@@ -134,6 +135,7 @@ def report_progress(run_id: str | None, stage: str, done: int, total: int | None
 
 
 def cancel_requested(run_id: str | None) -> bool:
+    """Admin đã yêu cầu huỷ lần chạy chưa (đọc DB thưa, nhớ khi đã huỷ)."""
     state = _state(run_id)
     if state is None:
         return False
@@ -144,6 +146,7 @@ def cancel_requested(run_id: str | None) -> bool:
 
 
 def raise_if_cancelled(run_id: str | None) -> None:
+    """Dừng bước đang chạy nếu admin đã yêu cầu huỷ."""
     if cancel_requested(run_id):
         raise RunCancelled("Đã huỷ theo yêu cầu")
 
@@ -155,6 +158,7 @@ def short_traceback(error: BaseException) -> str:
 
 
 def beat_run(run_id: str) -> None:
+    """Ghi heartbeat cho lần chạy."""
     with engine.begin() as conn:
         conn.execute(update(PipelineRun).where(PipelineRun.id == run_id).values(heartbeat_at=utc_now()))
 
@@ -165,18 +169,22 @@ class Heartbeat:
     """Gọi beat() ngay lúc start rồi mỗi HEARTBEAT_SECONDS ở thread nền; lỗi DB chỉ log cảnh báo (thử lại lần sau)."""
 
     def __init__(self, beat, interval: float = HEARTBEAT_SECONDS):
+        """Tạo luồng nền gọi hàm heartbeat theo chu kỳ."""
         self.beat, self.interval = beat, interval
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="pipeline-heartbeat", daemon=True)
 
     def start(self) -> None:
+        """Bắt đầu gửi heartbeat."""
         self._thread.start()
 
     def stop(self) -> None:
+        """Dừng gửi heartbeat."""
         self._stop.set()
         self._thread.join(timeout=self.interval)
 
     def _loop(self) -> None:
+        """Gọi heartbeat định kỳ cho đến khi dừng; lỗi DB thoáng qua chỉ cảnh báo."""
         while True:
             try:
                 self.beat()
@@ -192,11 +200,13 @@ class PipelineEventHandler(logging.Handler):
     """Ghi mỗi bản ghi log INFO+ thành 1 dòng pipeline_events (kèm bước đang chạy, traceback nếu có)."""
 
     def __init__(self, run_id: str):
+        """Handler log ghi vào pipeline_events của lần chạy."""
         super().__init__(level=logging.INFO)
         self.run_id = run_id
         self._warned = False
 
     def emit(self, record: logging.LogRecord) -> None:
+        """Ghi một dòng log vào pipeline_events; lỗi ghi không làm hỏng pipeline."""
         try:
             row = self._event_row(record)
             with engine.begin() as conn:
@@ -207,6 +217,7 @@ class PipelineEventHandler(logging.Handler):
                 monitor_logger.warning("Không ghi được pipeline_events cho run %s", self.run_id, exc_info=True)
 
     def _event_row(self, record: logging.LogRecord) -> dict:
+        """Dòng pipeline_events từ bản ghi log, kèm bước hiện tại và traceback rút gọn."""
         state = _states.get(self.run_id)
         data = None
         if record.exc_info and record.exc_info[1] is not None:
@@ -219,12 +230,14 @@ class PipelineEventHandler(logging.Handler):
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _state(run_id: str | None) -> _RunState | None:
+    """Trạng thái theo dõi của lần chạy, không có thì None."""
     if run_id is None:
         return None
     return _states.get(run_id)
 
 
 def _due(state: _RunState) -> bool:
+    """Đã đến lúc đọc / ghi DB lại chưa."""
     return time.monotonic() - state.last_check >= DB_CHECK_INTERVAL_SECONDS
 
 
@@ -243,6 +256,7 @@ def _write_progress(run_id: str, state: _RunState, progress: dict) -> None:
 
 
 def _read_cancel_flag(run_id: str) -> bool:
+    """Đọc cờ cancel_requested trong DB; lỗi thì coi như chưa huỷ."""
     try:
         with engine.connect() as conn:
             flag = conn.execute(sa_select(PipelineRun.cancel_requested).where(PipelineRun.id == run_id)).scalar()
@@ -262,6 +276,7 @@ class RunBusyError(Exception):
     """Đang có lần chạy QUEUED / RUNNING khác → không nhận thêm."""
 
     def __init__(self, active: PipelineRun):
+        """Ghi lại lần chạy đang chiếm hàng đợi."""
         super().__init__(f"Đang có lần chạy {active.id} ({active.status}) — đợi xong hoặc huỷ trước")
         self.active_id, self.active_status = active.id, active.status
 
@@ -393,16 +408,19 @@ def options_from_params(params: dict) -> PipelineOptions:
 
 
 def _params_json(params: RunParams) -> dict:
+    """Tham số lần chạy dạng dict để lưu DB."""
     return asdict(params)
 
 
 def _pipeline_type(params: RunParams) -> str:
+    """Loại pipeline: promo hoặc kb_build."""
     return "promo" if params.kind == "promo" else "kb_build"
 
 
 # ── worker sống / chết ───────────────────────────────────────────────────────────────────────────────────────
 
 def latest_worker(session: Session) -> PipelineWorker | None:
+    """Worker có heartbeat gần nhất."""
     return session.exec(select(PipelineWorker).order_by(PipelineWorker.heartbeat_at.desc()).limit(1)).first()
 
 # ════ Worker chạy nền ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -413,7 +431,9 @@ POLL_SECONDS = 5                 # hàng đợi trống → ngủ bấy nhiêu g
 
 
 class Worker:
+    """Tiến trình nền lấy lần chạy khỏi hàng đợi pipeline_runs và chạy lần lượt."""
     def __init__(self, poll_seconds: float = POLL_SECONDS):
+        """Khởi tạo worker với id "<máy>:<pid>" và heartbeat."""
         self.poll_seconds = poll_seconds
         self.worker_id = f"{socket.gethostname()}:{os.getpid()}"
         self.current_run_id: str | None = None
@@ -463,6 +483,7 @@ class Worker:
 
     @staticmethod
     def _execute(session: Session, run_id: str, params: dict) -> str:
+        """Chạy một lần chạy: luồng khuyến mãi hoặc danh sách bước."""
         # import trong hàm: pipeline (và mọi bước) import runs → import pipeline ở đầu file sẽ vòng
         from app.services.data_pipeline import pipeline
         opts = options_from_params(params)
@@ -474,6 +495,7 @@ class Worker:
         return result.status
 
     def _fail_stale_runs(self) -> None:
+        """Đánh dấu failed các lần chạy mất heartbeat."""
         with Session(engine) as session:
             stale = fail_stale_runs(session)
         if stale:
@@ -482,11 +504,13 @@ class Worker:
     # ── nhịp sống worker (pipeline_workers) ──────────────────────────────────────────────────────────────────
 
     def _register(self) -> None:
+        """Ghi worker vào bảng pipeline_workers."""
         with Session(engine) as session:
             session.merge(PipelineWorker(id=self.worker_id))
             session.commit()
 
     def _beat(self) -> None:
+        """Ghi heartbeat của worker và của lần chạy đang làm."""
         with engine.begin() as conn:
             conn.execute(update(PipelineWorker).where(PipelineWorker.id == self.worker_id)
                          .values(heartbeat_at=utc_now(), current_run_id=self.current_run_id))
@@ -497,6 +521,7 @@ class Worker:
                              .values(heartbeat_at=utc_now()))
 
     def _unregister(self) -> None:
+        """Ghi thời điểm worker dừng."""
         try:
             with engine.begin() as conn:
                 conn.execute(update(PipelineWorker).where(PipelineWorker.id == self.worker_id)

@@ -8,10 +8,12 @@ SUPPORTED = tuple(ADAPTERS)
 
 
 class UnsupportedAirline(ValueError):
+    """Hãng chưa có adapter trong pipeline."""
     pass
 
 
 def get_adapter(code: str) -> AirlineAdapter:
+    """Adapter của hãng theo mã; chưa hỗ trợ → UnsupportedAirline."""
     adapter = ADAPTERS.get((code or "").upper())
     if adapter is None:
         raise UnsupportedAirline(f"Pipeline chưa hỗ trợ hãng '{code}' (chỉ có adapter cho {', '.join(SUPPORTED)})")

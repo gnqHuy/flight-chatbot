@@ -35,11 +35,13 @@ if TYPE_CHECKING:                                   # chỉ để gợi ý kiể
     from app.services.data_pipeline.runs import RunParams
 
 def raw_path(code: str, url: str, ext: str) -> str:
+    """Đường dẫn file .gz lưu HTML gốc của URL."""
     h = hashlib.sha1(url.encode("utf-8")).hexdigest()[:20]
     return os.path.join(KB_DIR, "raw", code, f"{h}.{ext}.gz")
 
 
 def read_raw(path: str) -> bytes:
+    """Đọc file gốc đã nén."""
     with gzip.open(path, "rb") as f:
         return f.read()
 
@@ -78,6 +80,7 @@ def write_image_list(code: str, url: str, images: list[dict]) -> None:
 
 
 def _write_bytes(path: str, data: bytes) -> None:
+    """Ghi file an toàn qua file tạm rồi đổi tên."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "wb") as file:
         file.write(data)
@@ -90,11 +93,13 @@ EXCLUDED_CATEGORY = "exclude"                                     # URL loại n
 
 
 class UnknownAirlineError(ValueError):
+    """Mã hãng không có trong bảng airlines."""
     pass
 
 
 @dataclass
 class AddUrlsResult:
+    """Kết quả thêm URL: số thêm, số bỏ qua, id các URL mới."""
     added: int = 0
     skipped: int = 0                                  # URL đã có trong crawler_urls
     ids: list[int] = field(default_factory=list)      # id các URL vừa thêm
@@ -152,6 +157,7 @@ def require_kb_titles(rows: list, step: str) -> None:
 
 
 def _first_heading(text: str) -> str | None:
+    """Tiêu đề "# …" đầu tiên trong văn bản nhập tay."""
     for line in text.splitlines():
         if line.startswith("# "):
             return line[2:].strip() or None
@@ -186,4 +192,5 @@ def approve_review_params(url_row: CrawlerUrl) -> "RunParams":
 
 
 def _kind_of(url: str) -> str:
+    """Loại URL: tài liệu PDF hay trang web."""
     return "document" if url.lower().split("?")[0].endswith(".pdf") else "page"

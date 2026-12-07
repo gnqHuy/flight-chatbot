@@ -12,6 +12,7 @@ import sys
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Điểm vào CLI: chạy worker lấy các lần chạy admin xếp hàng."""
     parser = argparse.ArgumentParser(prog="python -m app.services.data_pipeline",
                                      description="Worker chạy các lần chạy pipeline admin xếp hàng")
     parser.add_argument("command", choices=["worker"])

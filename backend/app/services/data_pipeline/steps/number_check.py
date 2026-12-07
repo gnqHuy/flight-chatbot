@@ -42,11 +42,13 @@ THOUSANDS = re.compile(r"^\d{1,3}(?:[.,]\d{3})+$")
 
 @dataclass
 class NumberDiff:
+    """Số thừa / số thiếu giữa văn bản nguồn và kết quả format."""
     extra: dict[str, list[str]] = field(default_factory=dict)    # số thừa → các section (path) chứa nó
     missing: dict[str, str] = field(default_factory=dict)        # số thiếu → 1 dòng extract chứa nó
 
     @property
     def ok(self) -> bool:
+        """Không có số thừa hay thiếu."""
         return not self.extra and not self.missing
 
 
@@ -59,6 +61,7 @@ def numbers(text: str, keep_markers: bool = False) -> set[str]:
 
 
 def line_numbers(line: str, keep_markers: bool = False) -> set[str]:
+    """Các số liệu đã chuẩn hoá trong một dòng (bỏ số thứ tự, tên file ảnh, URL)."""
     if SKIPPED_LINE.search(line) or IMAGE_FILE_LINE.match(line):
         return set()
     line = IMAGE_FILE_NAME.sub(" ", line)
@@ -83,6 +86,7 @@ def line_numbers(line: str, keep_markers: bool = False) -> set[str]:
 
 
 def normalize_number(raw: str) -> str:
+    """Chuẩn hoá số: bỏ dấu ngăn cách nghìn, thập phân dùng dấu chấm."""
     if THOUSANDS.match(raw):
         return str(int(re.sub(r"[.,]", "", raw)))
     if re.fullmatch(r"\d+[.,]\d+", raw):                   # thập phân: "2,00", "1.5"
@@ -117,6 +121,7 @@ def compare(source: str, doc: dict, title: str = "") -> NumberDiff:
 
 
 def _line_with(source: str, value: str) -> str:
+    """Dòng nguồn đầu tiên chứa số liệu."""
     for line in source.splitlines():
         if value in line_numbers(line):
             return line.strip()[:160]
@@ -124,8 +129,10 @@ def _line_with(source: str, value: str) -> str:
 
 
 def _dmy(match: re.Match) -> str:
+    """Ngày dd/mm/yyyy thành dạng chuẩn để so."""
     return f"ngày:{match.group(3)}-{int(match.group(2)):02d}-{int(match.group(1)):02d}"
 
 
 def _iso(match: re.Match) -> str:
+    """Ngày YYYY-MM-DD thành dạng chuẩn để so."""
     return f"ngày:{match.group(1)}-{match.group(2)}-{match.group(3)}"

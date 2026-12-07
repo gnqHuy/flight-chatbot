@@ -44,6 +44,7 @@ __all__ = ["STAGES", "PROMO_STAGES", "PipelineOptions", "RunResult", "run_stage_
 
 @dataclass
 class RunResult:
+    """Kết quả một lần chạy: trạng thái và thống kê từng bước."""
     run_id: str
     status: str            # RunStatus: completed | failed | cancelled | interrupted
     stats: dict            # bước → thống kê của bước (+ "promo" khi chạy luồng khuyến mãi)
@@ -136,6 +137,7 @@ def refuse_v2_page_chunking(stages: list[str], opts: PipelineOptions) -> None:
 
 
 def _get_run(session: Session, run_id: str) -> PipelineRun:
+    """Lấy lần chạy theo id hoặc báo lỗi."""
     run = session.get(PipelineRun, run_id)
     if run is None:
         raise ValueError(f"không có pipeline_runs.id = {run_id}")
@@ -143,11 +145,13 @@ def _get_run(session: Session, run_id: str) -> PipelineRun:
 
 
 def _prepare_promotions(session: Session, opts: PipelineOptions) -> "promo_flow.PromoRun":
+    """Tìm khuyến mãi trên trang danh sách và đồng bộ URL trước các bước."""
     logger.info("━━━ PROMO: TÌM KHUYẾN MÃI TRÊN TRANG DANH SÁCH ━━━")
     return promo_flow.prepare(session, opts)
 
 
 def _run_stage(stage: str, session: Session, opts: PipelineOptions, run_id: str) -> dict:
+    """Chạy một bước pipeline và trả thống kê của bước."""
     # import trong hàm: chạy 1 bước không phải nạp thư viện của bước khác (LLM, Qdrant, Playwright…)
     if stage == "import":
         from app.services.data_pipeline.steps.importer import import_categories

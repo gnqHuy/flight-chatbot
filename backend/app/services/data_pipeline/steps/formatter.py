@@ -103,8 +103,10 @@ PAGE_USAGE: contextvars.ContextVar[list | None] = contextvars.ContextVar("page_u
 
 
 class Formatter:
+    """Bước format: gọi LLM chuyển văn bản đã extract thành các mục có cấu trúc."""
     def __init__(self, session: Session, opts: PipelineOptions, run_id: str | None = None,
                  llm_call: LlmCall | None = None):
+        """Nhận tham số lần chạy và hàm gọi LLM."""
         self.session, self.run_id, self.codes = session, run_id, opts.airlines
         self.force, self.categories = opts.force, opts.categories   # None = mọi category
         self.url_ids = opts.url_ids                                                          # None = mọi URL
@@ -112,6 +114,7 @@ class Formatter:
         self.stats = {"formatted": 0, "needs_review": 0, "llm_empty": 0, "error": 0, "tokens": 0}
 
     async def run(self) -> dict:
+        """Format song song các trang cần LLM, báo tiến độ và dừng khi có yêu cầu huỷ."""
         todo = self._pages_to_format()
         storage.require_kb_titles(todo, "format")             # trước khi gọi LLM
         logger.info("[format] %d trang cần LLM (model %s, %d luồng)", len(todo), FORMAT_MODEL, FORMAT_CONCURRENCY)
@@ -119,6 +122,7 @@ class Formatter:
         started, done = time.monotonic(), 0
 
         async def format_and_save(staging: CrawlerStaging, url_row: CrawlerUrl):
+            """Format một trang trong giới hạn song song và lưu kết quả."""
             nonlocal done
             async with limit:
                 # huỷ: trang chưa bắt đầu thì bỏ qua (vẫn EXTRACTED, lần sau format tiếp); trang đang gọi LLM thì xong nốt
@@ -161,6 +165,7 @@ class Formatter:
         return rows
 
     def _wanted(self, url_row: CrawlerUrl) -> bool:
+        """Trang có thuộc phạm vi lần chạy và đang bật không."""
         # URL đã tắt (bỏ khỏi kho) vẫn còn staging EXTRACTED từ lần extract trước → không format (D2 chạy toàn bộ
         # 27/11/2026: fare-VN-Others-pre, skyjoy-passport chưa có tiêu đề kho → MissingKbTitle dừng cả bước)
         if not url_row.is_active:
@@ -174,6 +179,7 @@ class Formatter:
     # ── gọi LLM ───────────────────────────────────────────────────────────────────────────────────────────────
 
     async def _format_page(self, staging: CrawlerStaging, url_row: CrawlerUrl) -> tuple[dict, int]:
+        """Format một trang; kết quả quá ngắn thì chia nhỏ hơn và format lại."""
         is_promo = url_row.category == "promotion"
         system = SYSTEM_PROMPT + (PROMO_EXTRA if is_promo else "")
         head = _page_header(url_row, staging.title or "")
@@ -236,6 +242,7 @@ class Formatter:
 
     def _save(self, staging: CrawlerStaging, url_row: CrawlerUrl, doc: dict | None, tokens: int,
               error: str | None) -> None:
+        """Lưu kết quả format hoặc lỗi vào staging."""
         now = datetime.now(timezone.utc)
         if error:
             staging.status, staging.error_stage = "ERROR", "format"
@@ -250,6 +257,7 @@ class Formatter:
         self.session.commit()
 
     def _save_doc(self, staging: CrawlerStaging, doc: dict, tokens: int, now: datetime) -> None:
+        """Kiểm tra kết quả format và lưu với trạng thái FORMATTED / NEEDS_REVIEW / SKIPPED."""
         source = staging.extracted_text or ""
         validation = validate(source, doc, staging.title or "")
         empty = not doc.get("is_substantive", True) or not doc.get("sections")
@@ -290,6 +298,7 @@ def openai_call(model: str | None = None, usage_log: list | None = None) -> LlmC
     chains: dict = {}                              # 1 chain structured output cho mỗi schema, tạo 1 lần
 
     async def call(schema: type[BaseModel], system: str, user: str) -> tuple[BaseModel, int]:
+        """Gọi LLM với structured output, trả object đã parse và số token."""
         if schema not in chains:
             chains[schema] = llm.with_structured_output(schema, method="json_schema", include_raw=True)
         result = await chains[schema].ainvoke([("system", system), ("user", user)])
@@ -364,6 +373,7 @@ def enforce_faq(doc: dict, source: str) -> dict:
 
 
 def _question_key(text: str) -> str:
+    """Câu hỏi đã chuẩn hoá để so khớp."""
     return re.sub(r"[\W_]+", " ", text.lower()).strip()
 
 
@@ -425,6 +435,7 @@ def split_for_format(text: str, limit: int = FORMAT_PART_CHARS) -> list[str]:
 
 
 def _missing_note(part: str, missing_lines: list[str] | None) -> str:
+    """Lời nhắc thêm vào prompt khi lần gọi trước bỏ sót số liệu."""
     lines = [line for line in (missing_lines or []) if line and line in part][:MISSING_HINT_LINES]
     if not lines:
         return ""
@@ -490,6 +501,7 @@ def _open_headings(text: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Heading:
+    """Một tiêu đề nhận ra trong văn bản: kiểu đánh số, cấp, chữ."""
     kind: str        # md | legal | roman | decimal | nodot
     depth: int       # md: số "#"; legal: Phần 1 < Chương 2 < Mục 3 < Điều 4; decimal: số cấp ("4.1." = 2); khác: 1
     text: str        # tiêu đề (bỏ "#", cắt HEADING_MAX_CHARS)
@@ -614,6 +626,7 @@ def _level_of(part: str, levels: dict[str, tuple[str, int]]) -> tuple[str, int] 
 
 
 def _heading_key(text: str) -> str:
+    """Tiêu đề đã chuẩn hoá để so khớp."""
     return " ".join(MARKDOWN_IN_PATH.sub("", text).lower().split())[:HEADING_KEY_CHARS]
 
 
@@ -673,4 +686,5 @@ def _continues_no_dot(seen: str, line: str) -> bool:
 
 
 def _sections_length(doc: dict) -> int:
+    """Tổng độ dài chữ của các mục."""
     return sum(len(section["text"]) for section in doc.get("sections", []))

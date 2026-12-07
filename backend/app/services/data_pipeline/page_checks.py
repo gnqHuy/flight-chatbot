@@ -25,11 +25,13 @@ BLOCK_STATUS = (403, 429)
 
 @dataclass
 class PageStatus:
+    """Kết quả kiểm tra trang tải về: ok, soft404, rỗng hoặc lỗi."""
     status: str                     # ok | soft404 | empty | error
     reason: str = ""
 
 
 def is_blocked(http_status: int, title: str, text: str) -> bool:
+    """Trang có bị website chặn (mã chặn hoặc trang chặn ngắn) không."""
     if http_status in BLOCK_STATUS:
         return True
     return len(text) < BLOCK_MAX_CHARS and bool(BLOCK_TEXT.search(f"{title}\n{text}"))

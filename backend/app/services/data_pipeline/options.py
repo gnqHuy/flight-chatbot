@@ -12,6 +12,7 @@ DEFAULT_AIRLINES = ("VN", "VJ")            # hãng có adapter (airlines/registr
 
 @dataclass
 class PipelineOptions:
+    """Tham số của một lần chạy các bước pipeline."""
     airlines: list[str] = field(default_factory=lambda: list(DEFAULT_AIRLINES))
     # Lọc category. None mang nghĩa RIÊNG từng bước (giữ như cũ):
     #   fetch → PIPELINE_CATEGORIES;  extract / format / chunk / index → không lọc (gồm cả promotion).
@@ -27,6 +28,7 @@ class PipelineOptions:
     refresh: bool = False
 
     def __post_init__(self):
+        """Chuẩn hoá mã hãng viết hoa, đổi danh sách lọc thành set."""
         self.airlines = [c.upper() for c in self.airlines]
         if self.categories is not None:
             self.categories = set(self.categories)

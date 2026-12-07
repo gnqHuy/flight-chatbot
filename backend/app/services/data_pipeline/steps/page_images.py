@@ -33,12 +33,14 @@ class ImageBlocked(RuntimeError):
     """Máy chủ ảnh trả 403 / 429."""
 
     def __init__(self, src: str, status: int):
+        """Giữ URL ảnh bị chặn."""
         super().__init__(f"HTTP {status} khi tải ảnh {src}")
         self.src = src
 
 
 @dataclass
 class SavedImage:
+    """Ảnh nội dung đã lưu của trang."""
     src: str
     file: str                        # đường dẫn tương đối như html_path
     alt: str
@@ -47,6 +49,7 @@ class SavedImage:
 
 
 def wants_images(text_len: int, previous_skip_reason: str | None) -> bool:
+    """Có cần tải ảnh của trang (trang ít chữ hoặc trước đó là IMAGE_ONLY) không."""
     return text_len < IMAGE_TEXT_LIMIT or previous_skip_reason == "IMAGE_ONLY"
 
 
@@ -75,6 +78,7 @@ def download_image(image: ContentImage) -> SavedImage | None:
 
 
 def save_image(image: ContentImage, data: bytes) -> SavedImage | None:
+    """Lưu ảnh nếu mở được và đủ lớn, tên file là hash nội dung."""
     try:
         with Image.open(io.BytesIO(data)) as opened:
             width, height, extension = opened.width, opened.height, EXTENSIONS.get(opened.format)
@@ -86,4 +90,5 @@ def save_image(image: ContentImage, data: bytes) -> SavedImage | None:
 
 
 def as_dicts(images: list[SavedImage]) -> list[dict]:
+    """Danh sách ảnh dạng dict để ghi file JSON."""
     return [asdict(image) for image in images]

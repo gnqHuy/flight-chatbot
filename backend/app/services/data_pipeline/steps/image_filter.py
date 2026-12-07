@@ -37,6 +37,7 @@ Không chắc → HỮU ÍCH. Chỉ trả lời đúng một trong hai: HỮU Í
 
 @dataclass
 class FilterResult:
+    """Kết quả lọc một ảnh: hữu ích hay không, kèm token."""
     label: str                       # HỮU ÍCH | KHÔNG
     tokens_in: int = 0               # 0 khi lấy cache
     tokens_out: int = 0
@@ -89,6 +90,7 @@ def request_options(model: str, max_tokens: int = FILTER_MAX_TOKENS) -> dict:
 
 
 def _tesseract(file: str) -> str:
+    """Chữ đọc được từ ảnh bằng Tesseract."""
     # import trong hàm: PyMuPDF / PIL chỉ cần khi OCR
     import pymupdf
     from PIL import Image
@@ -107,4 +109,5 @@ def _tesseract(file: str) -> str:
 
 
 def _cache(file: str, folder: str, suffix: str) -> Path:
+    """Đường dẫn file cache kết quả của ảnh."""
     return Path(KB_DIR) / "raw" / folder / f"{Path(file).stem}.{suffix}"
