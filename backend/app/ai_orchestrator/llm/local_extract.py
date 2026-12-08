@@ -21,6 +21,7 @@ import httpx
 
 from app.ai_orchestrator.graph.prompts.extract_prompt import EXTRACT_PROMPT_FT
 from app.core.config import EXTRACT_PROVIDER, LLAMACPP_TIMEOUT, LLAMACPP_URL
+from app.core.enums import AnalysisCriteria, ChatIntent
 from app.schemas.chat_state import ExtractedEntities
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,15 @@ ZERO_ALLOWED = frozenset({"start_hour"})     # 0h là giờ hợp lệ; trườn
 # model đôi khi bịa trường không có trong schema (vd need_baggage) — ExtractedEntities extra="forbid" → cả output
 # sai schema → cả lượt rơi sang OpenAI. Bỏ riêng trường đó (log info), giữ phần còn lại
 ENTITY_FIELDS = frozenset(ExtractedEntities.model_fields)
+# Câu "so sánh <phí đổi vé / khuyến mãi> của VN và VJ": model ft-v4 chọn analyze_flights + tự đặt tiêu chí ngoài enum
+# ("FEE", "PROMO" — mô phỏng người dùng 07/12/2026, 4/4 lượt, có dấu lẫn không dấu) → sai schema → cả lượt rơi sang
+# OpenAI (OpenAI cũng chọn analyze_flights → form chọn chuyến, sai ý khách). Tiêu chí lạ cho biết khách hỏi chính
+# sách / khuyến mãi của hãng, không phải so sánh chuyến → đổi intent (giữ compare_airlines: node policy / promo đọc
+# hãng từ trường này). Tiêu chí lạ không thuộc 2 nhóm dưới → chỉ bỏ giá trị đó.
+VALID_CRITERIA = frozenset(criteria.value for criteria in AnalysisCriteria)
+PROMO_CRITERIA = frozenset({"PROMO", "PROMOTION", "PROMOTIONS", "DISCOUNT", "DEAL", "DEALS", "VOUCHER"})
+POLICY_CRITERIA = frozenset({"FEE", "FEES", "POLICY", "POLICIES", "REFUND", "CHANGE", "CHANGE_FEE", "CANCELLATION",
+                             "RULE", "RULES", "REGULATION", "CONDITION", "CONDITIONS"})
 # lỗi kết nối (server tắt) → bỏ qua model local trong khoảng này: trên Windows connect tới cổng đóng mất ~2 s,
 # không bắt mọi lượt chat chờ thêm 2 s rồi mới fallback. Hết khoảng → lượt kế tiếp thử lại 1 lần.
 DOWN_SECONDS = 60
@@ -117,7 +127,8 @@ async def extract_local(user_content: str) -> dict:
 
 def sanitize(output: dict) -> dict:
     """Bỏ trong entities của mỗi task: khoá không có trong schema (ENTITY_FIELDS, log info), các khoá False / None /
-    "" / [] và số 0 (trừ start_hour) — prompt FT chỉ ghi trường có giá trị. Trả dict mới; cấu trúc lạ (không phải
+    "" / [] và số 0 (trừ start_hour) — prompt FT chỉ ghi trường có giá trị; analyze_flights có tiêu chí ngoài enum
+    → đổi intent / bỏ giá trị lạ (_fix_unknown_criteria). Trả dict mới; cấu trúc lạ (không phải
     dict / list) giữ nguyên để validate báo lỗi."""
     if not isinstance(output, dict) or not isinstance(output.get("tasks"), list):
         return output
@@ -204,7 +215,38 @@ def _sanitize_task(task):
             logger.info("Bỏ entity ngoài schema của model extract local: %s=%r", key, value)
         elif not _is_empty(key, value):
             entities[key] = value
-    return {**task, "entities": entities}
+    return _fix_unknown_criteria({**task, "entities": entities})
+
+
+def _fix_unknown_criteria(task: dict) -> dict:
+    """analyze_flights có tiêu chí ngoài enum: tiêu chí chính sách / khuyến mãi → đổi intent; còn lại → bỏ giá trị lạ.
+    Khách nêu số hiệu chuyến (compare_flights) → vẫn là so sánh chuyến, chỉ bỏ giá trị lạ."""
+    entities = task["entities"]
+    criteria = entities.get("analysis_criteria")
+    if task.get("intent") != ChatIntent.ANALYZE_FLIGHTS.value or not isinstance(criteria, list):
+        return task
+    known = [str(value).upper() for value in criteria if str(value).upper() in VALID_CRITERIA]
+    unknown = {str(value).upper() for value in criteria} - VALID_CRITERIA
+    if not unknown:
+        return task
+    new_intent = None if entities.get("compare_flights") else _intent_for_criteria(unknown)
+    fixed_entities = {key: value for key, value in entities.items() if key != "analysis_criteria"}
+    if new_intent is None:
+        logger.info("Bỏ tiêu chí so sánh ngoài schema của model extract local: %s", sorted(unknown))
+        if known:
+            fixed_entities["analysis_criteria"] = known
+        return {**task, "entities": fixed_entities}
+    logger.info("Model extract local: analyze_flights với tiêu chí %s → đổi thành %s", sorted(unknown), new_intent)
+    return {**task, "intent": new_intent, "entities": fixed_entities}
+
+
+def _intent_for_criteria(unknown: set[str]) -> str | None:
+    """Intent đúng cho câu "so sánh <tiêu chí lạ> giữa các hãng"; None = không đoán được."""
+    if unknown & PROMO_CRITERIA:
+        return ChatIntent.PROMO_SEARCH.value
+    if unknown & POLICY_CRITERIA:
+        return ChatIntent.POLICY_QUESTION.value
+    return None
 
 
 def _is_empty(key: str, value) -> bool:

@@ -22,6 +22,7 @@ DEPARTURE_IN_PAST = "Ngày đi (departure_date) nằm trong quá khứ."
 RETURN_IN_PAST = "Ngày về (return_date) nằm trong quá khứ."
 RETURN_BEFORE_DEPARTURE = "Ngày về không được phép diễn ra trước ngày đi."
 BAD_DATE_FORMAT = "Định dạng ngày tháng không hợp lệ (phải là YYYY-MM-DD)."
+SAME_PLACE_PREFIX = "Điểm đi và điểm đến trùng nhau: "      # + mã IATA + "."
 
 
 def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]:
@@ -54,6 +55,14 @@ def validate_flight_params(search_filters: dict) -> Tuple[bool, List[str], Dict]
     if missing_fields:
         missing_str = ", ".join(missing_fields)
         raw_errors.append(f"{MISSING_INFO_PREFIX}{missing_str}.")
+
+    # Điểm đi trùng điểm đến: trước đây vẫn gọi Duffel → 422 "destination must be different from the origin" → node
+    # báo "Lỗi kết nối hệ thống" (mô phỏng người dùng 07/12/2026: khách đổi điểm đến trùng điểm đi; model hiểu
+    # "noi bai - tp.hcm" thành SGN → SGN). Không biết trường nào sai → xoá điểm đến để form hỏi lại, câu mẫu nhắc
+    # khách gõ lại cả chặng nếu điểm đi chưa đúng.
+    if origin and destination and origin.upper() == destination.upper():
+        raw_errors.append(f"{SAME_PLACE_PREFIX}{origin.upper()}.")
+        state_updates["destination"] = "CLEAR"
 
     # 2. Logic hành khách
     total_passengers = adults + children + infants

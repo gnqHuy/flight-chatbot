@@ -1,0 +1,15 @@
+# Chỉ cần app/, run_dev.py, requirements*.txt để build. Mọi thứ khác: dữ liệu (mount lúc chạy), môi trường Windows,
+# bí mật — KHÔNG được vào image.
+.env
+.env.*
+venv/
+**/__pycache__/
+*.pyc
+data/
+kb_data/
+crawler_logs/
+tests/
+scripts/
+.pytest_cache/
+.ruff_cache/
+*.log

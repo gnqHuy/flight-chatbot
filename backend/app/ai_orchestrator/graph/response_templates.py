@@ -53,6 +53,10 @@ ANALYSIS_INTRO = "Dạ, mình so sánh các chuyến như sau:"
 AGE_FORM_SENTENCE = ("Bạn cho mình biết tuổi từng bé để tính đúng giá vé nhé "
                      "(dưới 2 tuổi là em bé, 2–11 tuổi là trẻ em).")
 SELECT_FORM_SENTENCE = "Bạn tick chọn các chuyến muốn so sánh trên danh sách giúp mình nhé."
+# điểm đi = điểm đến (validators.SAME_PLACE_PREFIX): validator đã xoá điểm đến → form chọn lại điểm đến đi kèm;
+# điểm đi có thể chính là chỗ sai (model hiểu nhầm chặng) → nhắc khách gõ lại cả chặng
+SAME_PLACE_SENTENCE = ("Dạ, điểm đi và điểm đến đang cùng là {place} nên mình chưa tìm vé được. Nếu điểm đi chưa "
+                       "đúng, bạn nhắn lại cả chặng (ví dụ \"Hà Nội đi TP.HCM\") giúp mình nhé.")
 
 # ── loại phần trong node_results ──
 KIND_LLM = "llm"
@@ -142,7 +146,7 @@ def classify_part(part: str) -> str:
         return KIND_IGNORE
     if part.startswith(PROMO_HINT_TAG):
         return KIND_PROMO_PANEL
-    if part.startswith(validators.UNSUPPORTED_AIRLINE_PREFIX):
+    if part.startswith((validators.UNSUPPORTED_AIRLINE_PREFIX, validators.SAME_PLACE_PREFIX)):
         return KIND_FIXED
     if part.startswith(validators.MISSING_INFO_PREFIX) or part in FORM_COVERED_ERRORS:
         return KIND_FORM_COVERED
@@ -184,6 +188,9 @@ def _fixed_sentence(part: str) -> str:
     """Câu mẫu cho một thẻ lỗi / thông báo cố định."""
     if part.startswith(validators.UNSUPPORTED_AIRLINE_PREFIX):
         return UNSUPPORTED_AIRLINE_SENTENCE
+    if part.startswith(validators.SAME_PLACE_PREFIX):
+        iata = part[len(validators.SAME_PLACE_PREFIX):].rstrip(".")
+        return SAME_PLACE_SENTENCE.format(place=_place(iata))
     return FIXED_SENTENCES[part]
 
 

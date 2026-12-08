@@ -33,6 +33,139 @@ services:
       - ./qdrant_data:/qdrant/storage
     restart: always
 
+  # ── Ứng dụng (profile "app") ───────────────────────────────────────────────────────────────────────────────
+  # `docker compose up -d` (không profile) vẫn CHỈ bật postgres / redis / qdrant như trước.
+  # Bật cả ứng dụng:   docker compose --profile app up -d --build
+  # Trong mạng compose các service gọi nhau bằng TÊN (postgres, redis, qdrant, llama, backend); trình duyệt trên
+  # Windows gọi qua cổng publish ở localhost.
+
+  # Model extract_intent (Qwen3.5-2B finetune, GGUF) trên GPU — thay cho scripts/maintenance/start_llama_server.sh.
+  # Tham số như script: -ngl 99 (mọi lớp lên GPU), -c 2048, -np 1 (1 slot), -lv 1 (log ít).
+  # Cổng 8080 trùng llama-server chạy thẳng trên Windows → tắt bản đó trước khi bật service này.
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    container_name: flight_chatbot_llama
+    profiles: ["app"]
+    command:
+      - "-m"
+      - "/models/${EXTRACT_GGUF_FILE:-qwen35-2b-extract-v4.Q4_K_M.gguf}"
+      - "-ngl"
+      - "99"
+      - "-c"
+      - "2048"
+      - "-np"
+      - "1"
+      - "-lv"
+      - "1"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+    volumes:
+      - ../models:/models:ro          # <thư mục khoá luận>/models — cạnh project_3.1
+    ports:
+      - "8080:8080"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]   # 503 khi đang nạp model
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # Backend FastAPI. Embedding chạy CPU (EMBED_DEVICE=cpu trong backend/.env), reranker dùng GPU → cần cấp GPU.
+  # backend/.env cung cấp khoá API / model / tham số RAG; khối environment ghi đè các địa chỉ "localhost" của .env
+  # (dùng khi chạy bằng venv) thành tên service.
+  backend:
+    build:
+      context: ./backend
+      target: api
+    image: flight_chatbot_backend:latest
+    container_name: flight_chatbot_backend
+    profiles: ["app"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@postgres:5432/flight_chatbot
+      CHECKPOINT_DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@postgres:5432/flight_chatbot
+      REDIS_HOST: redis
+      QDRANT_URL: http://qdrant:6333
+      LLAMACPP_URL: http://llama:8080
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      # data/eval (admin ghi golden_feedback.json), data/kb (KB_DIR) — đường dẫn tương đối lưu trong DB giữ đúng
+      - ./backend/data:/app/data
+      # model embedding + rerank đã tải (HF_HUB_OFFLINE=1 → không tải lại); máy khác đặt HF_CACHE_DIR trong .env gốc
+      - ${HF_CACHE_DIR:-~/.cache/huggingface}:/root/.cache/huggingface
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_started
+      qdrant:
+        condition: service_started
+      llama:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # Frontend Next.js bản production. NEXT_PUBLIC_API_URL nhúng lúc BUILD, trình duyệt gọi → để localhost.
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    image: flight_chatbot_frontend:latest
+    container_name: flight_chatbot_frontend
+    profiles: ["app"]
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Worker pipeline kho tri thức — profile RIÊNG, không bật theo "app": chạy pipeline trên DB thật chỉ khi chủ
+  # động gọi (CLAUDE.md "An toàn dữ liệu"):  docker compose --profile pipeline up -d worker
+  worker:
+    build:
+      context: ./backend
+      target: worker
+    image: flight_chatbot_worker:latest
+    container_name: flight_chatbot_worker
+    profiles: ["pipeline"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@postgres:5432/flight_chatbot
+      CHECKPOINT_DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@postgres:5432/flight_chatbot
+      REDIS_HOST: redis
+      QDRANT_URL: http://qdrant:6333
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ./backend/data:/app/data
+      - ${HF_CACHE_DIR:-~/.cache/huggingface}:/root/.cache/huggingface
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+    restart: "no"
+
 volumes:
   pgdata:
   redisdata:
