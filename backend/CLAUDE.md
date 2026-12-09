@@ -41,7 +41,7 @@ cd ../frontend && npx tsc --noEmit && npm run build   # / npm run dev, npm run l
 `app/ai_orchestrator/graph`, `app/ai_orchestrator/rag`, `app/services/data_pipeline`, `app/services` (admin…), `scripts/`.
 Tên file test duy nhất trên toàn `tests/` (không có `__init__.py` — pytest nạp theo tên module).
 Model extract local (`EXTRACT_PROVIDER=llamacpp`): `bash scripts/maintenance/start_llama_server.sh` ở terminal RIÊNG ngoài VS Code TRƯỚC,
-`/health` ok rồi mới chạy backend (nên `EMBED_DEVICE=cpu` để nhường VRAM) — chi tiết ở `README.md`.
+`/health` ok rồi mới chạy backend (llama-server Windows + backend venv: nên `EMBED_DEVICE=cpu` để nhường VRAM; Docker dùng cuda — xem dưới) — chi tiết ở `README.md`.
 
 ## Thư mục phụ (tái cấu trúc 23/11/2026, đổi tên script 07/12/2026)
 ```
@@ -69,6 +69,12 @@ Code app KHÔNG import `scripts/` (riêng `services/admin/intent_dataset.DATASET
 tuỳ chọn `CHECKPOINT_DATABASE_URL`, `CORS_ORIGINS`, `ADMIN_EMAILS` (nâng lên admin mỗi lần khởi động),
 `EMBED_DEVICE` / `RERANK_DEVICE` = auto | cuda | cpu (`rag/embeddings.py`: GPU fp16, hết VRAM → CPU fp32; server
 nạp sẵn 2 model lúc khởi động). torch phải là bản CUDA (xem `requirements.txt`).
+Container Docker (09/12/2026): `EMBED_DEVICE=cuda` — embed + rerank + llama v5 cùng GPU 4 GB (rảnh 3,73 GB, đỉnh ~3,94 GB).
+Trước để cpu: embedding fp32 ~2,2 GB trong RAM 6 GB của WSL bị đẩy ra swap khi rảnh → câu đầu sau đó embed 5–8 s (nay
+~0,1 s). `embeddings._gpu_lock`: mỗi lúc 1 lời gọi embed / rerank trên GPU (nhiều lượt / 2 hãng song song từng làm rerank
+1,8 → 7,2 s, tràn RAM dùng chung) — thời gian "rerank" trong log gồm cả lúc xếp hàng; `_release_host_memory`
+(malloc_trim sau warm_up) trả ~0,8 GB RAM còn giữ sau khi nạp model. Backup `.env` trước: `env_backup/backend.env.20261209_truoc_embed_gpu`.
+Lúc demo: không chạy pipeline / promo (worker nạp thêm model lên GPU), hạn chế app Windows dùng GPU (quay màn hình NVENC…).
 Model OpenAI (29/11/2026): `FINAL_MODEL` = `CHAT_MODEL` = gpt-5.6-luna, `JUDGE_MODEL` = gpt-5.6-terra (backup `.env` trước khi đổi:
 `env_backup/backend.env.20261129_truoc_luna`). Pipeline kho (.env = mặc định code): `FORMAT_MODEL` = gpt-5.6-luna (`data_pipeline/config.py`), `VISION_MODEL` =
 gpt-5.6-terra (`steps/image_reader.py`), `IMAGE_FILTER_MODEL` = gpt-6-luna (tuỳ chọn, không đặt → bỏ bước lọc ảnh).
@@ -193,10 +199,14 @@ model thường → `temperature`. Bảng giá 1 nguồn `core/llm_models.MODEL_
   tiêu chí ngoài enum (model ft-v4 ghi "FEE" / "PROMO" cho câu "so sánh phí đổi vé / khuyến mãi của VN và VJ") → `_fix_unknown_criteria`
   đổi sang policy_question / promo_search (có compare_flights → chỉ bỏ giá trị lạ). Điểm đi = điểm đến → `validators.SAME_PLACE_PREFIX`
   (xoá destination → form + câu mẫu, không gọi Duffel — Duffel trả 422).
-  TẠM (09/12/2026, gỡ khi model extract train lại đạt 0 BAD trên bộ 95 câu ngoài phạm vi): `extract_intent_node.unfounded_searches`
-  đổi search_flight "không căn cứ" thành out_of_scope (A: không tham số vé + câu không nói về vé / reset_params mà câu không
-  nói bỏ / đổi; B: chỉ có ngày, chưa biết chặng; C: tour / khách sạn / visa… không có chữ vé / bay) — model ft-v4 biến
-  "Cảm ơn nhé" lúc đang có kết quả thành search_flight + reset_params departure_date (bot xoá ngày, hiện form).
+  Model extract đang dùng (09/12/2026): ft-v5 = `models/qwen35-2b-extract-v5.Q4_K_M.gguf` (container llama đọc
+  `EXTRACT_GGUF_FILE` trong `project_3.1/.env`; `backend/.env` `EXTRACT_GGUF` chỉ cho llama-server chạy thẳng trên Windows),
+  train trên `data/finetune/8_final` = 7_final + 348 mẫu ngoài phạm vi / đối chứng (`scripts/extract_model/17_write_out_of_scope_samples`
+  specs → run → apply → build; quy ước nhãn l–p ở `prompts/training_label_oos_addendum.md`), checkpoint cuối 684.
+  ft-v4 biến "Cảm ơn nhé" lúc đang có kết quả thành search_flight + reset_params departure_date (bot xoá ngày, hiện form).
+  Bộ đo `python -m scripts.evaluation.evaluate_out_of_scope_probe` (95 câu `data/eval/oos_probe.json` × 2 trạng thái, KHÔNG
+  train): BAD v4 6 / 9 → v5 2 / 1; golden_v2 state EM 0.805 → 0.807 (McNemar p = 1). Chốt chặn tạm theo từ khoá trong node
+  (`unfounded_searches`) đã gỡ khi chuyển v5 — xử lý ngoài phạm vi bằng model, không bằng luật code.
   llama-server lỗi kết nối → down 60 s, log 1 lần. Giám sát (`llm/extract_health.py`, không nằm trong local_extract):
   khởi động `/health` lỗi → log ERROR dạng khung; `EXTRACT_REQUIRE_LOCAL=1` (.env, mặc định 0 — demo / eval) → server
   dừng trước khi nạp model RAG; kiểm `/health` mỗi 30 s, log khi đổi trạng thái; đếm lượt fallback (log lượt 1, mỗi 10).

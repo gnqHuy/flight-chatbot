@@ -80,7 +80,8 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  # Backend FastAPI. Embedding chạy CPU (EMBED_DEVICE=cpu trong backend/.env), reranker dùng GPU → cần cấp GPU.
+  # Backend FastAPI. Embedding + reranker chạy GPU (EMBED_DEVICE=cuda trong backend/.env, 09/12/2026: embedding CPU fp32
+  # chiếm ~2,2 GB trong RAM 6 GB của WSL → bị đẩy ra swap khi rảnh, câu đầu sau đó embed 5–8 s) → cần cấp GPU.
   # backend/.env cung cấp khoá API / model / tham số RAG; khối environment ghi đè các địa chỉ "localhost" của .env
   # (dùng khi chạy bằng venv) thành tên service.
   backend:

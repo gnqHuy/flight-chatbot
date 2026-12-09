@@ -14,6 +14,8 @@ torch, sentence_transformers nặng (vài giây) → import trong hàm: module n
 khi không cần model (CLI, test mock).
 """
 import asyncio
+import contextlib
+import ctypes
 import gc
 import logging
 import os
@@ -38,6 +40,11 @@ WARMUP_DOC = "Hành khách được mang 1 kiện hành lý xách tay tối đa 
 
 _models: dict[str, object] = {}
 _load_lock = threading.Lock()        # 2 request đầu cùng lúc (2 thread) → vẫn chỉ nạp 1 lần
+# mỗi lúc chỉ 1 lời gọi model chạy trên GPU. Vì sao (09/12/2026): embed + rerank + llama-server dùng chung RTX 3050 Ti
+# 4 GB, lúc rảnh đã 3,73 GB; 2 lượt hỏi cùng lúc (2 hãng → 3 lô rerank song song) làm rerank 1,8 → 7,2 s và driver tràn
+# sang RAM dùng chung. Chạy lần lượt: VRAM đỉnh = 1 lô, tổng thời gian gần như không đổi (GPU vốn xử lý lần lượt).
+# Model ở CPU không cần khoá (nhiều thread chạy song song thật).
+_gpu_lock = threading.Lock()
 
 
 def get_embedder():
@@ -83,6 +90,7 @@ def warm_up() -> None:
     logger.info("RAG models ready: embed on %s (%s), rerank on %s (%s) in %.1f s, VRAM %d MB",
                 get_embedder().device.type, _model_dtype(get_embedder()), get_reranker().device.type,
                 _model_dtype(get_reranker()), seconds, vram_mb())
+    _release_host_memory()
 
 
 def resolve_device(env_name: str) -> str:
@@ -113,12 +121,24 @@ def vram_mb() -> int:
 
 def _encode_query(text: str):
     """Vector đã chuẩn hoá của câu truy vấn."""
-    return get_embedder().encode(text, normalize_embeddings=True)
+    embedder = get_embedder()
+    with _gpu_turn(embedder):
+        return embedder.encode(text, normalize_embeddings=True)
 
 
 def _predict_scores(query: str, docs: list[str]):
     """Điểm rerank của từng cặp câu hỏi – đoạn văn."""
-    return get_reranker().predict([(query, doc) for doc in docs], batch_size=config.RAG_RERANK_BATCH)
+    reranker = get_reranker()
+    pairs = [(query, doc) for doc in docs]
+    with _gpu_turn(reranker):
+        return reranker.predict(pairs, batch_size=config.RAG_RERANK_BATCH)
+
+
+def _gpu_turn(model):
+    """Khoá _gpu_lock nếu model ở GPU, model CPU → không khoá (xem lý do ở _gpu_lock)."""
+    if model.device.type == "cuda":
+        return _gpu_lock
+    return contextlib.nullcontext()
 
 
 def _get_model(kind: str, build, device_env: str):
@@ -147,6 +167,35 @@ def _load(kind: str, build, device: str):
             gc.collect()
             torch.cuda.empty_cache()
     return build("cpu", torch.float32)
+
+
+def _release_host_memory() -> None:
+    """Trả RAM đã giải phóng về hệ điều hành sau khi nạp model (chỉ Linux / glibc — container Docker).
+
+    Vì sao (09/12/2026): thư viện đọc trọng số fp16 vào RAM rồi mới chuyển lên GPU; phần RAM đó Python đã giải phóng
+    nhưng glibc vẫn giữ trong heap (tensor nhỏ hơn ngưỡng mmap) → tiến trình backend giữ ~2,5 GB "anon" dù cả 2 model
+    đã ở GPU, chiếm RAM 6 GB của WSL và bị đẩy ra swap. malloc_trim(0) trả phần heap trống đó lại.
+    """
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+    except OSError:                    # Windows / không phải glibc → không có gì để trả
+        return
+    before_mb = _rss_mb()
+    gc.collect()
+    libc.malloc_trim(0)
+    logger.info("Trả RAM sau khi nạp model: RSS %d → %d MB", before_mb, _rss_mb())
+
+
+def _rss_mb() -> int:
+    """RAM thật (VmRSS) của tiến trình, đọc /proc (Linux); không đọc được → 0."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as status_file:
+            for line in status_file:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    return 0
 
 
 def _model_dtype(model) -> str:
