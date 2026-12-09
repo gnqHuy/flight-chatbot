@@ -29,10 +29,22 @@ Code tự sửa đầu ra của model (không phụ thuộc hoàn toàn vào pro
     tắt do code: khi có số trẻ em / em bé, hoặc khi gửi form tuổi);
   - compare_flights chỉ giữ số hiệu có trong tin nhắn hiện tại VÀ trong last_search (keep_valid_compare_flights) —
     model hay chép từ lịch sử / từ ví dụ "VN123" của EXTRACT_PROMPT_FT (không sửa prompt FT: phải khớp lúc train).
+  - search_flight "không căn cứ" → đổi thành out_of_scope (unfounded_searches), 2 luật:
+      A. không có tham số vé nào (chỉ topic_keyword / reset_params / rỗng), câu không có từ nào về vé (FLIGHT_WORDS +
+         FLIGHT_HINT_WORDS) và — nếu có reset_params — không có từ nào kiểu "bỏ / xoá / đổi…" (RESET_WORDS);
+      B. chỉ có ngày (DATE_FIELDS), không có điểm đi / đến ở task lẫn trạng thái tìm cũ, câu không có từ chắc chắn về
+         vé (FLIGHT_WORDS);
+      C. câu nói về dịch vụ du lịch khác (OTHER_TRAVEL_PHRASES: tour, lịch trình, khách sạn…) và không có từ chắc chắn
+         về vé (FLIGHT_WORDS) — dù model đã điền điểm đến ("Đặt tour đi Thái Lan" → destination BKK).
+    Vì sao (09/12/2026, chạy 95 câu ngoài phạm vi qua model local): extract-ft gán search_flight cho đoạn văn về chạy
+    eval có "ngày 23/11", cho "Nhắc tôi ngày 20/12 đi khám răng" (→ form chọn điểm đi); khi đang có kết quả tìm vé,
+    "ok" / "Cảm ơn nhé" / "asdfghjkl" thành search_flight + reset_params departure_date (→ bot xoá ngày, hiện form
+    ngày). "Đặt vé giúp tôi", "bỏ lọc ngày đi" vẫn giữ. Đánh đổi: câu mở đầu chỉ "ngày 20/12" (chưa có chặng) → từ chối.
 _trace ghi extract_output (task đầy đủ model trả) → chat_turn_logs.node_spans (export_chat_turns đọc).
 """
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -47,6 +59,7 @@ from app.ai_orchestrator.llm import extract_health, local_extract
 from app.core.constants import ContextTag, now
 from app.core.enums import ChatIntent
 from app.core.llm_setup import extract_llm
+from app.services.airports import fold
 from app.schemas.chat_state import ExtractionOutput
 from app.services.tracing import step_timer
 from app.utils.flight_view import flight_key, flight_keys_in
@@ -58,6 +71,17 @@ SEARCH_FILTER_KEYS = frozenset(SearchFiltersState.__annotations__)
 ACTION_TARGET_KEYS = frozenset(ActionTargetsState.__annotations__)
 CORE_FIELDS = frozenset(turn_facts.CORE_FIELDS)     # đổi 1 trường này → kết quả tìm cũ không còn đúng
 # chỉ các intent này ghi search_filters — xem docstring đầu file
+# Từ (đã bỏ dấu, so theo từ) cho thấy khách đang nói về vé / chuyến bay — luật unfounded_searches ở docstring đầu file.
+# Danh sách rộng có chủ ý: bỏ sót 1 câu tìm vé thật tệ hơn để lọt 1 câu ngoài phạm vi.
+FLIGHT_WORDS = frozenset({"ve", "bay", "chuyen", "khu", "chieu", "san", "hang",          # vé, bay, chuyến, khứ hồi…
+                          "flight", "flights", "ticket", "tickets", "book", "booking", "fly"})
+FLIGHT_HINT_WORDS = frozenset({"di", "den", "dat", "tim", "hoi", "nguoi", "khach"})      # đi, đến, đặt, tìm… (yếu hơn)
+RESET_WORDS = frozenset({"bo", "xoa", "huy", "doi", "reset", "loc", "sang", "khac", "lai", "het", "ngay"})
+# Cụm từ (đã bỏ dấu) về dịch vụ du lịch KHÁC vé máy bay — luật C. Có "vé / bay…" trong câu thì không xét luật này.
+OTHER_TRAVEL_PHRASES = ("tour", "lich trinh", "khach san", "homestay", "resort", "dat phong", "thue xe", "visa")
+# entity không phải tham số vé — chỉ có chúng thì coi như search_flight rỗng
+NON_SEARCH_ENTITIES = frozenset({"topic_keyword", "reset_params"})
+PLACE_FIELDS = ("origin", "destination")
 FILTER_WRITING_INTENTS = frozenset({ChatIntent.SEARCH_FLIGHT, ChatIntent.FILTER_SORT_FLIGHTS})
 AIRLINE_LIST_FIELDS = ("preferred_airlines", "excluded_airlines")      # giá trị mới thay hẳn danh sách cũ
 DATE_FIELDS = ("departure_date", "return_date")
@@ -111,6 +135,7 @@ async def extract_intent_node(state: ChatState) -> dict:
         logger.exception("Extract intent lỗi")
         return {"tasks": [], "error_msg": "extract_failed"}
     result = extraction.output
+    unfounded = unfounded_searches(result.tasks or [], state.get("user_message", ""), old_filters)
 
     tasks, node_results = [], []
     for task in sorted(result.tasks or [], key=_task_order):
@@ -136,12 +161,62 @@ async def extract_intent_node(state: ChatState) -> dict:
              "extract_output": [task.model_dump(mode="json", exclude_none=True) for task in result.tasks or []]}
     if dropped_flights:
         trace["dropped_compare_flights"] = dropped_flights
+    if unfounded:
+        trace["search_to_out_of_scope"] = unfounded
     out = {"tasks": tasks, "search_filters": new_filters, "action_targets": new_targets,
            "node_results": node_results, "_trace": trace}
     if core_changes:
         out["current_search_id"] = CLEAR
     logger.debug("intent=%s filters=%s targets=%s", [intent_of(t).value for t in tasks], new_filters, new_targets)
     return out
+
+
+def unfounded_searches(tasks: list, user_message: str, current_filters: dict | None = None) -> list[str]:
+    """Đổi TẠI CHỖ task search_flight không căn cứ (luật A / B ở docstring đầu file) thành out_of_scope.
+    Trả query_context của các task đã đổi (ghi trace)."""
+    plain = " ".join(re.findall(r"\w+", fold(user_message or "")))
+    other_travel, plain = _strip_other_travel(plain)     # "khách sạn" bỏ dấu có "san" (như "sân bay") → bỏ cụm trước
+    words = set(plain.split())
+    if words & FLIGHT_WORDS:
+        return []
+    changed = []
+    for task in tasks:
+        if intent_of(task) != ChatIntent.SEARCH_FLIGHT:
+            continue
+        entities = task.entities.model_dump(exclude_none=True) if task.entities else {}
+        if (other_travel or _no_search_params(entities, words)
+                or _date_without_place(entities, current_filters or {})):
+            task.intent = ChatIntent.OUT_OF_SCOPE
+            changed.append(task.query_context)
+            logger.info("search_flight không căn cứ → out_of_scope: %r (entities %s)", task.query_context[:120], entities)
+    return changed
+
+
+def _no_search_params(entities: dict, words: set[str]) -> bool:
+    """Luật A: không tham số vé, câu không có từ gợi ý vé, reset_params mà câu không nói bỏ / đổi gì."""
+    if any(key not in NON_SEARCH_ENTITIES for key in entities) or words & FLIGHT_HINT_WORDS:
+        return False
+    return not (entities.get("reset_params") and words & RESET_WORDS)
+
+
+def _strip_other_travel(plain: str) -> tuple[bool, str]:
+    """Luật C: (câu — đã bỏ dấu, từ cách nhau 1 khoảng trắng — có cụm OTHER_TRAVEL_PHRASES trọn từ không, câu đã bỏ
+    các cụm đó)."""
+    padded = f" {plain} "
+    found = False
+    for phrase in OTHER_TRAVEL_PHRASES:
+        if f" {phrase} " in padded:
+            found = True
+            padded = padded.replace(f" {phrase} ", " ")
+    return found, padded.strip()
+
+
+def _date_without_place(entities: dict, current_filters: dict) -> bool:
+    """Luật B: chỉ có ngày, chưa biết điểm đi / đến (cả trong trạng thái tìm cũ)."""
+    params = {key for key in entities if key not in NON_SEARCH_ENTITIES}
+    if not params or not params <= set(DATE_FIELDS):
+        return False
+    return not any(entities.get(field) or current_filters.get(field) for field in PLACE_FIELDS)
 
 
 async def run_extraction(state: ChatState, current_time: str) -> Extraction:
