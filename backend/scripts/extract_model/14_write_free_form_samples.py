@@ -42,12 +42,17 @@ TERRA_EFFORT = "low"
 WRITE_TEMPERATURE = 1.3              # "nhiệt độ cao" (người dùng 01/12/2026) — câu đa dạng hơn bản kịch bản
 BATCH = 10
 MAX_ATTEMPTS = 3                     # 1 lần đầu + 2 lần gán lại / viết lại
-SEEDS = {"train": 4101, "val": 4102}
-PREFIX = {"train": "B", "val": "VF"}
-REVIEW_FILE = {"train": "b_review.md", "val": "val_review.md"}
+# oos_train / oos_val: bộ mẫu ngoài phạm vi (17_write_out_of_scope_samples, 09/12/2026) — dùng chung Store / judge của file này
+SEEDS = {"train": 4101, "val": 4102, "oos_train": 4201, "oos_val": 4202}
+PREFIX = {"train": "B", "val": "VF", "oos_train": "O", "oos_val": "VO"}
+REVIEW_FILE = {"train": "b_review.md", "val": "val_review.md", "oos_train": "oos_train_review.md",
+               "oos_val": "oos_val_review.md"}
 TYPINGS = ("có dấu", "không dấu", "viết tắt / teencode", "có dấu nhưng gõ sai")
 WRITE_PROMPT = golden_and_training_paths.PROMPTS_DIR / "free_form_write_prompt.md"
 LABEL_PROMPT_V4 = golden_and_training_paths.PROMPTS_DIR / "training_label_prompt.md"
+# Quy ước bổ sung nối sau prompt gán nhãn — rỗng cho train / val (prompt_sha không đổi → cache cũ còn dùng được);
+# 17_write_out_of_scope_samples đặt qua use_label_addendum.
+label_addendum = ""
 # T145 tách "ưu tiên lọc buổi sáng" khỏi câu tìm vé mới — trái quy ước 6 của training_label_prompt → thay bằng T146
 FEW_SHOT_V4 = tuple("T146" if example == "T145" else example for example in build_golden_test_set.FEW_SHOT_IDS)
 # (nhóm, chủ đề, bẫy, loại state, trọng số) — điểm yếu c0 + danh sách người dùng + nhóm chung
@@ -230,8 +235,14 @@ def written_row(spec: dict, item: dict | None, error: str | None, previous: dict
 
 
 def label_prompt() -> tuple[str, str]:
-    system = build_golden_test_set.label_system_prompt(LABEL_PROMPT_V4, FEW_SHOT_V4)
+    system = build_golden_test_set.label_system_prompt(LABEL_PROMPT_V4, FEW_SHOT_V4) + label_addendum
     return system, build_golden_test_set.text_sha(system)
+
+
+def use_label_addendum(text: str) -> None:
+    """Nối quy ước bổ sung vào prompt gán nhãn (cả nhãn Gemini lẫn Terra) cho lần chạy này."""
+    global label_addendum
+    label_addendum = text
 
 
 async def label_gemini_all(specs: list[dict], store: Store, client, budget: float, semaphore) -> None:
