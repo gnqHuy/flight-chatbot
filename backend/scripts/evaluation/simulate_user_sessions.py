@@ -1,17 +1,23 @@
 """
 scripts/evaluation/simulate_user_sessions.py — mô phỏng 6 người dùng chat THẬT qua API (backend đang chạy) để có số liệu
 cho trang admin, rồi GHI LÙI thời gian các hội thoại về khoảng ngày chỉ định (mặc định 01–07/12/2026, ~100 lượt / ngày).
+Khoảng khác: --start / --days / --turns-first / --turns-last (số lượt / ngày tăng tuyến tính từ first tới last, như
+sản phẩm mới ra mắt). Đợt 2 (09/12/2026): --start 2026-10-11 --days 51 --turns-first 15 --turns-last 45 — để mốc 30 ngày
+của trang admin có "kỳ trước" mà so. plan_id theo ngày → không trùng hội thoại các đợt khác trong manifest.
 
     python -m scripts.evaluation.simulate_user_sessions plan                      # in kế hoạch, KHÔNG gọi API / DB
     python -m scripts.evaluation.simulate_user_sessions run --limit 1             # chạy thử 1 hội thoại
     python -m scripts.evaluation.simulate_user_sessions run [--budget-usd 2]      # chạy hết (bỏ qua hội thoại đã xong)
     python -m scripts.evaluation.simulate_user_sessions report                    # tổng hợp các lượt đã chạy
+    python -m scripts.evaluation.simulate_user_sessions plan --start 2026-10-11 --days 51 --turns-first 15 --turns-last 45
 
 GỌI THẬT: backend (http://localhost:8000) → model extract local, OpenAI (FINAL_MODEL), Duffel (token test). GHI DB thật:
 users / conversations / messages / chat_turn_logs / message_feedback qua API; sau mỗi hội thoại script UPDATE created_at
 của đúng các dòng thuộc hội thoại đó (giữ latency_ms thật, chỉ dời thời điểm). Danh sách hội thoại đã tạo:
 data/eval/out/sim_users/manifest.jsonl → dùng để xoá / dời lại chính xác, không lẫn dữ liệu thật.
-Tài khoản + mật khẩu: <thư mục khoá luận>/env_backup/sim_users.credentials.json (ngoài repo).
+Tài khoản + mật khẩu: <thư mục khoá luận>/env_backup/sim_users.credentials.json (ngoài repo). Tài khoản có "joined"
+(YYYY-MM-DD, ngày đăng ký đã ghi trong users.created_at — 10 tài khoản thêm 09/12/2026) chỉ chat từ ngày đó trở đi và
+KHÔNG bị backdate_accounts dời ngày đăng ký.
 Dừng khi: tổng chi phí các lượt mô phỏng ≥ --budget-usd, có lượt extract KHÔNG chạy bằng llamacpp (số liệu lệch),
 hoặc 3 lỗi HTTP liên tiếp.
 """
@@ -43,10 +49,11 @@ MANIFEST = OUT_DIR / "manifest.jsonl"         # 1 dòng / hội thoại đã ch�
 TURNS_LOG = OUT_DIR / "turns.jsonl"           # 1 dòng / lượt
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
-START_DAY = date(2026, 12, 1)
+START_DAY = date(2026, 12, 1)                 # mặc định = đợt 1 (giữ nguyên để kế hoạch đợt 1 không đổi)
 DAYS = 7
 TURNS_PER_DAY = 100
-TURNS_PER_DAY_SPREAD = 15                     # ±15 lượt / ngày cho tự nhiên
+TURNS_PER_DAY_SPREAD_RATIO = 0.15             # ±15 % lượt / ngày cho tự nhiên (đợt 1: ±15 lượt quanh 100)
+ACCOUNT_CREATED_BEFORE_DAYS = (2, 7)          # tài khoản mô phỏng "đăng ký" vài ngày trước ngày đầu kế hoạch
 WEEKEND_FACTOR = 0.8                          # cuối tuần ít người hỏi hơn
 SEED = 20261201
 # giờ trong ngày (giờ VN) → trọng số: cao điểm sáng 9–11h, tối 19–22h
@@ -64,6 +71,22 @@ MAX_FALLBACK_STREAK = 2                       # extract lùi về OpenAI 2 lư�
 TRACE_WAIT_TRIES = 20                        # chờ log lượt tối đa 20 × 0,5 s
 TRACE_WAIT_SECONDS = 0.5
 FORM_TYPES = {"require_location", "require_date", "require_age_confirmation"}
+
+
+@dataclass(frozen=True)
+class PlanRange:
+    """Khoảng ngày mô phỏng + số lượt / ngày (tăng tuyến tính từ turns_first tới turns_last)."""
+    start: date = START_DAY
+    days: int = DAYS
+    turns_first: int = TURNS_PER_DAY
+    turns_last: int = TURNS_PER_DAY
+
+    def base_turns(self, day_index: int) -> int:
+        """Số lượt dự kiến (chưa cộng dao động) của ngày thứ day_index."""
+        if self.days <= 1:
+            return self.turns_first
+        step = (self.turns_last - self.turns_first) / (self.days - 1)
+        return round(self.turns_first + step * day_index)
 
 
 @dataclass(frozen=True)
@@ -137,28 +160,36 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Mô phỏng người dùng chat thật + ghi lùi thời gian cho trang admin")
     parser.add_argument("command", choices=["plan", "run", "report"])
     parser.add_argument("--limit", type=int, help="chỉ chạy N hội thoại chưa xong (chạy thử)")
-    parser.add_argument("--budget-usd", type=float, default=2.0, help="dừng khi tổng chi phí lượt mô phỏng đạt mức này")
+    parser.add_argument("--budget-usd", type=float, default=2.0,
+                        help="dừng khi tổng chi phí lượt mô phỏng (MỌI đợt trong manifest) đạt mức này")
+    parser.add_argument("--start", type=date.fromisoformat, default=START_DAY, help="ngày đầu (YYYY-MM-DD)")
+    parser.add_argument("--days", type=int, default=DAYS)
+    parser.add_argument("--turns-first", type=int, default=TURNS_PER_DAY, help="lượt / ngày ở ngày đầu")
+    parser.add_argument("--turns-last", type=int, default=TURNS_PER_DAY, help="lượt / ngày ở ngày cuối")
     args = parser.parse_args()
     credentials = json.loads(CREDENTIALS.read_text(encoding="utf-8"))
-    plan = build_plan(credentials["accounts"])
+    plan_range = PlanRange(args.start, args.days, args.turns_first, args.turns_last)
+    plan = build_plan(credentials["accounts"], plan_range)
     if args.command == "plan":
         print_plan(plan)
         return 0
     if args.command == "report":
         print_report()
         return 0
-    return run(plan, credentials, args.limit, args.budget_usd)
+    return run(plan, credentials, args.limit, args.budget_usd, plan_range.start)
 
 
 # ── Kế hoạch ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-def build_plan(accounts: list[dict]) -> list[PlannedConversation]:
-    """Kế hoạch cố định theo SEED: mỗi ngày ~TURNS_PER_DAY lượt, chia cho các tài khoản hoạt động hôm đó."""
+def build_plan(accounts: list[dict], plan_range: PlanRange) -> list[PlannedConversation]:
+    """Kế hoạch cố định theo SEED: mỗi ngày ~plan_range.base_turns lượt, chia cho các tài khoản hoạt động hôm đó."""
     rng = random.Random(SEED)
     plan: list[PlannedConversation] = []
-    for day_index in range(DAYS):
-        day = START_DAY + timedelta(days=day_index)
-        target = TURNS_PER_DAY + rng.randint(-TURNS_PER_DAY_SPREAD, TURNS_PER_DAY_SPREAD)
+    for day_index in range(plan_range.days):
+        day = plan_range.start + timedelta(days=day_index)
+        base = plan_range.base_turns(day_index)
+        spread = round(base * TURNS_PER_DAY_SPREAD_RATIO)
+        target = base + rng.randint(-spread, spread)
         if day.weekday() >= 5:
             target = int(target * WEEKEND_FACTOR)
         plan += plan_day(rng, day, target, accounts)
@@ -166,10 +197,11 @@ def build_plan(accounts: list[dict]) -> list[PlannedConversation]:
 
 
 def plan_day(rng: random.Random, day: date, target_turns: int, accounts: list[dict]) -> list[PlannedConversation]:
-    """Các hội thoại của 1 ngày: chọn tài khoản hoạt động, rải giờ bắt đầu theo HOUR_WEIGHTS."""
-    active = [account for account in accounts if rng.random() < PERSONAS[account["persona"]].active_rate]
+    """Các hội thoại của 1 ngày: chọn tài khoản hoạt động (đã đăng ký tới ngày đó), rải giờ theo HOUR_WEIGHTS."""
+    registered = [account for account in accounts if joined_by(account, day)]
+    active = [account for account in registered if rng.random() < PERSONAS[account["persona"]].active_rate]
     if len(active) < 3:
-        active = rng.sample(accounts, 3)
+        active = rng.sample(registered, min(3, len(registered)))
     day_plan, total = [], 0
     while total < target_turns:
         account = rng.choices(active, weights=[sum(PERSONAS[a["persona"]].daily_conversations) for a in active])[0]
@@ -187,6 +219,12 @@ def plan_day(rng: random.Random, day: date, target_turns: int, accounts: list[di
     return day_plan
 
 
+def joined_by(account: dict, day: date) -> bool:
+    """Tài khoản đã đăng ký tới ngày `day` chưa (không có "joined" = có từ đầu)."""
+    joined = account.get("joined")
+    return joined is None or date.fromisoformat(joined) <= day
+
+
 def print_plan(plan: list[PlannedConversation]) -> None:
     """In tóm tắt kế hoạch theo ngày / persona / loại hội thoại."""
     by_day = Counter()
@@ -202,7 +240,8 @@ def print_plan(plan: list[PlannedConversation]) -> None:
 
 # ── Chạy ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def run(plan: list[PlannedConversation], credentials: dict, limit: int | None, budget_usd: float) -> int:
+def run(plan: list[PlannedConversation], credentials: dict, limit: int | None, budget_usd: float,
+        start_day: date) -> int:
     """Chạy các hội thoại chưa xong theo thứ tự thời gian; mỗi hội thoại xong thì ghi lùi thời gian của nó."""
     preflight()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -211,7 +250,8 @@ def run(plan: list[PlannedConversation], credentials: dict, limit: int | None, b
     print(f"còn {len(todo)} hội thoại (đã xong {len(done)})")
     conn = psycopg2.connect(dotenv_values(BACKEND / ".env")["DATABASE_URL"])
     try:
-        backdate_accounts(conn, [account["email"] for account in credentials["accounts"]])
+        original_accounts = [account["email"] for account in credentials["accounts"] if "joined" not in account]
+        backdate_accounts(conn, original_accounts, start_day)
         tokens = {account["email"]: login(account["email"], credentials["password"])
                   for account in credentials["accounts"]}
         spent = spent_usd(conn)
@@ -595,14 +635,16 @@ def backdate_conversation(conn, conversation_id: str, planned: PlannedConversati
     conn.commit()
 
 
-def backdate_accounts(conn, emails: list[str]) -> None:
-    """Ngày tạo tài khoản mô phỏng → trước ngày đầu kế hoạch (chỉ khi còn mới hơn)."""
-    rng = random.Random(f"{SEED}:accounts")
+def backdate_accounts(conn, emails: list[str], start_day: date) -> None:
+    """Ngày tạo tài khoản mô phỏng → vài ngày trước ngày đầu kế hoạch (chỉ khi còn mới hơn ngày đầu kế hoạch)."""
+    rng = random.Random(f"{SEED}:accounts:{start_day}")
+    first_moment = datetime(start_day.year, start_day.month, start_day.day, tzinfo=VN_TZ)
     with conn.cursor() as cursor:
         for email in emails:
-            created = datetime(2026, 11, rng.randint(24, 29), rng.randint(8, 22), rng.randint(0, 59), tzinfo=VN_TZ)
+            created = (first_moment - timedelta(days=rng.randint(*ACCOUNT_CREATED_BEFORE_DAYS))).replace(
+                hour=rng.randint(8, 22), minute=rng.randint(0, 59))
             cursor.execute("UPDATE users SET created_at = %s WHERE lower(email) = lower(%s) AND created_at > %s",
-                           (created, email, datetime(START_DAY.year, START_DAY.month, START_DAY.day, tzinfo=VN_TZ)))
+                           (created, email, first_moment))
     conn.commit()
 
 
