@@ -72,6 +72,20 @@ function flightTotalMinutes(flight: FlightOffer): number {
   return itineraries.reduce((sum, it) => sum + durationMinutes(it.duration), 0);
 }
 
+/** Id của vé ĐẦU TIÊN có giá trị nhỏ nhất (giá trị null = thiếu dữ liệu, bỏ qua); không vé nào có dữ liệu → null. */
+function firstMinimumId(flights: FlightOffer[], valueOf: (flight: FlightOffer) => number | null): string | null {
+  let bestId: string | null = null;
+  let bestValue = Number.POSITIVE_INFINITY;
+  for (const flight of flights) {
+    const value = valueOf(flight);
+    if (value != null && value < bestValue) {
+      bestValue = value;
+      bestId = flight.id;
+    }
+  }
+  return bestId;
+}
+
 type Props = {
   conversationId: string;
   searchId: string;
@@ -243,16 +257,20 @@ const FlightListContainer = ({
     return applyFlightFilters(inTab, initialFilters, initialSort, passengers);
   }, [allFlights, activeTab, initialFilters, initialSort, passengers]);
 
-  // Tính mức giá thấp nhất và thời gian bay ngắn nhất trong danh sách đang hiển thị để gắn nhãn "Rẻ nhất" / "Nhanh nhất"
-  const { minPrice, minDuration } = useMemo(() => {
-    if (displayedFlights.length < 2) return { minPrice: null, minDuration: null };
-    const prices = displayedFlights.map((f) => f.price).filter((p) => p > 0);
-    const durations = displayedFlights.map(flightTotalMinutes).filter((d) => d < Number.MAX_SAFE_INTEGER);
+  // Nhãn "Rẻ nhất" / "Nhanh nhất": mỗi nhãn đúng 1 vé, xét trên MỌI hãng khớp bộ lọc (không theo tab đang mở) — trước
+  // đây mọi vé cùng giá / cùng thời gian bay thấp nhất trong tab đều có nhãn (vd 10 hạng vé của 1 chuyến cùng "Nhanh nhất").
+  // Bằng nhau → lấy vé đứng trước theo thứ tự sắp xếp hiện tại. Vé thắng ở tab khác → tab này không có nhãn.
+  const { cheapestId, fastestId } = useMemo(() => {
+    const candidates = applyFlightFilters(allFlights, initialFilters, initialSort, passengers);
+    if (candidates.length < 2) return { cheapestId: null, fastestId: null };
     return {
-      minPrice: prices.length ? Math.min(...prices) : null,
-      minDuration: durations.length ? Math.min(...durations) : null,
+      cheapestId: firstMinimumId(candidates, (flight) => (flight.price > 0 ? flight.price : null)),
+      fastestId: firstMinimumId(candidates, (flight) => {
+        const minutes = flightTotalMinutes(flight);
+        return minutes < Number.MAX_SAFE_INTEGER ? minutes : null;
+      }),
     };
-  }, [displayedFlights]);
+  }, [allFlights, initialFilters, initialSort, passengers]);
 
   const filtersActive = hasActiveFilters(initialFilters, initialSort);
   const currentFilters: FlightFilters = initialFilters || {};
@@ -344,7 +362,7 @@ const FlightListContainer = ({
         {promosOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </button>
       {promosOpen && (
-        <div className="px-3 pb-3">
+        <div className="px-2.5 pb-2.5">
           <PromoCards promos={promos} />
         </div>
       )}
@@ -686,8 +704,8 @@ const FlightListContainer = ({
         const flightId = flight.id || `flight-${idx}`;
         const isSelected = selectedFlights.includes(flightId);
         const fNum = flight.itineraries?.[0]?.flightNumber || '';
-        const isCheapest = minPrice != null && flight.price === minPrice;
-        const isFastest = minDuration != null && flightTotalMinutes(flight) === minDuration;
+        const isCheapest = cheapestId != null && flight.id === cheapestId;
+        const isFastest = fastestId != null && flight.id === fastestId;
 
         return (
           <FlightOfferCard

@@ -308,11 +308,14 @@ function Dashboard() {
           <ChartCard title="Câu hỏi theo hãng" subtitle="Số lượt có nhắc tới từng hãng (một lượt có thể nhắc nhiều hãng)" empty={!airlines.length}>
             <ResponsiveContainer>
               <PieChart>
+                {/* % ghi ở chú thích dưới vòng, không đặt nhãn ngoài vòng: nhãn ngoài bị cắt ở mép trên khung biểu đồ */}
                 <Pie data={airlines} dataKey="value" nameKey="label" innerRadius="55%" outerRadius="80%" paddingAngle={2}
-                     label={({ name, percent }) => `${name}: ${fmtPct(Number(percent))}`} isAnimationActive={false}>
+                     isAnimationActive={false}>
                   {airlines.map((a) => <Cell key={String(a.key)} fill={AIRLINE_COLORS[String(a.key)] || MUTED} />)}
                 </Pie>
                 <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmtInt(Number(v)), 'Lượt']} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }}
+                        formatter={(name) => `${name} ${fmtPct(airlineShare(airlines, String(name)))}`} />
               </PieChart>
             </ResponsiveContainer>
           </ChartCard>
@@ -415,4 +418,11 @@ export default function AdminOverviewPage() {
       <Dashboard />
     </Suspense>
   );
+}
+
+/** Tỷ lệ lượt của 1 hãng (theo nhãn) trên tổng — chú thích biểu đồ "Câu hỏi theo hãng". */
+function airlineShare(rows: { label?: unknown; value?: unknown }[], label: string): number {
+  const total = rows.reduce((sum, row) => sum + Number(row.value || 0), 0);
+  const row = rows.find((item) => String(item.label) === label);
+  return total > 0 && row ? Number(row.value || 0) / total : 0;
 }

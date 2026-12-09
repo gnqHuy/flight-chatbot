@@ -32,12 +32,17 @@ export default function KpiCard({ label, kpi, format, higherIsBetter, hint }: Pr
         {kpi ? format(value) : <span className="bg-muted inline-block h-7 w-24 animate-pulse rounded-md" />}
       </span>
       {/* Nhãn KHÔNG xuống dòng: kỳ trước không có dữ liệu (chọn 30 / 90 ngày) → chữ "so kỳ trước: —" trong thẻ hẹp
-          từng gãy 3 dòng, tràn ngược lên đè con số (hàng cao cố định, căn đáy). Thiếu chỗ → cắt "…", sparkline co lại. */}
+          từng gãy 3 dòng, tràn ngược lên đè con số (hàng cao cố định, căn đáy). Nhãn % KHÔNG bị cắt (từng hiện "▲ 11…"
+          khi 7 thẻ chung 1 hàng) — thiếu chỗ thì sparkline co lại / ẩn. Rê chuột: giá trị kỳ trước để biết % so với gì. */}
       <div className="mt-2 flex h-7 min-w-0 items-end justify-between gap-2">
         {kpi ? (
           <span
-            title={delta == null ? 'Kỳ trước cùng độ dài không có dữ liệu để so sánh' : undefined}
-            className={`min-w-0 truncate rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold whitespace-nowrap tabular-nums ${
+            title={
+              delta == null
+                ? 'Khoảng thời gian liền trước (cùng độ dài) chưa có dữ liệu — hệ thống chưa chạy đủ lâu — nên chưa tính được % thay đổi'
+                : `So với kỳ trước cùng độ dài (liền trước khoảng đang chọn): ${format(prev)} → ${format(value)}`
+            }
+            className={`shrink-0 cursor-help rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold whitespace-nowrap tabular-nums ${
               good == null
                 ? 'bg-muted text-muted-foreground'
                 : good
@@ -45,13 +50,13 @@ export default function KpiCard({ label, kpi, format, higherIsBetter, hint }: Pr
                   : 'bg-destructive/10 text-destructive'
             }`}
           >
-            {delta == null ? 'so kỳ trước: —' : `${delta > 0 ? '▲' : delta < 0 ? '▼' : '='} ${Math.abs(delta * 100).toFixed(0)}%`}
+            {delta == null ? 'chưa có kỳ trước' : `${delta > 0 ? '▲' : delta < 0 ? '▼' : '='} ${Math.abs(delta * 100).toFixed(0)}%`}
           </span>
         ) : (
           <span className="bg-muted inline-block h-4 w-16 animate-pulse rounded" />
         )}
         {spark.length > 1 && (
-          <div className="h-7 w-20 min-w-10 shrink">
+          <div className="h-7 max-w-20 min-w-0 flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={spark}>
                 <Line type="monotone" dataKey="v" stroke={ACCENT} strokeWidth={1.75} dot={false} isAnimationActive={false} />

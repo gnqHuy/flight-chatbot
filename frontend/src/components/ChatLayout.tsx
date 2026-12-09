@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import ChatWindow from './ChatWindow';
 import FlightListContainer, { AIRLINE_TABS, AirlineTab, TripSummaryInfo } from './FlightListContainer';
-import { X, Ticket, Heart, Plane, CalendarDays, Users } from 'lucide-react';
+import { X, Ticket, Heart, Plane } from 'lucide-react';
 import SavedFlightsPanel from './SavedFlightsPanel';
 import { useAuth, AUTH_RESET_EVENT, NEW_CHAT_EVENT } from '@/context/AuthContext';
 import {
@@ -249,40 +249,31 @@ export default function ChatLayout({ conversationId = '' }: Props) {
                 </button>
               </div>
 
-              {/* Thanh thông tin chung (Trip Context Header) dùng màu nhấn thứ 2 Deep Teal */}
+              {/* Thanh thông tin chung (Trip Context Header) — 1 dòng: "✈ HAN → DAD · Thứ Năm, 10/12 · 1 khách ……… 66 chuyến".
+                  Mã sân bay thay tên thành phố (tên đầy đủ ở tooltip — thẻ vé đã ghi thành phố), ngày bỏ năm; panel hẹp thì
+                  cắt bớt phần ngày / số khách (truncate), số chuyến luôn hiện ở cuối dòng */}
               {tripSummary && tripSummary.originIata && tripSummary.destIata && (
-                <div className="border-teal-border/60 bg-teal-soft/70 text-foreground mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-xl border px-3.5 py-2.5 text-[12.5px]">
-                  <div className="flex items-center gap-2 font-semibold">
-                    <Plane size={14} className="text-teal shrink-0" />
-                    <span>
-                      {tripSummary.originCity
-                        ? `${tripSummary.originCity} (${tripSummary.originIata})`
-                        : tripSummary.originIata}{' '}
-                      →{' '}
-                      {tripSummary.destCity
-                        ? `${tripSummary.destCity} (${tripSummary.destIata})`
-                        : tripSummary.destIata}
-                    </span>
-                  </div>
-
-                  <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] tabular-nums">
-                    {tripSummary.departureDateText && (
-                      <span className="text-foreground/85 inline-flex items-center gap-1 font-medium">
-                        <CalendarDays size={13} className="text-teal shrink-0" />
-                        <span>{tripSummary.departureDateText}</span>
-                        {tripSummary.returnDateText && <span> · Về: {tripSummary.returnDateText}</span>}
-                      </span>
-                    )}
-                    {passengers > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <Users size={13} className="text-teal shrink-0" />
-                        <span>{passengers} khách</span>
-                      </span>
-                    )}
-                    <span className="bg-teal-soft text-teal rounded-full border-0 px-2.5 py-0.5 text-[11.5px] font-semibold">
-                      {tripSummary.totalFlights} chuyến
-                    </span>
-                  </div>
+                <div
+                  className="border-teal-border/60 bg-teal-soft/70 text-foreground mb-3 flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[12.5px] whitespace-nowrap"
+                  title={`${tripSummary.originCity || tripSummary.originIata} → ${tripSummary.destCity || tripSummary.destIata}`}
+                >
+                  <Plane size={14} className="text-teal shrink-0" />
+                  <span className="shrink-0 font-semibold tracking-wide">
+                    {tripSummary.originIata} {tripSummary.returnDateText ? '⇄' : '→'} {tripSummary.destIata}
+                  </span>
+                  <span className="text-muted-foreground min-w-0 truncate tabular-nums">
+                    {[
+                      tripSummary.departureDateText && withoutYear(tripSummary.departureDateText),
+                      tripSummary.returnDateText && `Về ${withoutYear(tripSummary.returnDateText)}`,
+                      passengers > 0 && `${passengers} khách`,
+                    ]
+                      .filter(Boolean)
+                      .map((part) => ` · ${part}`)
+                      .join('')}
+                  </span>
+                  <span className="bg-teal-soft text-teal ml-auto shrink-0 rounded-full border-0 px-2.5 py-0.5 text-[11.5px] font-semibold tabular-nums">
+                    {tripSummary.totalFlights} chuyến
+                  </span>
                 </div>
               )}
 
@@ -350,4 +341,9 @@ export default function ChatLayout({ conversationId = '' }: Props) {
       />
     </div>
   );
+}
+
+/** "Thứ Năm, 10/12/2026" → "Thứ Năm, 10/12" (thanh thông tin chặng bay 1 dòng: năm hầu như luôn là năm nay). */
+function withoutYear(dateText: string): string {
+  return dateText.replace(/\/\d{4}$/, '');
 }

@@ -1,14 +1,17 @@
 'use client';
-/** Thẻ khuyến mãi: dạng voucher khi có mã, dạng thẻ thường khi không có mã. */
+/** Thẻ khuyến mãi dùng chung: dải ưu đãi panel vé, tin nhắn chat, xem trước ở trang admin. */
 
-import { useState } from 'react';
-import { CalendarDays, Check, Copy, ExternalLink, PlaneTakeoff } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { CalendarDays, Check, Copy, ExternalLink, MapPin, PlaneTakeoff } from 'lucide-react';
 import { notify } from '@/lib/notify';
 
 /**
- * Thẻ khuyến mãi — dùng ở trang admin (xem trước khi sửa) và sau này ở khung chat.
- * Có mã → kiểu voucher (2 mép răng cưa, đường xé nét đứt) + nút Copy mã.
- * Không mã → thẻ thường + nút "Xem trên website hãng".
+ * MỘT kiểu thẻ cho mọi khuyến mãi (trước 09/12/2026: có mã → voucher răng cưa, không mã → thẻ thường; 2 kiểu đặt cạnh
+ * nhau trông lệch, voucher lại không có link tới trang hãng dù DB có URL). Bố cục từ trên xuống:
+ *   [hãng] tên chương trình (≤ 2 dòng)
+ *   mức giảm (màu hãng, ≤ 2 dòng — VJ hay ghi cả câu dài "giảm 20%, tối đa 300.000đ cho mỗi lượt …")
+ *   thời gian đặt vé / bay / chặng (thiếu dữ liệu thì bỏ dòng, không hiện "…" / "?")
+ *   chân thẻ: mã (bấm để sao chép) bên trái, "Chi tiết ↗" bên phải — luôn nằm đáy thẻ để các thẻ cạnh nhau thẳng hàng.
  * Nhận dữ liệu thuần (không phụ thuộc type admin) để khung chat truyền vào được.
  */
 export type PromoCardData = {
@@ -31,36 +34,88 @@ const AIRLINE_ACCENT: Record<string, string> = {
   QH: 'var(--chart-4)',
 };
 const DEFAULT_ACCENT = 'var(--primary)';
-// khuyết bán nguyệt bán kính 6px, cách nhau 16px dọc 2 mép trái / phải → mép răng cưa của voucher
-const SCALLOPED_EDGES =
-  'radial-gradient(circle at 0 8px, transparent 6px, #000 6.5px) left / 51% 16px repeat-y, ' +
-  'radial-gradient(circle at 100% 8px, transparent 6px, #000 6.5px) right / 51% 16px repeat-y';
 const COPIED_RESET_MS = 1500;
+// quá nhiều chặng làm thẻ cao lệch các thẻ bên cạnh → chỉ ghi vài chặng đầu + "+N"
+const MAX_ROUTES_SHOWN = 3;
 
-/** Ngày dạng dd/mm/yyyy. */
-const day = (iso?: string | null) => {
-  if (!iso) return null;
-  const [year, month, date] = iso.slice(0, 10).split('-');
-  return `${date}/${month}/${year}`;
-};
-/** Khoảng ngày "từ – đến", thiếu đầu nào thì "…". */
-const range = (start?: string | null, end?: string | null) =>
-  start || end ? `${day(start) || '…'} – ${day(end) || '…'}` : null;
-
-/** Chọn dạng voucher hay thẻ thường theo việc có mã khuyến mãi. */
+/** Thẻ khuyến mãi (xem docstring đầu file). */
 export default function PromoCard({ promo }: { promo: PromoCardData }) {
   const accent = AIRLINE_ACCENT[promo.airline] || DEFAULT_ACCENT;
-  return promo.code ? <Voucher promo={promo} accent={accent} /> : <PlainCard promo={promo} accent={accent} />;
+  const booking = dateRange(promo.bookingStart, promo.bookingEnd);
+  const travel = dateRange(promo.travelStart, promo.travelEnd);
+  const routes = routeText(promo.routes);
+  return (
+    <div
+      className="border-border bg-card flex h-full flex-col rounded-xl border border-l-[3px] px-3.5 py-3 shadow-2xs"
+      style={{ borderLeftColor: accent }}
+    >
+      <div className="flex items-start gap-2">
+        <span
+          className="text-primary-foreground mt-0.5 shrink-0 rounded px-1.5 py-px text-[10px] font-bold tracking-wide"
+          style={{ background: accent }}
+        >
+          {promo.airline}
+        </span>
+        <p className="text-foreground line-clamp-2 text-[13.5px] leading-snug font-semibold" title={promo.name}>
+          {promo.name || 'Chưa có tên'}
+        </p>
+      </div>
+
+      {promo.discount && (
+        <p
+          className="mt-1.5 line-clamp-2 text-[13px] leading-snug font-bold first-letter:uppercase"
+          style={{ color: accent }}
+          title={promo.discount}
+        >
+          {promo.discount}
+        </p>
+      )}
+
+      <div className="text-muted-foreground mt-2 space-y-0.5 text-[11.5px] tabular-nums">
+        {booking && <InfoLine icon={<CalendarDays size={12} />} text={`Đặt vé ${booking}`} />}
+        {travel && <InfoLine icon={<PlaneTakeoff size={12} />} text={`Bay ${travel}`} />}
+        {routes && <InfoLine icon={<MapPin size={12} />} text={routes} />}
+        {promo.conditions && <p className="text-muted-foreground/85 line-clamp-2 pt-0.5">{promo.conditions}</p>}
+      </div>
+
+      {(promo.code || promo.url) && (
+        <div className="mt-auto flex items-center justify-between gap-2 pt-2.5">
+          {promo.code ? <CodeChip code={promo.code} accent={accent} /> : <span />}
+          {promo.url && (
+            <a
+              href={promo.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium hover:underline"
+              style={{ color: accent }}
+            >
+              Chi tiết <ExternalLink size={12} />
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
-/** Thẻ voucher có nút sao chép mã. */
-function Voucher({ promo, accent }: { promo: PromoCardData; accent: string }) {
+/** Một dòng thông tin có icon (ngày đặt vé, ngày bay, chặng). */
+function InfoLine({ icon, text }: { icon: ReactNode; text: string }) {
+  return (
+    <p className="flex items-center gap-1.5">
+      <span className="shrink-0">{icon}</span>
+      <span className="truncate">{text}</span>
+    </p>
+  );
+}
+
+/** Mã khuyến mãi: bấm để sao chép. */
+function CodeChip({ code, accent }: { code: string; accent: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(promo.code || '');
+      await navigator.clipboard.writeText(code);
       setCopied(true);
-      notify.success(`Đã sao chép mã ${promo.code}`, { id: `copy-promo-${promo.code}` });
+      notify.success(`Đã sao chép mã ${code}`, { id: `copy-promo-${code}` });
       window.setTimeout(() => setCopied(false), COPIED_RESET_MS);
     } catch {
       // trình duyệt chặn clipboard (http không bảo mật…) → người dùng tự bôi đen mã
@@ -71,83 +126,47 @@ function Voucher({ promo, accent }: { promo: PromoCardData; accent: string }) {
     }
   };
   return (
-    <div className="flex max-w-md overflow-hidden rounded-xl drop-shadow-sm" style={{ WebkitMask: SCALLOPED_EDGES, mask: SCALLOPED_EDGES }}>
-      <div className="text-primary-foreground flex w-24 shrink-0 flex-col items-center justify-center gap-1 px-2 py-4" style={{ background: accent }}>
-        <span className="text-[11px] font-semibold tracking-widest opacity-80">{promo.airline}</span>
-        <span className="text-center text-[15px] leading-tight font-bold">{promo.discount || 'Ưu đãi'}</span>
-      </div>
-      <div className="border-border bg-card min-w-0 flex-1 border-l-2 border-dashed px-4 py-3">
-        <Body promo={promo} />
-        <div className="mt-2 flex items-center gap-2">
-          <code className="rounded-md border border-dashed px-2 py-1 font-mono text-[13px] font-bold tracking-wider" style={{ borderColor: accent, color: accent }}>
-            {promo.code}
-          </code>
-          <button
-            type="button"
-            onClick={copy}
-            className="text-primary-foreground inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium"
-            style={{ background: accent }}
-          >
-            {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Đã chép' : 'Copy'}
-          </button>
-        </div>
-      </div>
-    </div>
+    <button
+      type="button"
+      onClick={copy}
+      title="Sao chép mã"
+      className="hover:bg-muted inline-flex min-w-0 items-center gap-1.5 rounded-md border border-dashed px-2 py-0.5 font-mono text-[12px] font-bold tracking-wider transition-colors"
+      style={{ borderColor: accent, color: accent }}
+    >
+      <span className="truncate">{code}</span>
+      {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}
+    </button>
   );
 }
 
-/** Thẻ khuyến mãi không có mã. */
-function PlainCard({ promo, accent }: { promo: PromoCardData; accent: string }) {
-  return (
-    <div className="border-border bg-card max-w-md rounded-xl border p-4 shadow-2xs" style={{ borderTop: `3px solid ${accent}` }}>
-      <div className="mb-1 flex items-center gap-2">
-        <span className="text-primary-foreground rounded px-1.5 py-0.5 text-[10.5px] font-bold" style={{ background: accent }}>
-          {promo.airline}
-        </span>
-        {promo.discount && (
-          <span className="text-[14px] font-bold" style={{ color: accent }}>
-            {promo.discount}
-          </span>
-        )}
-      </div>
-      <Body promo={promo} />
-      {promo.url && (
-        <a
-          href={promo.url}
-          target="_blank"
-          rel="noreferrer"
-          className="hover:bg-muted mt-2 inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors"
-          style={{ borderColor: accent, color: accent }}
-        >
-          Xem trên website hãng <ExternalLink size={12} />
-        </a>
-      )}
-    </div>
-  );
+/** Ngày dạng dd/mm/yyyy. */
+function day(iso?: string | null): string | null {
+  if (!iso) return null;
+  const [year, month, date] = iso.slice(0, 10).split('-');
+  return `${date}/${month}/${year}`;
 }
 
-/** Thời gian đặt vé, thời gian bay, chặng áp dụng và link chi tiết. */
-function Body({ promo }: { promo: PromoCardData }) {
-  const booking = range(promo.bookingStart, promo.bookingEnd);
-  const travel = range(promo.travelStart, promo.travelEnd);
-  const routes = (promo.routes || []).map((route) => `${route.from || '?'}→${route.to || '?'}`).join(', ');
-  return (
-    <div className="space-y-1">
-      <p className="text-foreground text-[14px] leading-snug font-semibold">{promo.name || 'Chưa có tên'}</p>
-      <div className="text-muted-foreground space-y-0.5 text-[12px] tabular-nums">
-        {booking && (
-          <p className="flex items-center gap-1">
-            <CalendarDays size={12} /> Đặt vé: {booking}
-          </p>
-        )}
-        {travel && (
-          <p className="flex items-center gap-1">
-            <PlaneTakeoff size={12} /> Bay: {travel}
-          </p>
-        )}
-        {routes && <p>Chặng: {routes}</p>}
-        {promo.conditions && <p className="text-muted-foreground/85 line-clamp-2">{promo.conditions}</p>}
-      </div>
-    </div>
-  );
+/** "10/12/2026 – 15/02/2027" / "đến 15/02/2027" / "từ 10/12/2026"; không có ngày nào → null. */
+function dateRange(start?: string | null, end?: string | null): string | null {
+  const from = day(start);
+  const to = day(end);
+  if (from && to) return `${from} – ${to}`;
+  if (to) return `đến ${to}`;
+  if (from) return `từ ${from}`;
+  return null;
+}
+
+/** "HAN → DAD, đến CXR +2": thiếu điểm đi → "đến X", thiếu điểm đến → "từ X"; không chặng nào → null. */
+function routeText(routes?: { from: string | null; to: string | null }[]): string | null {
+  const parts = (routes || [])
+    .map((route) => {
+      if (route.from && route.to) return `${route.from} → ${route.to}`;
+      if (route.to) return `đến ${route.to}`;
+      if (route.from) return `từ ${route.from}`;
+      return null;
+    })
+    .filter((part): part is string => Boolean(part));
+  if (parts.length === 0) return null;
+  const extra = parts.length > MAX_ROUTES_SHOWN ? ` +${parts.length - MAX_ROUTES_SHOWN}` : '';
+  return `Chặng ${parts.slice(0, MAX_ROUTES_SHOWN).join(', ')}${extra}`;
 }

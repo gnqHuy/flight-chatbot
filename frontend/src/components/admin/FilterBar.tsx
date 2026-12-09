@@ -61,6 +61,8 @@ export default function FilterBar({ showAirline = true }: { showAirline?: boolea
           ]}
           ariaLabel="Hãng"
           rounded="xl"
+          // nút nằm sát mép phải trang → menu canh phải; canh trái thì menu tràn ra ngoài, kéo cả trang cuộn ngang
+          align="right"
           highlightActive
         />
       )}
