@@ -184,6 +184,9 @@ def _save_progress(session: Session, run: PipelineRun, stats: dict) -> None:
 
 def _finish_run(session: Session, run: PipelineRun, stats: dict) -> None:
     """Giờ kết thúc + tổng số URL tải / trang nạp / token LLM / chi phí ước tính."""
+    # ghi lại stage_stats: promo_flow.finish (tắt bài hết hạn, cộng token) chạy SAU lần _save_progress cuối → trước
+    # 08/12/2026 báo cáo luôn ghi "Tắt (hết hạn): 0", "Token format: 0" dù đã tắt / đã format
+    run.stage_stats = dict(stats)
     run.finished_at = datetime.now(timezone.utc)
     fetch_stats = stats.get("fetch") or {}
     run.urls_crawled = fetch_stats.get("static", 0) + fetch_stats.get("browser", 0) + fetch_stats.get("pdf", 0)

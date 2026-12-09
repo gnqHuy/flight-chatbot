@@ -49,6 +49,9 @@ class AirlinePromoReport:
     protected: int = 0                                 # lẽ ra tắt nhưng admin đã sửa / ẩn / text tay → giữ
     tokens: int = 0
     errors: list[str] = field(default_factory=list)
+    # danh sách URL theo nhóm cho trang chi tiết run: new / reactivated / changed / deactivated_gone /
+    # deactivated_expired / protected → [{"id", "url", "title"}]
+    urls: dict[str, list[dict]] = field(default_factory=dict)
 
 
 @dataclass
@@ -79,7 +82,15 @@ def prepare(session: Session, opts: PipelineOptions) -> PromoRun:
         report = report_from(discovery, plan)
         before = set(_ids_by_url(session, plan))
         run.live_ids[code] = apply_sync(session, plan, now)
-        run.new_ids |= run.live_ids[code] - before
+        new_ids = run.live_ids[code] - before
+        run.new_ids |= new_ids
+        titles = {item.url: item.title for item in discovery.live}
+        report.urls = {
+            "new": [url_entry(url_row, titles.get(url_row.url)) for url_row in _url_rows(session, new_ids)],
+            "reactivated": [url_entry(url_row, item.title) for item, url_row in plan.reactivate],
+            "deactivated_gone": [url_entry(url_row) for url_row in plan.gone],
+            "protected": [url_entry(url_row) for url_row, _reason in plan.protected],
+        }
         run.reports[code] = report
         logger.info("[promo] %s: %d bài đang chạy (mới %d, bật lại %d) — tắt %d bài đã gỡ, giữ %d bài sửa tay",
                     code, report.live, report.new, report.reactivated, report.deactivated_gone, report.protected)
@@ -115,13 +126,16 @@ def after_stage(stage: str, session: Session, run: PromoRun) -> None:
     for code, live in run.live_ids.items():
         report = run.reports[code]
         report.changed = report.unchanged = report.skipped = 0
+        changed_ids = set()
         for staging in _stagings(session, live - run.new_ids):
             if staging.status == "EXTRACTED":
                 report.changed += 1
+                changed_ids.add(staging.url_id)
             elif staging.status in UNCHANGED_STATES:
                 report.unchanged += 1
             elif staging.status == "SKIPPED":
                 report.skipped += 1
+        report.urls["changed"] = [url_entry(url_row) for url_row in _url_rows(session, changed_ids)]
 
 
 def finish(session: Session, run: PromoRun) -> dict:
@@ -135,14 +149,29 @@ def finish(session: Session, run: PromoRun) -> dict:
                 continue
             if protect_reason(session, url_row):
                 report.protected += 1
+                report.urls.setdefault("protected", []).append(url_entry(url_row))
             else:
                 expired.append(url_row)
+        report.urls["deactivated_expired"] = [url_entry(url_row) for url_row in expired]   # trước khi tắt
         deactivate(session, expired, now)
         report.deactivated_expired = len(expired)
         report.tokens = sum(staging.tokens_used or 0 for staging in _stagings(session, live)
                             if staging.formatted_at and staging.formatted_at >= run.started_at)
     session.commit()
     return run.stats()
+
+
+def url_entry(url_row: CrawlerUrl, title: str | None = None) -> dict:
+    """1 dòng danh sách URL của báo cáo: tiêu đề tìm thấy trên trang danh sách → tiêu đề kho → tiêu đề lúc discover."""
+    staging_title = url_row.staging.title if url_row.staging is not None else None
+    return {"id": url_row.id, "url": url_row.url, "title": title or staging_title or url_row.title or ""}
+
+
+def _url_rows(session: Session, url_ids: set[int]) -> list[CrawlerUrl]:
+    """Các dòng crawler_urls theo id (sắp theo id cho báo cáo ổn định)."""
+    if not url_ids:
+        return []
+    return list(session.exec(select(CrawlerUrl).where(CrawlerUrl.id.in_(url_ids)).order_by(CrawlerUrl.id)).all())
 
 
 def _stagings(session: Session, url_ids: set[int]) -> list[CrawlerStaging]:

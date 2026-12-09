@@ -31,10 +31,13 @@ export default function KpiCard({ label, kpi, format, higherIsBetter, hint }: Pr
       <span className="text-foreground mt-1.5 text-[26px] leading-tight font-semibold tracking-tight tabular-nums">
         {kpi ? format(value) : <span className="bg-muted inline-block h-7 w-24 animate-pulse rounded-md" />}
       </span>
-      <div className="mt-2 flex h-7 items-end justify-between gap-2">
+      {/* Nhãn KHÔNG xuống dòng: kỳ trước không có dữ liệu (chọn 30 / 90 ngày) → chữ "so kỳ trước: —" trong thẻ hẹp
+          từng gãy 3 dòng, tràn ngược lên đè con số (hàng cao cố định, căn đáy). Thiếu chỗ → cắt "…", sparkline co lại. */}
+      <div className="mt-2 flex h-7 min-w-0 items-end justify-between gap-2">
         {kpi ? (
           <span
-            className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold tabular-nums ${
+            title={delta == null ? 'Kỳ trước cùng độ dài không có dữ liệu để so sánh' : undefined}
+            className={`min-w-0 truncate rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold whitespace-nowrap tabular-nums ${
               good == null
                 ? 'bg-muted text-muted-foreground'
                 : good
@@ -48,7 +51,7 @@ export default function KpiCard({ label, kpi, format, higherIsBetter, hint }: Pr
           <span className="bg-muted inline-block h-4 w-16 animate-pulse rounded" />
         )}
         {spark.length > 1 && (
-          <div className="h-7 w-20 shrink-0">
+          <div className="h-7 w-20 min-w-10 shrink">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={spark}>
                 <Line type="monotone" dataKey="v" stroke={ACCENT} strokeWidth={1.75} dot={false} isAnimationActive={false} />

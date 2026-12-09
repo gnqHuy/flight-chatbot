@@ -6,7 +6,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import AppShell from '@/components/AppShell';
 import AppToaster from '@/components/ui/AppToaster';
 
-import { Inter, Lora, Fira_Code } from 'next/font/google';
+import { Inter, Lora, JetBrains_Mono } from 'next/font/google';
 
 const fontSans = Inter({
   subsets: ['latin', 'vietnamese'],
@@ -18,8 +18,10 @@ const fontSerif = Lora({
   variable: '--font-app-serif',
 });
 
-const fontMono = Fira_Code({
-  subsets: ['latin'],
+// Fira Code không có bộ chữ tiếng Việt → chữ có dấu (Ậ, Ữ…) lấy từ font khác, lệch nét / lệch độ rộng trong khối
+// context, log. JetBrains Mono có subset 'vietnamese'.
+const fontMono = JetBrains_Mono({
+  subsets: ['latin', 'vietnamese'],
   variable: '--font-app-mono',
 });
 

@@ -191,6 +191,14 @@ export interface RunSummary {
   finished_at: string | null;
   heartbeat_at: string | null;
   requested_by: string | null;
+  /** chỉ có ở response xếp run: backend có tự bật worker không (data_pipeline/worker_launcher) */
+  worker?: WorkerLaunch;
+}
+
+/** Kết quả tự bật worker sau khi xếp run */
+export interface WorkerLaunch {
+  started: boolean;
+  reason: string;
 }
 
 /** Dòng bảng lịch sử (GET /runs) */
@@ -218,6 +226,13 @@ export interface PipelineEvent {
   stage: string | null;
   message: string;
   data: { traceback?: string } | null;
+}
+
+/** GET /admin/pipeline/settings — khoá chạy lại pipeline kho tri thức (.env PIPELINE_KB_RERUN_ENABLED). */
+export interface PipelineSettings {
+  kb_rerun_enabled: boolean;
+  /** category URL khuyến mãi — vẫn chạy lại / sửa được khi khoá */
+  promotion_category: string;
 }
 
 export interface WorkerStatus {
@@ -364,7 +379,7 @@ export type PromotionPatch = Partial<
 
 export interface PromotionPatchResult extends Promotion {
   qdrant_synced: boolean | null;
-  rerun: { queued: boolean; run_id?: string; reason?: string; active_run_id?: string };
+  rerun: { queued: boolean; run_id?: string; reason?: string; active_run_id?: string; worker?: WorkerLaunch };
 }
 
 // ── Thử truy vấn (playground) — backend: api/routes/admin/playground.py ──────────────────────────────────────

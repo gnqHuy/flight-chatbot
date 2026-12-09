@@ -9,6 +9,8 @@ import Modal, { AdminButton } from '../Modal';
 import { CATEGORY_LABELS, PIPELINE_AIRLINES, PIPELINE_STAGES, STAGE_LABELS } from '../format';
 
 type Props = {
+  /** false (cả lúc chưa tải xong) = khoá chạy lại pipeline kho tri thức → chỉ còn đồng bộ khuyến mãi */
+  kbRerunEnabled: boolean;
   /** đã xếp hàng thành công */
   onQueued: (run: RunSummary) => void;
   /** 409: đang có run khác */
@@ -23,7 +25,7 @@ const FORM_CATEGORIES = Object.keys(CATEGORY_LABELS).filter((category) => catego
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((value) => value !== item) : [...list, item]);
 
 /** Form "Chạy pipeline" → hộp tóm tắt → xếp hàng. Kèm nút nhanh "Đồng bộ khuyến mãi". */
-export default function RunForm({ onQueued, onConflict, onError }: Props) {
+export default function RunForm({ kbRerunEnabled, onQueued, onConflict, onError }: Props) {
   const [stages, setStages] = useState<PipelineStage[]>(['chunk', 'index']);
   const [airlines, setAirlines] = useState<string[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -52,53 +54,59 @@ export default function RunForm({ onQueued, onConflict, onError }: Props) {
     }
   };
 
+  const promoButton = (
+    <AdminButton
+      variant={kbRerunEnabled ? 'ghost' : 'primary'}
+      onClick={() => setConfirming('promo')}
+      title="Đọc trang danh sách khuyến mãi → thêm/tắt bài → tải lại, chỉ chuẩn hoá bài mới / đổi nội dung"
+    >
+      <TagIcon size={14} /> Đồng bộ khuyến mãi
+    </AdminButton>
+  );
+  const airlineField = (
+    <Field label="Hãng (không chọn = cả 2)">
+      {PIPELINE_AIRLINES.map((code) => (
+        <Check key={code} checked={airlines.includes(code)} onChange={() => setAirlines(toggle(airlines, code))}>
+          {code}
+        </Check>
+      ))}
+    </Field>
+  );
+
   return (
     <section className="border-border bg-card space-y-3.5 rounded-2xl border p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <h2 className="text-card-foreground text-[14px] font-semibold">Chạy pipeline</h2>
-        <AdminButton
-          onClick={() => setConfirming('promo')}
-          title="Đọc trang danh sách khuyến mãi → thêm/tắt bài → tải lại, chỉ chuẩn hoá bài mới / đổi nội dung"
-        >
-          <TagIcon size={14} /> Đồng bộ khuyến mãi
-        </AdminButton>
+        <h2 className="text-card-foreground text-[14px] font-semibold">
+          {kbRerunEnabled ? 'Chạy pipeline' : 'Đồng bộ khuyến mãi'}
+        </h2>
+        {kbRerunEnabled && promoButton}
       </div>
 
-      <Field label="Bước (chạy theo thứ tự)">
-        {PIPELINE_STAGES.map((stage, index) => (
-          <Check key={stage} checked={stages.includes(stage)} onChange={() => setStages(toggle(stages, stage))}>
-            <span className="text-muted-foreground tabular-nums">{index + 1}.</span> {STAGE_LABELS[stage]}
-          </Check>
-        ))}
-      </Field>
-      <Field label="Hãng (không chọn = cả 3)">
-        {PIPELINE_AIRLINES.map((code) => (
-          <Check key={code} checked={airlines.includes(code)} onChange={() => setAirlines(toggle(airlines, code))}>
-            {code}
-          </Check>
-        ))}
-      </Field>
-      <Field label="Category (không chọn = mặc định từng bước)">
-        {FORM_CATEGORIES.map((category) => (
-          <Check key={category} checked={categories.includes(category)} onChange={() => setCategories(toggle(categories, category))}>
-            {CATEGORY_LABELS[category]}
-          </Check>
-        ))}
-      </Field>
-      <Field label="Tuỳ chọn">
-        <Check checked={force} onChange={() => setForce(!force)}>
-          force — làm lại cả trang đã qua bước đó
-        </Check>
-        <Check checked={includeReview} onChange={() => setIncludeReview(!includeReview)}>
-          include_review — chunk cả trang NEEDS_REVIEW
-        </Check>
-      </Field>
-
-      <div className="flex justify-end">
-        <AdminButton variant="primary" disabled={!orderedStages.length} onClick={() => setConfirming('stages')}>
-          <Play size={14} /> Chạy…
-        </AdminButton>
-      </div>
+      {kbRerunEnabled ? (
+        <StageFields
+          stages={stages}
+          setStages={setStages}
+          airlineField={airlineField}
+          categories={categories}
+          setCategories={setCategories}
+          force={force}
+          setForce={setForce}
+          includeReview={includeReview}
+          setIncludeReview={setIncludeReview}
+          onRun={() => setConfirming('stages')}
+          canRun={orderedStages.length > 0}
+        />
+      ) : (
+        <>
+          {/* Khoá 08/12/2026 (backend runs.run_allowed): chạy lại bước pipeline từ admin dễ ghi đè kho đã duyệt */}
+          <p className="text-muted-foreground text-[12.5px]">
+            Chạy lại pipeline kho tri thức đã khoá — chỉ còn đồng bộ khuyến mãi (và chạy lại URL khuyến mãi ở trang Kho tri
+            thức). Mở lại: đặt <code className="font-mono">PIPELINE_KB_RERUN_ENABLED=1</code> trong .env của backend.
+          </p>
+          {airlineField}
+          <div className="flex justify-end">{promoButton}</div>
+        </>
+      )}
 
       <Modal
         open={confirming !== null}
@@ -168,5 +176,57 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange: ()
       <input type="checkbox" checked={checked} onChange={onChange} className="accent-primary" />
       {children}
     </label>
+  );
+}
+
+type StageFieldsProps = {
+  stages: PipelineStage[];
+  setStages: (stages: PipelineStage[]) => void;
+  airlineField: React.ReactNode;
+  categories: string[];
+  setCategories: (categories: string[]) => void;
+  force: boolean;
+  setForce: (force: boolean) => void;
+  includeReview: boolean;
+  setIncludeReview: (includeReview: boolean) => void;
+  onRun: () => void;
+  canRun: boolean;
+};
+
+/** Form chọn bước / hãng / category / tuỳ chọn — chỉ hiện khi mở khoá chạy lại pipeline kho tri thức. */
+function StageFields(props: StageFieldsProps) {
+  const { stages, setStages, airlineField, categories, setCategories, force, setForce, includeReview, setIncludeReview } = props;
+  return (
+    <>
+      <Field label="Bước (chạy theo thứ tự)">
+        {PIPELINE_STAGES.map((stage, index) => (
+          <Check key={stage} checked={stages.includes(stage)} onChange={() => setStages(toggle(stages, stage))}>
+            <span className="text-muted-foreground tabular-nums">{index + 1}.</span> {STAGE_LABELS[stage]}
+          </Check>
+        ))}
+      </Field>
+      {airlineField}
+      <Field label="Category (không chọn = mặc định từng bước)">
+        {FORM_CATEGORIES.map((category) => (
+          <Check key={category} checked={categories.includes(category)} onChange={() => setCategories(toggle(categories, category))}>
+            {CATEGORY_LABELS[category]}
+          </Check>
+        ))}
+      </Field>
+      <Field label="Tuỳ chọn">
+        <Check checked={force} onChange={() => setForce(!force)}>
+          force — làm lại cả trang đã qua bước đó
+        </Check>
+        <Check checked={includeReview} onChange={() => setIncludeReview(!includeReview)}>
+          include_review — chunk cả trang NEEDS_REVIEW
+        </Check>
+      </Field>
+
+      <div className="flex justify-end">
+        <AdminButton variant="primary" disabled={!props.canRun} onClick={props.onRun}>
+          <Play size={14} /> Chạy…
+        </AdminButton>
+      </div>
+    </>
   );
 }

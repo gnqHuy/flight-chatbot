@@ -15,11 +15,16 @@ final_response_spec.md mục 4). Code đặt nguyên văn bảng vào câu trả
   - In đậm ô tốt nhất của "Giá/người" và "Thời gian bay" (khi các cột khác nhau; thời gian bay chênh < 15 phút → không in
     đậm, coi như nhau). Thiếu dữ liệu → "—" + chú thích dưới bảng. Đổi / hoàn được nhưng Duffel không trả phí →
     "Được (phí chưa rõ)"; phí 0 → "Được (miễn phí)".
+  - Tiện nghi (09/12/2026, flight_parser): "Ghế" (khoảng cách ghế inch · chỗ để chân · loại ghế), "Ổ cắm / Wifi",
+    "Chọn ghế trước", "Phát thải CO₂" (kg/người = tổng ÷ số khách; in đậm ô thấp nhất khi chênh ≥ 5 kg) — cùng luật
+    giữ / "Giống nhau" như hàng khác; hãng không trả (VJ: chọn ghế trước) → "—".
   - Khứ hồi: thêm hàng "Chiều về".
   - Luôn có dòng trống sau bảng (Markdown: dòng ngay sau bảng không có "|" vẫn bị hiểu là hàng bảng).
   - "### Ưu và nhược điểm" (pros_cons — CODE dựng, LLM chỉ viết "### Nên chọn"): mỗi cột "**<cột>** — Ưu: …; Nhược: …"
     chỉ gồm điểm KHÁC nhau giữa các cột (rẻ / đắt nhất, bay ngắn / lâu nhất khi chênh ≥ 15 phút, bay thẳng, có / không
-    kèm hành lý, đổi miễn phí / có phí, được / không được hoàn); ô "—" không thành ưu hay nhược. > 3 chuyến khác nhau
+    kèm hành lý, đổi miễn phí / có phí, được / không được hoàn, ghế rộng / hẹp nhất khi chênh ≥ 2 inch, có ổ cắm /
+    wifi (chỉ ưu — không có không thành nhược: chuyến nội địa hầu như không có), được / không được chọn ghế trước, ít /
+    nhiều phát thải nhất khi chênh ≥ 5 kg/người); ô "—" không thành ưu hay nhược. > 3 chuyến khác nhau
     của ≥ 2 hãng → 1 dòng / hãng. Bảng có đúng 2 hãng → thêm "Giá: <hãng> rẻ hơn <hãng> từ X đến Y/người".
 Khối trả về: TABLE_HEADER → phần hiển thị (bảng + Giống nhau + chú thích "—" + chuyến bị cắt + ưu / nhược điểm) →
 TABLE_END → "SO SÁNH TÍNH SẴN" (chênh lệch giá / thời gian bay / giá theo hãng, khác biệt giữa các hạng liền kề của cùng
@@ -59,12 +64,25 @@ ROW_CARRY_ON = "Hành lý xách tay"
 ROW_CHECKED = "Hành lý ký gửi"
 ROW_CHANGE = "Đổi vé"
 ROW_REFUND = "Hoàn vé"
+ROW_SEAT = "Ghế"
+ROW_COMFORT = "Ổ cắm / Wifi"
+ROW_SEAT_SELECTION = "Chọn ghế trước"
+ROW_EMISSIONS = "Phát thải CO₂"
 ROW_RETURN = "Chiều về"
 # tiêu chí khách hỏi (AnalysisCriteria) → hàng luôn giữ dù các chuyến giống nhau
 CRITERIA_ROWS = {
     "TIME": (ROW_TIME,), "DURATION": (ROW_DURATION, ROW_STOPS), "BAGGAGE": (ROW_CARRY_ON, ROW_CHECKED),
-    "FLEXIBILITY": (ROW_CHANGE, ROW_REFUND), "AIRCRAFT": (ROW_AIRCRAFT,),
+    "FLEXIBILITY": (ROW_CHANGE, ROW_REFUND), "AIRCRAFT": (ROW_AIRCRAFT, ROW_SEAT),
+    "SERVICE": (ROW_SEAT, ROW_COMFORT, ROW_SEAT_SELECTION),
 }
+# chênh dưới ngưỡng không phải điểm khác biệt đáng kể (đo 09/12/2026: ghế VN 31–32" ↔ VJ 28"; phát thải cùng chặng
+# lệch 1–3 kg giữa các máy bay cùng cỡ, 26 ↔ 45 kg khi khác cỡ máy bay)
+SEAT_PITCH_MIN_DIFF = 2             # inch
+EMISSIONS_MIN_DIFF_KG = 5           # kg/người
+LEGROOM_TEXT = {"less": "để chân hẹp", "standard": "để chân tiêu chuẩn", "more": "để chân rộng"}
+SEAT_TYPE_TEXT = {"recliner": "ghế ngả", "full_flat_pod": "ghế nằm phẳng", "angle_flat": "ghế ngả gần phẳng",
+                  "skycouch": "ghế dãy nằm được"}     # "standard" → không ghi (ghế thường)
+YES, NO = "Được", "Không"
 # ── ưu / nhược điểm (code dựng, đặt dưới bảng) ── LLM tự viết thì chép số bảng, đọc ô "—" thành "không hỗ trợ", tự tính
 # chênh lệch sai (eval 23/11/2026: an-fares, an-3, an-six) → LLM chỉ viết "### Nên chọn"
 PROS_CONS_HEADER = "### Ưu và nhược điểm"
@@ -149,7 +167,7 @@ def fare_label(flight: dict) -> str:
 
 
 def build_rows(flights: list[dict], passengers: int) -> list[Row]:
-    """Các hàng của bảng so sánh: giá, hãng, giờ bay, thời gian bay, điểm dừng, hạng, hành lý."""
+    """Các hàng của bảng so sánh: giá, hãng, giờ bay, thời gian bay, điểm dừng, hạng, hành lý, đổi / hoàn, tiện nghi."""
     outbound = [_itinerary(flight, 0) for flight in flights]
     rows = [
         Row(ROW_PRICE, [_price(flight, passengers) for flight in flights],
@@ -165,6 +183,11 @@ def build_rows(flights: list[dict], passengers: int) -> list[Row]:
         Row(ROW_CHECKED, [_baggage(flight.get("checkedBaggage")) for flight in flights]),
         Row(ROW_CHANGE, [_condition(flight.get("changeCondition")) for flight in flights]),
         Row(ROW_REFUND, [_condition(flight.get("refundCondition")) for flight in flights]),
+        Row(ROW_SEAT, [_seat(flight.get("seat")) for flight in flights]),
+        Row(ROW_COMFORT, [_comfort(flight) for flight in flights]),
+        Row(ROW_SEAT_SELECTION, [_yes_no(flight.get("advanceSeatSelection")) for flight in flights]),
+        Row(ROW_EMISSIONS, [_emissions(flight, passengers) for flight in flights],
+            [_emissions_value(flight, passengers) for flight in flights], min_spread=EMISSIONS_MIN_DIFF_KG),
     ]
     if any(len(flight.get("itineraries") or []) > 1 for flight in flights):
         rows.append(Row(ROW_RETURN, [_return_leg(_itinerary(flight, 1)) for flight in flights]))
@@ -223,7 +246,8 @@ def pros_cons(flights: list[dict], titles: list[str], passengers: int) -> str:
 
 
 def column_traits(flights: list[dict], passengers: int) -> list[Traits]:
-    """Ưu / nhược của từng cột so với các cột còn lại (thứ tự: giá, thời gian bay, điểm dừng, hành lý, đổi, hoàn)."""
+    """Ưu / nhược của từng cột so với các cột còn lại (thứ tự: giá, thời gian bay, điểm dừng, hành lý, đổi, hoàn,
+    ghế, ổ cắm / wifi, chọn ghế trước, phát thải)."""
     traits = [Traits() for _ in flights]
     outbound = [_itinerary(flight, 0) for flight in flights]
     _extreme_traits(traits, [price_per_person(float(flight.get("price") or 0), passengers) for flight in flights],
@@ -235,6 +259,12 @@ def column_traits(flights: list[dict], passengers: int) -> list[Traits]:
     _baggage_traits(traits, [_baggage(flight.get("cabinBaggage")) for flight in flights], "hành lý xách tay")
     _condition_traits(traits, [flight.get("changeCondition") for flight in flights], "đổi vé", fee_is_con=True)
     _condition_traits(traits, [flight.get("refundCondition") for flight in flights], "hoàn vé", fee_is_con=False)
+    _seat_traits(traits, [_seat_pitch(flight) for flight in flights])
+    _amenity_traits(traits, [flight.get("power") for flight in flights], "có ổ cắm điện")
+    _amenity_traits(traits, [_wifi_label(flight) for flight in flights], None)
+    _seat_selection_traits(traits, [flight.get("advanceSeatSelection") for flight in flights])
+    _extreme_traits(traits, [_emissions_value(flight, passengers) for flight in flights],
+                    best="ít phát thải CO₂ nhất", worst="phát thải CO₂ nhiều nhất", min_spread=EMISSIONS_MIN_DIFF_KG)
     return traits
 
 
@@ -324,6 +354,39 @@ def _condition_traits(traits: list[Traits], conditions: list[dict | None], label
             trait.cons.append(f"{label} có phí {format_money(penalty)}đ")
         else:
             trait.pros.append(f"được {label} (có phí {format_money(penalty)}đ)")
+
+
+def _seat_traits(traits: list[Traits], pitches: list[int | None]) -> None:
+    """Ghế rộng nhất → ưu, hẹp nhất → nhược (kèm số inch: "ghế rộng nhất (32")"); chênh < 2 inch → bỏ qua."""
+    known = [pitch for pitch in pitches if pitch is not None]
+    if len(known) < 2 or max(known) - min(known) < SEAT_PITCH_MIN_DIFF:
+        return
+    for trait, pitch in zip(traits, pitches):
+        if pitch == max(known):
+            trait.pros.append(f'ghế rộng nhất ({pitch}")')
+        elif pitch == min(known):
+            trait.cons.append(f'ghế hẹp nhất ({pitch}")')
+
+
+def _amenity_traits(traits: list[Traits], values: list, label: str | None) -> None:
+    """Ổ cắm / wifi: cột có → ưu, chỉ khi có cột không có (False). Không có KHÔNG thành nhược — chuyến nội địa
+    hầu như không có, ghi "không có wifi" cho mọi vé VJ chỉ là nhiễu. label None → giá trị chính là câu ưu điểm."""
+    if not any(value is False for value in values) or not any(values):
+        return
+    for trait, value in zip(traits, values):
+        if value:
+            trait.pros.append(label or value)
+
+
+def _seat_selection_traits(traits: list[Traits], values: list[bool | None]) -> None:
+    """Chọn ghế trước: chỉ khi có cột được VÀ cột không được (None — hãng không trả — bỏ qua)."""
+    if True not in values or False not in values:
+        return
+    for trait, value in zip(traits, values):
+        if value is True:
+            trait.pros.append("được chọn ghế trước")
+        elif value is False:
+            trait.cons.append("không được chọn ghế trước")
 
 
 def _traits_text(trait: Traits) -> str:
@@ -439,6 +502,9 @@ def _fare_step_fact(lower: dict, higher: dict, lower_title: str, higher_title: s
         step = _condition_step(label, lower.get(key), higher.get(key))
         if step:
             changes.append(step)
+    seat_selection = _seat_selection_step(lower.get("advanceSeatSelection"), higher.get("advanceSeatSelection"))
+    if seat_selection:
+        changes.append(seat_selection)
     if len(changes) == 1:
         changes.append("điều kiện vé như nhau theo dữ liệu hiện có")
     return f"{higher_title} so với {lower_title}: " + "; ".join(changes) + "."
@@ -473,6 +539,13 @@ def _condition_step(label: str, lower: dict | None, higher: dict | None) -> str 
     if high_fee < low_fee:
         return f"phí {label} thấp hơn {format_money(low_fee - high_fee)}đ"
     return f"phí {label} cao hơn {format_money(high_fee - low_fee)}đ"
+
+
+def _seat_selection_step(lower: bool | None, higher: bool | None) -> str | None:
+    """Khác biệt chọn ghế trước giữa 2 hạng liền kề; thiếu dữ liệu 1 bên → không so."""
+    if lower is None or higher is None or lower == higher:
+        return None
+    return "được chọn ghế trước (hạng dưới không được)" if higher else "không được chọn ghế trước (hạng dưới được)"
 
 
 def _header_line(titles: list[str]) -> str:
@@ -594,3 +667,69 @@ def _return_leg(leg: dict) -> str:
     if not leg:
         return MISSING
     return f"{leg.get('flightNumber') or '?'} {_times(leg)} · {leg.get('duration') or MISSING}"
+
+
+def _seat(seat: dict | None) -> str:
+    """Ghế (flight_parser "seat") → '32" · để chân rộng · ghế ngả'; ghế thường không ghi loại; không dữ liệu → "—"."""
+    if not seat:
+        return MISSING
+    parts = []
+    if seat.get("pitch"):
+        parts.append(f'{seat["pitch"]}"')
+    if seat.get("legroom") in LEGROOM_TEXT:
+        parts.append(LEGROOM_TEXT[seat["legroom"]])
+    if seat.get("type") in SEAT_TYPE_TEXT:
+        parts.append(SEAT_TYPE_TEXT[seat["type"]])
+    return " · ".join(parts) or MISSING
+
+
+def _seat_pitch(flight: dict) -> int | None:
+    """Khoảng cách ghế (inch) của vé, không có → None."""
+    return (flight.get("seat") or {}).get("pitch")
+
+
+def _wifi_label(flight: dict) -> str | bool | None:
+    """Wifi: có → cụm ưu điểm ("có wifi (trả phí)"), không → False, không dữ liệu → None."""
+    wifi = flight.get("wifi")
+    if not wifi:
+        return wifi
+    cost = {"free": " (miễn phí)", "paid": " (trả phí)"}.get(flight.get("wifiCost") or "", "")
+    return f"có wifi{cost}"
+
+
+def _comfort(flight: dict) -> str:
+    """'Có ổ cắm · Wifi trả phí' / 'Không ổ cắm · Không wifi'; cả 2 không dữ liệu → "—"."""
+    parts = []
+    power = flight.get("power")
+    if power is not None:
+        parts.append("Có ổ cắm" if power else "Không ổ cắm")
+    wifi = _wifi_label(flight)
+    if wifi is False:
+        parts.append("Không wifi")
+    elif wifi:
+        parts.append(wifi.replace("có wifi", "Wifi"))
+    return " · ".join(parts) or MISSING
+
+
+def _yes_no(value: bool | None) -> str:
+    """True → "Được", False → "Không", None (hãng không trả) → "—"."""
+    if value is None:
+        return MISSING
+    return YES if value else NO
+
+
+def _emissions_value(flight: dict, passengers: int) -> float:
+    """Phát thải CO₂ kg/người (tổng ÷ số khách); không dữ liệu → inf (như duration_minutes: bỏ qua khi so)."""
+    total = flight.get("emissionsKg")
+    if total is None:
+        return float("inf")
+    return round(total / max(1, passengers))
+
+
+def _emissions(flight: dict, passengers: int) -> str:
+    """'~29 kg/người' (> 1 khách: trung bình) / '29 kg/người'; không dữ liệu → "—"."""
+    value = _emissions_value(flight, passengers)
+    if value == float("inf"):
+        return MISSING
+    approx = "~" if passengers > 1 else ""
+    return f"{approx}{int(value)} kg/người"

@@ -17,6 +17,7 @@ import { usePolling } from '@/components/admin/useAsync';
 import {
   ACTIVE_RUN_STATUSES,
   PROMO_METRIC_LABELS,
+  PROMO_URL_GROUP_LABELS,
   RUN_STATUS_STYLE,
   STAGE_LABELS,
   fmtDateTime,
@@ -107,6 +108,8 @@ export default function RunDetailPage() {
             <StageStats stats={run.stage_stats} />
           </div>
 
+          <PromoUrls reports={run.stage_stats?.promo as PromoReports | undefined} />
+
           {run.error_message && (
             <pre className="border-destructive/30 bg-destructive/10 text-destructive max-h-64 overflow-auto rounded-2xl border p-4 font-mono text-[12px] whitespace-pre-wrap">
               {run.error_message}
@@ -126,7 +129,8 @@ function InfoCard({ run }: { run: RunDetail }) {
   const rows: [string, React.ReactNode][] = [
     ['Người chạy', run.requester?.email || (params?.source === 'cli' || !params ? 'CLI (terminal)' : '—')],
     ['Xếp hàng lúc', fmtDateTime(run.queued_at)],
-    ['Bắt đầu', fmtDateTime(run.started_at)],
+    // started_at được ghi = lúc xếp hàng (runs.enqueue), worker ghi lại khi nhận run → run còn chờ chưa thật sự bắt đầu
+    ['Bắt đầu', run.status === 'queued' ? '—' : fmtDateTime(run.started_at)],
     ['Kết thúc', fmtDateTime(run.finished_at)],
     ['Thời lượng', run.status === 'queued' ? '—' : fmtDuration(run.started_at, run.finished_at)],
     ['Token LLM / chi phí', `${fmtInt(run.llm_tokens_used)} / ${fmtUsd(run.llm_cost_usd)}`],
@@ -182,6 +186,54 @@ function StageStats({ stats }: { stats: RunDetail['stage_stats'] }) {
             ),
           )}
         </div>
+      )}
+    </section>
+  );
+}
+
+type PromoUrlEntry = { id: number; url: string; title: string };
+type PromoReports = Record<string, { urls?: Record<string, PromoUrlEntry[]> }>;
+
+/** Danh sách URL mới / bật lại / đổi nội dung / bị tắt của lượt đồng bộ khuyến mãi (run cũ trước 08/12/2026 không
+ *  có trường urls → không hiện). Tiêu đề mở trang chi tiết URL, "↗" mở trang gốc. */
+function PromoUrls({ reports }: { reports?: PromoReports }) {
+  const rows = Object.entries(reports || {}).flatMap(([code, report]) =>
+    Object.keys(PROMO_URL_GROUP_LABELS).flatMap((group) =>
+      (report.urls?.[group] || []).map((entry) => ({ code, group, entry })),
+    ),
+  );
+  if (!reports || !Object.values(reports).some((report) => report.urls)) return null;
+  return (
+    <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+      <h3 className="text-foreground mb-2 text-[13px] font-semibold">URL khuyến mãi trong lượt này ({rows.length})</h3>
+      {!rows.length ? (
+        <p className="text-muted-foreground text-[13px]">Không có bài mới, đổi nội dung hay bị tắt — mọi bài giữ nguyên.</p>
+      ) : (
+        <table className="w-full text-[13px]">
+          <thead>
+            <tr className="text-muted-foreground text-left text-[12px]">
+              <th className="w-14 pb-1.5 font-medium">Hãng</th>
+              <th className="w-32 pb-1.5 font-medium">Nhóm</th>
+              <th className="pb-1.5 font-medium">Bài</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ code, group, entry }) => (
+              <tr key={`${group}-${entry.id}`} className="border-border border-t">
+                <td className="py-1.5 font-mono">{code}</td>
+                <td className="py-1.5">{PROMO_URL_GROUP_LABELS[group]}</td>
+                <td className="py-1.5">
+                  <Link href={`/admin/kb/urls/${entry.id}`} className="text-foreground hover:underline">
+                    {entry.title || entry.url}
+                  </Link>{' '}
+                  <a href={entry.url} target="_blank" rel="noreferrer" className="text-primary text-[12px] hover:underline" title={entry.url}>
+                    ↗
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </section>
   );

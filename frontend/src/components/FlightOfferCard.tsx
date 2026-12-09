@@ -1,5 +1,5 @@
 'use client';
-/** Thẻ một chuyến bay: hãng, giờ bay, thời gian, điểm dừng, giá / người, hành lý. */
+/** Thẻ một chuyến bay: hãng, giờ bay, thời gian, điểm dừng, giá / người, hành lý, đổi / hoàn vé, tiện nghi. */
 
 import { FlightOffer } from '@/types/FlightOffer';
 import { pricePerPerson } from '@/utils/flightFilters';
@@ -16,7 +16,14 @@ import {
   Trash2,
   Users,
   CalendarDays,
+  Armchair,
+  Plug,
+  Wifi,
+  Leaf,
+  RefreshCw,
+  Undo2,
 } from 'lucide-react';
+import { conditionLabel, emissionsPerPerson, seatLabel, wifiLabel } from '@/utils/flightExtras';
 
 export const IATA_CITY_MAP: Record<string, string> = {
   HAN: 'Hà Nội',
@@ -211,6 +218,15 @@ const FlightOfferCard: React.FC<Props> = ({
         ? Number(flight.bookableSeats.trim())
         : null;
   const lastTicketDay = formatShortDateVi(flight.lastTicketingDate);
+
+  // Đổi / hoàn vé + tiện nghi (Duffel — null = hãng không trả → không hiện chip, không suy ra "không có")
+  const changeText = conditionLabel(flight.changeCondition);
+  const refundText = conditionLabel(flight.refundCondition);
+  const seatText = seatLabel(flight.seat);
+  const wifiText = wifiLabel(flight);
+  const emissions = emissionsPerPerson(flight, passengerCount);
+  // VJ: Duffel không trả tên gói → backend điền "STANDARD", không đáng hiện thành "Gói STANDARD"
+  const fareName = flight.fareOption && flight.fareOption.toUpperCase() !== 'STANDARD' ? flight.fareOption : null;
 
   const handleCardKeyDown = (e: React.KeyboardEvent) => {
     if (!selectable) return;
@@ -456,7 +472,7 @@ const FlightOfferCard: React.FC<Props> = ({
             })}
           </div>
 
-          {/* TẦNG 3: FOOTER METADATA (Hành lý xách tay / ký gửi + Số ghế còn lại / Hạn xuất vé nếu có — bỏ viền cứng, thu gọn nhẹ mắt) */}
+          {/* TẦNG 3: FOOTER METADATA (Hành lý xách tay / ký gửi + đổi / hoàn vé + ghế / ổ cắm / wifi / CO₂ + Số ghế còn lại / Hạn xuất vé nếu có — bỏ viền cứng, thu gọn nhẹ mắt) */}
           <div className="border-border/50 mt-4 flex flex-wrap items-center gap-2 border-t pt-2.5">
             {hasRealBaggage(flight.cabinBaggage) && (
               <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap">
@@ -472,6 +488,52 @@ const FlightOfferCard: React.FC<Props> = ({
                 <span>
                   Ký gửi: <span className="text-foreground font-medium">{flight.checkedBaggage}</span>
                 </span>
+              </div>
+            )}
+            {changeText && (
+              <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap">
+                <RefreshCw className="text-teal h-3 w-3 shrink-0" />
+                <span>
+                  Đổi vé: <span className="text-foreground font-medium">{changeText}</span>
+                </span>
+              </div>
+            )}
+            {refundText && (
+              <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap">
+                <Undo2 className="text-teal h-3 w-3 shrink-0" />
+                <span>
+                  Hoàn vé: <span className="text-foreground font-medium">{refundText}</span>
+                </span>
+              </div>
+            )}
+            {seatText && (
+              <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap" title="Khoảng cách giữa 2 hàng ghế (inch), theo dữ liệu hãng">
+                <Armchair className="text-teal h-3 w-3 shrink-0" />
+                <span>{seatText}</span>
+              </div>
+            )}
+            {flight.advanceSeatSelection === true && (
+              <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap">
+                <Check className="text-teal h-3 w-3 shrink-0" />
+                <span>Chọn ghế trước</span>
+              </div>
+            )}
+            {flight.power === true && (
+              <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap">
+                <Plug className="text-teal h-3 w-3 shrink-0" />
+                <span>Ổ cắm</span>
+              </div>
+            )}
+            {wifiText && (
+              <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap">
+                <Wifi className="text-teal h-3 w-3 shrink-0" />
+                <span>{wifiText}</span>
+              </div>
+            )}
+            {emissions != null && (
+              <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap tabular-nums" title="Ước tính lượng CO₂ phát thải mỗi khách (dữ liệu hãng qua Duffel)">
+                <Leaf className="text-teal h-3 w-3 shrink-0" />
+                <span>CO₂ {passengerCount > 1 ? '~' : ''}{emissions} kg</span>
               </div>
             )}
             {seatsNum != null && seatsNum > 0 && (
@@ -500,13 +562,13 @@ const FlightOfferCard: React.FC<Props> = ({
             <span className="text-muted-foreground text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
               {flight.cabin || 'Phổ thông'}
             </span>
-            {flight.fareOption && (
+            {fareName && (
               <span
                 className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] whitespace-nowrap ${getFareBadgeClasses(
-                  flight.fareOption
+                  fareName
                 )}`}
               >
-                Gói {flight.fareOption}
+                Gói {fareName}
               </span>
             )}
           </div>

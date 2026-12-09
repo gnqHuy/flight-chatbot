@@ -7,7 +7,6 @@ Quyền admin gắn ở router gốc (routes/admin/__init__.py); thao tác ghi g
 Đọc / ghi: pipeline_runs, pipeline_events, pipeline_workers, audit_logs; report đọc crawler_urls / staging / kb_chunks.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -16,11 +15,11 @@ from sqlmodel import Session, select
 
 from app.api.permissions import AdminUser
 from app.database.database import get_session
-from app.database.models.pipeline_run import PipelineEvent, PipelineRun, PipelineWorker, RunStatus, utc_now
+from app.database.models.pipeline_run import PipelineEvent, PipelineRun, RunStatus
 from app.database.models.user import User
 from app.services.admin.audit import audit
-from app.services.data_pipeline import runs
-from app.services.data_pipeline.config import CATEGORY_LABEL
+from app.services.data_pipeline import runs, worker_launcher
+from app.services.data_pipeline.config import CATEGORY_LABEL, kb_rerun_enabled
 from app.services.data_pipeline.options import DEFAULT_AIRLINES
 from app.services.data_pipeline.pipeline import PROMO_STAGES, STAGES
 from app.services.data_pipeline.report import build_report
@@ -30,8 +29,6 @@ DB = Annotated[Session, Depends(get_session)]
 
 RUNS_DEFAULT_LIMIT, RUNS_MAX_LIMIT = 20, 200
 EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT = 200, 1000
-# worker ghi nhịp 10 s/lần (runs.HEARTBEAT_SECONDS) → 30 s không thấy = coi như đã tắt
-WORKER_ALIVE_SECONDS = 30
 
 
 # ── body ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -127,12 +124,14 @@ def enqueue_or_409(db: Session, user: User, params: runs.RunParams, action: str 
     """Xếp hàng 1 run + ghi audit; đang có run khác → HTTP 409. Dùng chung với routes/admin/kb.py."""
     try:
         run = runs.enqueue_run(db, params, user.id)
+    except runs.RunBlockedError as blocked:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(blocked)) from blocked
     except runs.RunBusyError as busy:
         raise HTTPException(status.HTTP_409_CONFLICT, {
             "message": "Đang có lần chạy khác — đợi xong hoặc huỷ trước",
             "run_id": busy.active_id, "status": busy.active_status}) from busy
     audit(db, user.id, action, target=target or run.id, run_id=run.id, **run.params)
-    return _run_summary(run)
+    return {**_run_summary(run), "worker": worker_launcher.ensure_worker(db).as_dict()}
 
 
 # ── xem ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -191,6 +190,12 @@ def get_report(db: DB):
     }
 
 
+@router.get("/settings")
+def pipeline_settings():
+    """Cờ cho giao diện: có mở chạy lại pipeline kho tri thức không (khoá → chỉ còn luồng khuyến mãi)."""
+    return {"kb_rerun_enabled": kb_rerun_enabled(), "promotion_category": runs.PROMOTION_CATEGORY}
+
+
 @router.get("/worker/status")
 def worker_status(db: DB):
     """Worker còn sống không và đang chạy lần nào."""
@@ -198,7 +203,7 @@ def worker_status(db: DB):
     if worker is None:
         return {"alive": False, "last_heartbeat": None, "worker_id": None, "current_run": None}
     current = db.get(PipelineRun, worker.current_run_id) if worker.current_run_id else None
-    return {"alive": _worker_alive(worker),
+    return {"alive": runs.worker_alive(worker),
             "last_heartbeat": worker.heartbeat_at,
             "worker_id": worker.id,
             "current_run": _run_summary(current) if current else None}
@@ -235,15 +240,3 @@ def _event_json(event: PipelineEvent) -> dict:
     """Một dòng log của lần chạy dạng JSON."""
     return {"id": event.id, "ts": event.ts, "level": event.level, "stage": event.stage,
             "message": event.message, "data": event.data}
-
-
-def _worker_alive(worker: PipelineWorker) -> bool:
-    """Worker chưa dừng và còn heartbeat gần đây."""
-    if worker.stopped_at is not None:
-        return False
-    return _as_utc(worker.heartbeat_at) >= utc_now() - timedelta(seconds=WORKER_ALIVE_SECONDS)
-
-
-def _as_utc(moment: datetime) -> datetime:
-    """Cột TIMESTAMPTZ trả giờ có múi; phòng driver trả giờ không múi (coi là UTC) để so sánh không lỗi."""
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)

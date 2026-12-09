@@ -7,6 +7,16 @@ KB_DIR = os.getenv("KB_DIR", "kb_data")                  # HTML gốc (.gz) lưu
 CRAWLER_LOG_DIR = os.getenv("CRAWLER_LOG_DIR", "crawler_logs")   # danh sách URL cũ (trước 25/11/2026), import không đọc nữa
 FINAL_URLS_DIR = os.getenv("KB_FINAL_URLS_DIR", "data/kb/crawl")  # final_urls_{HÃNG}.jsonl (scripts/knowledge_base/02_build_url_list)
 
+# Khoá chạy lại pipeline kho tri thức từ admin (08/12/2026): kho v2 dựng bằng E1–E4 + script ngoài worker, chạy lại
+# bước từ trang admin dễ ghi đè dữ liệu đã duyệt → chỉ còn đồng bộ khuyến mãi và chạy lại URL khuyến mãi (runs.run_allowed).
+KB_RERUN_ENV = "PIPELINE_KB_RERUN_ENABLED"
+
+
+def kb_rerun_enabled() -> bool:
+    """Có mở chạy lại pipeline kho tri thức không (.env PIPELINE_KB_RERUN_ENABLED=1). Đọc lúc gọi: server / worker
+    nạp .env sau khi import module này."""
+    return os.getenv(KB_RERUN_ENV, "0") == "1"
+
 AIRLINES = {
     "VN": {"name": "Vietnam Airlines", "website_url": "https://www.vietnamairlines.com", "hotline": "1900 1100"},
     "VJ": {"name": "Vietjet Air", "website_url": "https://www.vietjetair.com", "hotline": "1900 1886"},

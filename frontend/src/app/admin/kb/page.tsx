@@ -33,6 +33,8 @@ export default function KbPage() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState('');
   const review = useAsync(adminAPI.reviewQueue);
+  // khoá chạy lại pipeline kho tri thức → URL mới không bao giờ vào kho → ẩn "Thêm URL"
+  const settings = useAsync(adminAPI.pipelineSettings);
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-5 p-4 sm:p-6">
@@ -52,9 +54,11 @@ export default function KbPage() {
             value={tab}
             onChange={setTab}
           />
-          <AdminButton variant="primary" onClick={() => setAdding(true)}>
-            <Plus size={14} /> Thêm URL
-          </AdminButton>
+          {settings.data?.kb_rerun_enabled && (
+            <AdminButton variant="primary" onClick={() => setAdding(true)}>
+              <Plus size={14} /> Thêm URL
+            </AdminButton>
+          )}
         </div>
       </header>
 

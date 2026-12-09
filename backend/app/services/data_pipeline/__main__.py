@@ -13,13 +13,15 @@ import sys
 
 def main(argv: list[str] | None = None) -> int:
     """Điểm vào CLI: chạy worker lấy các lần chạy admin xếp hàng."""
+    for stream in (sys.stdout, sys.stderr):          # console Windows (cp1252) không in được tiếng Việt (cả --help)
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="python -m app.services.data_pipeline",
                                      description="Worker chạy các lần chạy pipeline admin xếp hàng")
     parser.add_argument("command", choices=["worker"])
-    parser.parse_args(argv)
-    for stream in (sys.stdout, sys.stderr):          # console Windows (cp1252) không in được tiếng Việt
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+    parser.add_argument("--until-empty", action="store_true",
+                        help="chạy hết các run đang chờ rồi thoát (backend tự bật worker kiểu này khi admin xếp run)")
+    args = parser.parse_args(argv)
     # terminal: chỉ cảnh báo / lỗi. Log INFO vẫn vào pipeline_events (runs.monitor_run tự bật mức INFO cho logger
     # pipeline) — handler đặt mức riêng vì log con vẫn truyền lên handler gốc dù logger gốc ở mức WARNING
     terminal = logging.StreamHandler()
@@ -28,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
                         handlers=[terminal])
     # import trong hàm: nạp DB / .env — `--help` không cần
     from app.services.data_pipeline.runs import Worker
+    if args.until_empty:
+        print("Worker (tự bật) — chạy các run đang chờ rồi thoát. Log xem ở trang admin.")
+        return Worker().run_forever(until_empty=True)
     print("Worker sẵn sàng — chờ run admin xếp hàng (Ctrl+C để dừng). Log xem ở trang admin.")
     return Worker().run_forever()
 

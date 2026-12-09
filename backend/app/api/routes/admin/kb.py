@@ -19,7 +19,8 @@ from app.database.models.crawler_url import CrawlerUrl
 from app.database.models.flight_promotion import FlightPromotion
 from app.services.admin import kb as kb_queries
 from app.services.admin.audit import audit
-from app.services.data_pipeline import storage
+from app.services.data_pipeline import runs, storage
+from app.services.data_pipeline.config import kb_rerun_enabled
 from app.services.data_pipeline.promo import sync as promo_sync
 from app.services.data_pipeline.inspect import UrlTrace, trace_url
 
@@ -101,6 +102,7 @@ def review_queue(db: DB):
 @router.post("/urls", status_code=status.HTTP_201_CREATED)
 def add_urls(body: AddUrlsRequest, db: DB, user: AdminUser):
     """Thêm URL mới vào kho tri thức, bỏ qua URL trùng."""
+    _require_kb_edit(body.category.value)
     try:
         result = storage.add_urls(db, body.airline_code, body.urls, body.category.value)
     except storage.UnknownAirlineError as e:
@@ -117,6 +119,8 @@ def patch_url(url_id: int, body: UrlPatch, db: DB, user: AdminUser):
     changes = body.model_dump(exclude_unset=True, exclude_none=True)
     if not changes:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Không có trường nào để sửa")
+    if "category" in changes:           # đổi category chỉ có tác dụng khi chạy lại từ chunk → khoá cùng chạy lại
+        _require_kb_edit(None)
     before = {"is_active": url_row.is_active, "category": url_row.category}
     if "category" in changes:
         url_row.category = changes["category"].value
@@ -138,6 +142,7 @@ def patch_url(url_id: int, body: UrlPatch, db: DB, user: AdminUser):
 def put_manual_text(url_id: int, body: ManualText, db: DB, user: AdminUser):
     """Ghi nội dung nhập tay cho URL và khoá URL khỏi fetch / extract."""
     url_row = _get_url_or_404(db, url_id)
+    _require_kb_edit(url_row.category)
     staging = storage.write_manual_text(db, url_row, body.text, user_id=user.id)
     db.commit()
     audit(db, user.id, "kb.url.manual_text", target=str(url_id), text_len=len(body.text))
@@ -149,6 +154,7 @@ def put_manual_text(url_id: int, body: ManualText, db: DB, user: AdminUser):
 def unlock_url(url_id: int, db: DB, user: AdminUser):
     """Bỏ khoá nội dung nhập tay của URL."""
     url_row = _get_url_or_404(db, url_id)
+    _require_kb_edit(url_row.category)
     if url_row.staging is None or not url_row.staging.locked:
         raise HTTPException(status.HTTP_409_CONFLICT, "URL này không bị khoá")
     storage.unlock(url_row.staging)
@@ -177,6 +183,14 @@ def approve_review(url_id: int, db: DB, user: AdminUser):
 
 
 # ── phụ ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _require_kb_edit(category: str | None) -> None:
+    """Thêm URL / text tay / mở khoá / đổi category chỉ có tác dụng khi chạy lại pipeline → khoá cùng chạy lại
+    (config.kb_rerun_enabled), trừ URL khuyến mãi (category=None: luôn khoá khi đang khoá)."""
+    if kb_rerun_enabled() or category == runs.PROMOTION_CATEGORY:
+        return
+    raise HTTPException(status.HTTP_403_FORBIDDEN, runs.BLOCKED_MESSAGE)
+
 
 def _get_url_or_404(db: Session, url_id: int) -> CrawlerUrl:
     """Lấy URL theo id hoặc trả 404."""

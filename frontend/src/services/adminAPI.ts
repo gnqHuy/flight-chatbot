@@ -30,6 +30,7 @@ import type {
   TurnDetail,
   UrlTrace,
   WorkerStatus,
+  PipelineSettings,
 } from '@/types/Admin';
 
 export type Period = { from?: string; to?: string; airline?: string };
@@ -86,6 +87,7 @@ export const adminAPI = {
 
   // ── pipeline chạy nền (worker lấy run QUEUED ra chạy) ──
   workerStatus: () => api.get<WorkerStatus>('/admin/pipeline/worker/status').then((r) => r.data),
+  pipelineSettings: () => api.get<PipelineSettings>('/admin/pipeline/settings').then((r) => r.data),
   runs: (params: { status?: string; limit?: number } = {}) =>
     api.get<{ items: RunRow[] }>('/admin/pipeline/runs', { params: clean(params) }).then((r) => r.data.items),
   run: (id: string) => api.get<RunDetail>(`/admin/pipeline/runs/${id}`).then((r) => r.data),

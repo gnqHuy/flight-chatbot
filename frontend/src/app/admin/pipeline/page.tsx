@@ -13,7 +13,7 @@ import RunForm from '@/components/admin/pipeline/RunForm';
 import RunsTable from '@/components/admin/pipeline/RunsTable';
 import WorkerCard from '@/components/admin/pipeline/WorkerCard';
 import { useAsync, usePolling } from '@/components/admin/useAsync';
-import { ACTIVE_RUN_STATUSES } from '@/components/admin/format';
+import { ACTIVE_RUN_STATUSES, workerLaunchText } from '@/components/admin/format';
 import { notify } from '@/lib/notify';
 
 // có run đang chờ / đang chạy → cập nhật tiến độ nhanh; rảnh → chỉ để biết worker còn sống (nhịp 10 s)
@@ -27,6 +27,7 @@ export default function PipelinePage() {
   const loadRuns = useCallback(() => adminAPI.runs({ limit: HISTORY_LIMIT }), []);
   const runs = useAsync(loadRuns);
   const report = useAsync(adminAPI.kbReport);
+  const settings = useAsync(adminAPI.pipelineSettings);
   const [conflict, setConflict] = useState<RunConflict | null>(null);
   const [notice, setNotice] = useState<{ text: React.ReactNode; tone: 'error' | 'success' } | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -66,8 +67,8 @@ export default function PipelinePage() {
           Đã xếp hàng{' '}
           <Link href={`/admin/pipeline/runs/${run.id}`} className="font-mono font-semibold underline">
             {run.id.slice(0, 8)}
-          </Link>{' '}
-          — worker sẽ lấy ra chạy.
+          </Link>
+          . {workerLaunchText(run.worker)}
         </>
       ),
     });
@@ -88,7 +89,12 @@ export default function PipelinePage() {
 
       <WorkerCard worker={worker.data} error={worker.error} activeRun={activeRun} onCancel={cancel} cancelling={cancelling} />
 
-      <RunForm onQueued={queued} onConflict={setConflict} onError={(text) => setNotice({ text, tone: 'error' })} />
+      <RunForm
+        kbRerunEnabled={settings.data?.kb_rerun_enabled ?? false}
+        onQueued={queued}
+        onConflict={setConflict}
+        onError={(text) => setNotice({ text, tone: 'error' })}
+      />
 
       <section className="space-y-2">
         <h2 className="text-foreground text-[14px] font-semibold">Lịch sử chạy</h2>

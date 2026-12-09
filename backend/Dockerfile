@@ -23,6 +23,12 @@ RUN pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cu134
 COPY requirements.txt requirements.lock.txt ./
 RUN pip install -r requirements.txt -c requirements.lock.txt
 
+# Chromium (Playwright — fetch trang VJ / danh sách khuyến mãi) và PyMuPDF (OCR lọc ảnh; engine Tesseract nằm trong
+# PyMuPDF, dữ liệu ngôn ngữ ở {KB_DIR}/tessdata). Từ 08/12/2026 cả image API cũng cần: backend tự bật worker làm tiến
+# trình con khi admin bấm "Đồng bộ khuyến mãi" (data_pipeline/worker_launcher.py).
+RUN pip install pymupdf -c requirements.lock.txt \
+ && playwright install --with-deps chromium
+
 COPY app ./app
 COPY run_dev.py ./
 
@@ -34,10 +40,6 @@ EXPOSE 8000
 CMD ["python", "run_dev.py"]
 
 
-# ── Worker: chạy các lần chạy pipeline admin xếp hàng ──────────────────────────────────────────────────────────
-# Thêm Chromium (Playwright — fetch trang VJ / danh sách khuyến mãi) và PyMuPDF (OCR lọc ảnh; engine Tesseract nằm
-# trong PyMuPDF, dữ liệu ngôn ngữ ở {KB_DIR}/tessdata). API không cần 2 thứ này nên tách target cho image nhẹ hơn.
+# ── Worker thường trực (tuỳ chọn, profile pipeline) — mặc định backend tự bật worker khi có run ──────────
 FROM base AS worker
-RUN pip install pymupdf -c requirements.lock.txt \
- && playwright install --with-deps chromium
 CMD ["python", "-m", "app.services.data_pipeline", "worker"]

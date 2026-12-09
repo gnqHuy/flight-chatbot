@@ -11,6 +11,13 @@ Vé đã lưu Redis trước khi đổi (USD, thiếu originalPrice) → is_curr
 Điều kiện vé (offer.conditions Duffel): "changeCondition" / "refundCondition" = {"allowed": bool, "penalty": VND | None}
 hoặc None (hãng không trả dữ liệu) — bảng so sánh (utils/comparison_table.py) hiện "Được / Có phí … / Không / —".
 Chặng: "aircraft" = mã IATA (như cũ), "aircraftName" = tên đầy đủ (vd "Airbus A321neo").
+Tiện nghi + điều kiện thêm (09/12/2026, đo 330 vé VN/VJ test Duffel — data/eval/out/duffel_raw_offers_20261209.json.gz):
+  "seat" = {"pitch": inch | None, "legroom": "less" | "standard" | "more" | None, "type": "standard" | "recliner" |
+  "full_flat_pod"… | None} (cabin.amenities.seat của chặng ĐẦU chiều đi — như hành lý), "power" / "wifi" = bool | None
+  ("wifiCost" = "free" | "paid" | None), "advanceSeatSelection" = slices[0].conditions.advance_seat_selection (VN: Flex /
+  Premium được, Lite / Classic không; VJ luôn null), "emissionsKg" = total_emissions_kg (TỔNG mọi khách). None = hãng không
+  trả → giao diện / bảng không ghi gì (KHÔNG suy ra "không có"). Bỏ qua các trường đo được luôn trống hoặc vé nào cũng như
+  nhau (nhà ga, điểm dừng kỹ thuật, quãng đường, giấy tờ, thanh toán ngay, tích dặm).
 """
 from datetime import datetime
 import logging
@@ -21,6 +28,9 @@ logger = logging.getLogger(__name__)
 DISPLAY_CURRENCY = "VND"
 # tiền tệ Duffel → hệ số nhân ra VND. Tiền tệ khác (chưa gặp) → bỏ vé + cảnh báo: hiển thị sai đơn vị còn tệ hơn thiếu vé
 TO_VND = {"VND": 1.0, "USD": USD_TO_VND_RATE}
+NOT_AVAILABLE = "n/a"                       # Duffel ghi "n/a" cho giá trị tiện nghi không rõ
+LEGROOM_VALUES = {"less", "standard", "more"}
+WIFI_COSTS = {"free", "paid"}
 
 
 def is_current_format(flight: dict) -> bool:
@@ -45,6 +55,47 @@ def ticket_condition(raw_offer: dict, key: str) -> dict | None:
     if amount is not None and rate is not None:
         penalty = to_vnd(float(amount), rate)
     return {"allowed": bool(condition["allowed"]), "penalty": penalty}
+
+
+def cabin_amenities(segment_passenger: dict) -> dict:
+    """segments[].passengers[].cabin.amenities → {"seat", "power", "wifi", "wifiCost"}; thiếu → None từng trường.
+    Duffel ghi "n/a" cho giá trị không rõ (pitch "n/a" ở ghế nằm phẳng, cost "n/a" khi không có wifi)."""
+    amenities = (segment_passenger.get("cabin") or {}).get("amenities") or {}
+    wifi = amenities.get("wifi") or {}
+    power = amenities.get("power") or {}
+    return {
+        "seat": _seat(amenities.get("seat")),
+        "power": _available(power),
+        "wifi": _available(wifi),
+        "wifiCost": wifi.get("cost") if wifi.get("cost") in WIFI_COSTS else None,
+    }
+
+
+def emissions_kg(raw_offer: dict) -> int | None:
+    """total_emissions_kg (chuỗi số, tổng mọi khách) → int; thiếu / lạ → None."""
+    try:
+        return int(round(float(raw_offer["total_emissions_kg"])))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _seat(seat: dict | None) -> dict | None:
+    """Ghế: pitch (inch, int) + legroom + loại ghế; không trường nào có dữ liệu → None."""
+    if not isinstance(seat, dict):
+        return None
+    pitch = seat.get("pitch")
+    result = {
+        "pitch": int(pitch) if str(pitch or "").isdigit() else None,
+        "legroom": seat.get("legroom") if seat.get("legroom") in LEGROOM_VALUES else None,
+        "type": seat.get("type") if seat.get("type") not in (None, "", NOT_AVAILABLE) else None,
+    }
+    return result if any(value is not None for value in result.values()) else None
+
+
+def _available(amenity: dict) -> bool | None:
+    """{"available": bool} → bool; không có khoá → None (hãng không trả)."""
+    value = amenity.get("available")
+    return value if isinstance(value, bool) else None
 
 def _safe_get(obj: dict, *keys, default=None):
     """
@@ -113,6 +164,8 @@ def format_duffel_flight_display(raw_offer: dict, lang: str = "vi") -> dict | No
 
         checked_str = f"{checked_qty} kiện" if checked_qty > 0 else "Không kèm ký gửi"
         cabin_str = f"{carry_on_qty} kiện" if carry_on_qty > 0 else "Không kèm xách tay"
+        amenities = cabin_amenities(first_passenger)
+        seat_selection = (first_slice.get("conditions") or {}).get("advance_seat_selection")
 
         all_airlines = set()
         parsed_itineraries = []
@@ -205,6 +258,9 @@ def format_duffel_flight_display(raw_offer: dict, lang: str = "vi") -> dict | No
             "cabinBaggage": cabin_str,
             "changeCondition": ticket_condition(raw_offer, "change_before_departure"),
             "refundCondition": ticket_condition(raw_offer, "refund_before_departure"),
+            **amenities,                                # seat, power, wifi, wifiCost
+            "advanceSeatSelection": seat_selection if isinstance(seat_selection, bool) else None,
+            "emissionsKg": emissions_kg(raw_offer),     # tổng mọi khách
             "airlines": sorted(list(all_airlines)),
             "itineraries": parsed_itineraries
         }

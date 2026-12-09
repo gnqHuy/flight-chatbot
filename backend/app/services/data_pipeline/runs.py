@@ -47,7 +47,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from sqlalchemy import insert, or_, text, update
 # phần 1 dùng select lõi SQLAlchemy với conn.execute (kết nối riêng); phần 2–3 dùng select của sqlmodel cho Session
@@ -55,8 +55,10 @@ from sqlalchemy import select as sa_select
 from sqlmodel import Session, select
 
 from app.database.database import engine
+from app.database.models.crawler_url import CrawlerUrl
 from app.database.models.pipeline_run import PipelineEvent, PipelineRun, PipelineWorker, RunStatus, utc_now
 from app.database.schema_patches import ensure_pipeline_schema
+from app.services.data_pipeline.config import KB_RERUN_ENV, kb_rerun_enabled
 from app.services.data_pipeline.options import DEFAULT_AIRLINES, PipelineOptions
 
 # Logger cảnh báo của CHÍNH module này đặt tên ngoài EVENT_LOGGERS: nếu nằm dưới app.services.data_pipeline thì
@@ -271,6 +273,13 @@ def _read_cancel_flag(run_id: str) -> bool:
 QUEUE_LOCK_KEY = 7_315_001
 STALE_RUN_MESSAGE = "worker bị dừng (mất heartbeat > 2 phút)"
 CANCELLED_MESSAGE = "Đã huỷ theo yêu cầu"
+PROMOTION_CATEGORY = "promotion"
+BLOCKED_MESSAGE = (f"Chạy lại pipeline kho tri thức đã khoá — chỉ còn đồng bộ khuyến mãi và chạy lại URL khuyến mãi "
+                   f"({KB_RERUN_ENV}=1 trong .env để mở)")
+
+
+class RunBlockedError(Exception):
+    """Run bị khoá (config.kb_rerun_enabled tắt và không phải luồng khuyến mãi) → route trả 403."""
 
 class RunBusyError(Exception):
     """Đang có lần chạy QUEUED / RUNNING khác → không nhận thêm."""
@@ -296,7 +305,9 @@ class RunParams:
 # ── tạo run ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def enqueue_run(session: Session, params: RunParams, user_id: uuid.UUID | None) -> PipelineRun:
-    """Tạo run QUEUED cho worker. Đang có run QUEUED / RUNNING (còn sống) → RunBusyError."""
+    """Tạo run QUEUED cho worker. Bị khoá → RunBlockedError; đang có run QUEUED / RUNNING (còn sống) → RunBusyError."""
+    if not run_allowed(session, _params_json(params)):
+        raise RunBlockedError(BLOCKED_MESSAGE)
     lock_queue(session)
     busy = active_run(session)
     if busy is not None:
@@ -309,6 +320,18 @@ def enqueue_run(session: Session, params: RunParams, user_id: uuid.UUID | None) 
     session.commit()                           # commit cũng nhả advisory lock (khoá theo giao dịch)
     session.refresh(run)
     return run
+
+
+def run_allowed(session: Session, params: dict) -> bool:
+    """Luật khoá: luồng khuyến mãi luôn được; run theo bước chỉ được khi có url_ids và MỌI URL là khuyến mãi (chạy lại
+    1 bài, chunk lại sau khi admin sửa khuyến mãi). Mở khoá (.env) → mọi run đều được."""
+    if kb_rerun_enabled() or params.get("kind") == "promo":
+        return True
+    url_ids = set(params.get("url_ids") or [])
+    if not url_ids:
+        return False
+    categories = session.exec(select(CrawlerUrl.category).where(CrawlerUrl.id.in_(url_ids))).all()
+    return len(categories) == len(url_ids) and all(category == PROMOTION_CATEGORY for category in categories)
 
 
 def active_run(session: Session) -> PipelineRun | None:
@@ -362,6 +385,16 @@ def fail_stale_runs(session: Session) -> list[str]:
         session.add(run)
     session.commit()
     return [run.id for run in stale]
+
+
+def mark_blocked(session: Session, run_id: str) -> None:
+    """Run xếp hàng TRƯỚC khi khoá (hoặc ghi thẳng vào DB) → worker không chạy, đóng run là CANCELLED kèm lý do."""
+    run = session.get(PipelineRun, run_id)
+    if run is None:
+        return
+    run.status, run.error_message, run.finished_at = RunStatus.CANCELLED, BLOCKED_MESSAGE, utc_now()
+    session.add(run)
+    session.commit()
 
 
 def mark_failed(session: Session, run_id: str, message: str) -> None:
@@ -423,6 +456,18 @@ def latest_worker(session: Session) -> PipelineWorker | None:
     """Worker có heartbeat gần nhất."""
     return session.exec(select(PipelineWorker).order_by(PipelineWorker.heartbeat_at.desc()).limit(1)).first()
 
+
+# worker ghi nhịp 10 s/lần (HEARTBEAT_SECONDS) → 30 s không thấy = coi như đã tắt
+WORKER_ALIVE_SECONDS = 30
+
+
+def worker_alive(worker: PipelineWorker | None) -> bool:
+    """Worker chưa dừng và còn heartbeat gần đây (trang admin + worker_launcher dùng chung)."""
+    if worker is None or worker.stopped_at is not None or worker.heartbeat_at is None:
+        return False
+    heartbeat = worker.heartbeat_at if worker.heartbeat_at.tzinfo else worker.heartbeat_at.replace(tzinfo=timezone.utc)
+    return heartbeat >= utc_now() - timedelta(seconds=WORKER_ALIVE_SECONDS)
+
 # ════ Worker chạy nền ═════════════════════════════════════════════════════════════════════════════════════════════════
 
 logger = logging.getLogger("kb.worker")
@@ -439,8 +484,9 @@ class Worker:
         self.current_run_id: str | None = None
         self._heartbeat = Heartbeat(self._beat)
 
-    def run_forever(self, once: bool = False) -> int:
-        """Vòng lặp chính. once=True: lấy tối đa 1 run (không có thì thoát ngay). Trả mã thoát."""
+    def run_forever(self, once: bool = False, until_empty: bool = False) -> int:
+        """Vòng lặp chính. once=True: lấy tối đa 1 run (không có thì thoát ngay); until_empty=True: chạy hết các run
+        đang chờ rồi thoát (worker do backend tự bật khi admin xếp run — worker_launcher). Trả mã thoát."""
         ensure_pipeline_schema(engine)
         self._fail_stale_runs()
         self._register()
@@ -451,7 +497,7 @@ class Worker:
                 status = self._run_next()
                 if status == RunStatus.INTERRUPTED:          # Ctrl+C giữa lúc chạy: pipeline đã ghi trạng thái
                     break
-                if once:
+                if once or (until_empty and status is None):
                     break
                 if status is None:
                     self._fail_stale_runs()
@@ -470,6 +516,10 @@ class Worker:
             if run is None:
                 return None
             run_id, params = run.id, run.params or {}
+            if not run_allowed(session, params):          # lớp chặn thứ 2: run đã nằm sẵn trong hàng đợi
+                logger.warning("Bỏ run %s: %s", run_id, BLOCKED_MESSAGE)
+                mark_blocked(session, run_id)
+                return RunStatus.CANCELLED
             self.current_run_id = run_id
             logger.info("Bắt đầu run %s: %s", run_id, params)
             try:

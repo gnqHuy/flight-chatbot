@@ -99,6 +99,16 @@ export const PROMO_METRIC_LABELS: Record<string, string> = {
   tokens: 'Token format',
 };
 
+/** Nhóm URL trong báo cáo khuyến mãi (backend promo/run.py AirlinePromoReport.urls), theo thứ tự hiển thị. */
+export const PROMO_URL_GROUP_LABELS: Record<string, string> = {
+  new: 'Mới',
+  reactivated: 'Bật lại',
+  changed: 'Nội dung đổi',
+  deactivated_gone: 'Tắt (đã gỡ)',
+  deactivated_expired: 'Tắt (hết hạn)',
+  protected: 'Giữ (sửa tay)',
+};
+
 /** = backend config.CATEGORY_LABEL (+ exclude) */
 export const CATEGORY_LABELS: Record<string, string> = {
   policy: 'Chính sách',
@@ -121,6 +131,10 @@ export const RUN_STATUS_STYLE: Record<string, { label: string; cls: string }> = 
   cancelled: { label: 'Đã huỷ', cls: 'bg-muted text-muted-foreground border-border' },
   interrupted: { label: 'Bị ngắt', cls: 'bg-accent/10 text-accent border-accent/30' },
 };
+/** Câu ngắn sau "Đã xếp hàng …": backend đã tự bật worker, hay vì sao không bật. */
+export const workerLaunchText = (worker?: { started: boolean; reason: string }) =>
+  !worker ? 'Worker sẽ lấy ra chạy.' : worker.started ? 'Đã tự bật worker — chạy xong worker tự tắt.' : `${worker.reason}.`;
+
 export const ACTIVE_RUN_STATUSES = ['queued', 'running'];
 
 /** crawler_staging.status */

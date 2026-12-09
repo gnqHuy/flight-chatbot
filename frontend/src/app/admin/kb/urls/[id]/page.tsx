@@ -20,6 +20,7 @@ import {
   fmtDateTime,
   fmtInt,
   reviewReasonLabel,
+  workerLaunchText,
 } from '@/components/admin/format';
 import CustomSelect from '@/components/ui/CustomSelect';
 import { notify } from '@/lib/notify';
@@ -35,6 +36,7 @@ export default function UrlDetailPage() {
   const urlId = Number(id);
   const load = useCallback(() => adminAPI.kbUrl(urlId), [urlId]);
   const trace = useAsync(load);
+  const settings = useAsync(adminAPI.pipelineSettings);
   const [tab, setTab] = useState<ContentTab>('extracted');
   const [message, setMessage] = useState<Message>(null);
   const [conflict, setConflict] = useState<RunConflict | null>(null);
@@ -72,7 +74,7 @@ export default function UrlDetailPage() {
       <Link href={`/admin/pipeline/runs/${run.id}`} className="font-mono font-semibold underline">
         {run.id.slice(0, 8)}
       </Link>{' '}
-      ({run.params?.stages.map((stage) => STAGE_LABELS[stage]).join(' → ')}).
+      ({run.params?.stages.map((stage) => STAGE_LABELS[stage]).join(' → ')}). {workerLaunchText(run.worker)}
     </>
   );
 
@@ -94,6 +96,8 @@ export default function UrlDetailPage() {
           <Actions
             trace={data}
             busy={busy}
+            // khoá chạy lại pipeline kho tri thức → chỉ URL khuyến mãi còn chạy lại / sửa text tay / duyệt được
+            editable={!!settings.data?.kb_rerun_enabled || data.url.category === (settings.data?.promotion_category ?? 'promotion')}
             onToggleActive={() =>
               act(`${data.url.is_active ? 'TẮT' : 'BẬT'} URL này? ${data.url.is_active ? 'Chatbot sẽ không dùng nội dung của nó nữa (không xoá dữ liệu).' : ''}`, async () => {
                 const result = await adminAPI.patchKbUrl(urlId, { is_active: !data.url.is_active });
@@ -191,6 +195,8 @@ function Header({ trace }: { trace: UrlTrace }) {
 type ActionsProps = {
   trace: UrlTrace;
   busy: boolean;
+  /** false = đang khoá chạy lại và URL không phải khuyến mãi → chỉ còn Bật / Tắt */
+  editable: boolean;
   onToggleActive: () => void;
   onCategory: (category: string) => void;
   onRerun: (stage: RerunStage) => void;
@@ -200,15 +206,38 @@ type ActionsProps = {
 };
 
 /** Các thao tác: bật / tắt, đổi loại trang, chạy lại, duyệt, sửa / mở khoá text tay. */
-function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, onEdit, onUnlock }: ActionsProps) {
-  const [category, setCategory] = useState(trace.url.category);
-  const [stage, setStage] = useState<RerunStage>('format');
-  const locked = !!trace.staging?.locked;
+function Actions({ trace, busy, editable, onToggleActive, onCategory, onRerun, onApprove, onEdit, onUnlock }: ActionsProps) {
   return (
     <section className="border-border bg-card flex flex-wrap items-center gap-2 rounded-2xl border p-3 shadow-sm">
       <AdminButton disabled={busy} onClick={onToggleActive}>
         <Power size={14} /> {trace.url.is_active ? 'Tắt' : 'Bật'}
       </AdminButton>
+      {editable ? (
+        <EditActions
+          trace={trace}
+          busy={busy}
+          onCategory={onCategory}
+          onRerun={onRerun}
+          onApprove={onApprove}
+          onEdit={onEdit}
+          onUnlock={onUnlock}
+        />
+      ) : (
+        <span className="text-muted-foreground text-[12.5px]">
+          Chạy lại pipeline kho tri thức đã khoá — chỉ URL khuyến mãi còn chạy lại / sửa được.
+        </span>
+      )}
+    </section>
+  );
+}
+
+/** Đổi category, chạy lại, duyệt, sửa / mở khoá text tay — khi mở khoá chạy lại, hoặc URL khuyến mãi. */
+function EditActions({ trace, busy, onCategory, onRerun, onApprove, onEdit, onUnlock }: Omit<ActionsProps, 'editable' | 'onToggleActive'>) {
+  const [category, setCategory] = useState(trace.url.category);
+  const [stage, setStage] = useState<RerunStage>('format');
+  const locked = !!trace.staging?.locked;
+  return (
+    <>
       <span className="flex items-center gap-1.5">
         <CustomSelect
           value={category}
@@ -248,7 +277,7 @@ function Actions({ trace, busy, onToggleActive, onCategory, onRerun, onApprove, 
           </AdminButton>
         )}
       </span>
-    </section>
+    </>
   );
 }
 

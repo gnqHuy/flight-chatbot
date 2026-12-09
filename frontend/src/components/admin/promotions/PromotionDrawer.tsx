@@ -10,6 +10,7 @@ import type { Promotion, PromotionPatch, PromoRoute } from '@/types/Admin';
 import Modal, { AdminButton } from '../Modal';
 import Notice from '../Notice';
 import { Tag } from '../StatusBadge';
+import { workerLaunchText } from '../format';
 import CustomSelect from '@/components/ui/CustomSelect';
 import { notify } from '@/lib/notify';
 
@@ -96,7 +97,7 @@ export default function PromotionDrawer({ promo, onClose, onSaved }: Props) {
           <Link href={`/admin/pipeline/runs/${result.rerun.run_id}`} className="font-mono underline">
             {result.rerun.run_id?.slice(0, 8)}
           </Link>
-          .
+          . {workerLaunchText(result.rerun.worker)}
         </>
       ) : (
         <> Chưa xếp chunk + index được ({result.rerun.reason}).</>

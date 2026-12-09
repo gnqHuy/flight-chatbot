@@ -8,7 +8,8 @@ from sqlmodel import Session
 
 from app.database.database import get_session
 from app.schemas.crawler import BulkUrlCreateRequest
-from app.services.data_pipeline import storage
+from app.services.data_pipeline import runs, storage
+from app.services.data_pipeline.config import kb_rerun_enabled
 
 router = APIRouter(prefix="/urls", tags=["Crawler Urls"])
 
@@ -16,6 +17,9 @@ router = APIRouter(prefix="/urls", tags=["Crawler Urls"])
 @router.post("/bulk")
 def add_crawler_urls_bulk(request: BulkUrlCreateRequest, session: Session = Depends(get_session)):
     """Thêm nhiều URL cho một hãng, bỏ qua URL trùng."""
+    # khoá cùng chạy lại pipeline (như POST /admin/kb/urls): URL mới chỉ vào kho khi chạy pipeline
+    if not kb_rerun_enabled() and request.tier.value != runs.PROMOTION_CATEGORY:
+        raise HTTPException(status_code=403, detail=runs.BLOCKED_MESSAGE)
     try:
         result = storage.add_urls(session, request.airline_code, request.urls, request.tier.value)
     except storage.UnknownAirlineError as e:
