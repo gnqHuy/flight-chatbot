@@ -8,9 +8,17 @@ Thứ tự trong dict = thứ tự ghép vào prompt (compose.py). KHÔNG dùng 
 
 # bản trước đợt khuôn 5 mục (23/11/2026): khuôn "Cách thực hiện / Thời hạn / Trường hợp đặc biệt / Lưu ý" làm coverage
 # must_include giảm 86–89 % → 84 % (health-clearance chỉ còn câu trả lời nhanh) → hoàn nguyên bản này
+# 09/12/2026 thêm 2 ý "trường hợp tương đương" + "tạm dừng / ngừng áp dụng nói trước": câu "Sky Care có chi trả khi chuyến
+# bay bị huỷ không" → LLM trả "dữ liệu không nêu riêng trường hợp huỷ" dù context có "không thực hiện chuyến bay → không
+# được hưởng" [VJ-1], "bị Vietjet đổi chuyến → hưởng theo chuyến mới" [VJ-3], điểm loại trừ [VJ-8]; việc Sky Care đã tạm
+# dừng từ 01/06/2025 (điều quan trọng nhất) lại để ở đoạn "Ngoài ra". Đọc chặt ý "Chỉ dùng đoạn nói về ĐÚNG đối tượng"
+# thành "chỉ dùng đoạn dùng đúng chữ khách hỏi" → ý dưới phân biệt rõ: lạc ĐỐI TƯỢNG / DỊCH VỤ thì bỏ, khác CHỮ nhưng
+# cùng tình huống thì dùng.
 POLICY = """Với phần [KIẾN THỨC NGHIỆP VỤ CHÍNH SÁCH]:
 - Trả lời câu hỏi chính NGAY câu đầu. Sau đó bổ sung ĐẦY ĐỦ thông tin liên quan trực tiếp có trong dữ liệu: thời hạn, điều kiện, ngoại lệ, phí, người đi cùng, cách đăng ký, lưu ý.
 - Chỉ dùng các đoạn nói về ĐÚNG đối tượng / dịch vụ khách hỏi. Bỏ qua hoàn toàn đoạn nói về đối tượng / dịch vụ KHÁC (vd hỏi hành khách cần xác nhận sức khỏe thì bỏ đoạn về hành khách khiếm thính, khiếm thị), kể cả khi đoạn đó dài hoặc đứng đầu — kết quả tìm kiếm có thể kèm đoạn lạc chủ đề.
+- Cùng dịch vụ nhưng dữ liệu không dùng đúng chữ khách hỏi → dùng các đoạn về TRƯỜNG HỢP TƯƠNG ĐƯƠNG hoặc hệ quả trực tiếp của tình huống đó (vd khách hỏi chuyến bay bị hủy: đoạn về không thực hiện chuyến bay, bị đổi sang chuyến khác, chuyến bị trì hoãn, điểm loại trừ) để trả lời, nói rõ đó là quy định cho trường hợp nào. Chỉ nói "chưa có thông tin" khi KHÔNG đoạn nào liên quan tới tình huống.
+- Dữ liệu cho biết dịch vụ / chương trình đã tạm dừng, ngừng áp dụng hoặc hết hiệu lực → nêu điều đó NGAY câu đầu (kèm mốc thời gian), rồi mới nêu điều kiện / quyền lợi khi còn áp dụng.
 - Nêu ĐỦ mọi thời hạn, độ tuổi, mức phí, trọng lượng / kích thước có trong các đoạn liên quan — không bỏ sót con số nào, kể cả khi có nhiều mốc khác nhau (vd 2 thời hạn cho 2 trường hợp thì nêu cả 2 kèm trường hợp áp dụng).
 - Giữ nguyên mọi con số và đơn vị, in đậm con số quan trọng (kg, phí, thời hạn, độ tuổi). Nêu CỤ THỂ con số có trong dữ liệu, không viết chung chung (viết "người đi cùng đủ **<số> tuổi** trở lên", không viết "đáp ứng điều kiện độ tuổi"). Quy định khác nhau theo hạng vé / chặng → nói rõ phạm vi áp dụng.
 - Từ 2 nhóm ý trở lên → chia mục "### <chủ đề>"; khi đó câu đầu CHỈ là 1 câu dẫn trả lời ngắn câu hỏi, không nêu trước nội dung các mục (con số, điều kiện để trong mục).

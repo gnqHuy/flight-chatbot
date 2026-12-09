@@ -103,6 +103,7 @@ class RetrievalSettings:
     rrf_keep: int = 0             # ứng viên giữ sau RRF, đưa vào bỏ trùng + rerank (RAG_RRF_KEEP); 0 = candidates
     max_per_family: int = 0       # tối đa chunk / họ trang (đường dẫn cha của URL — url_family) (RAG_MAX_PER_FAMILY); 0 = tắt
     family_cap_prefixes: tuple[str, ...] = ()   # chỉ cap họ có URL chứa 1 đoạn này (RAG_FAMILY_CAP_PREFIXES); () = mọi họ
+    backfill_per_url: bool = False   # còn chỗ trong top_k → lấy bù chunk bị chặn bởi max_per_url (RAG_BACKFILL_PER_URL)
 
     def as_dict(self) -> dict:
         """Tham số dạng dict để ghi trace."""
@@ -129,7 +130,8 @@ def settings_from_config() -> RetrievalSettings:
                                                                            COLLECTION_NAME),
                              prefetch=config.RAG_PREFETCH, rrf_keep=config.RAG_RRF_KEEP,
                              max_per_family=config.RAG_MAX_PER_FAMILY,
-                             family_cap_prefixes=config.RAG_FAMILY_CAP_PREFIXES)
+                             family_cap_prefixes=config.RAG_FAMILY_CAP_PREFIXES,
+                             backfill_per_url=config.RAG_BACKFILL_PER_URL)
 
 
 def content_hash_dedup_enabled(flag: str, collection: str) -> bool:
@@ -427,6 +429,8 @@ def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: Retri
                   fallback: bool = True) -> list:
     """Theo thứ tự rerank: điểm ≥ min_rerank và ≥ rel_threshold × điểm top-1, mỗi trang tối đa max_per_url chunk,
     tối đa top_k chunk. (max_per_url lớn, rel 0 → đúng như cũ: các chunk ≥ ngưỡng trong top_k vị trí đầu.)
+    backfill_per_url: chọn xong còn chỗ trong top_k → lấy bù (theo thứ tự rerank) các chunk chỉ bị chặn vì trang đã đủ
+    max_per_url; kết quả xếp lại theo thứ tự rerank. Chunk bị chặn vì giới hạn họ trang vẫn bị chặn.
     Không chunk nào qua ngưỡng: fallback → POLICY_FALLBACK_CHUNKS chunk đầu (trong số còn lại sau ngưỡng tương đối);
     không fallback → []. `ranked` là của 1 nhóm hãng → ngưỡng tương đối tính riêng từng hãng."""
     if settings.dedup_content_hash:
@@ -435,21 +439,35 @@ def choose_chunks(unique: list, ranked: list[tuple[int, float]], settings: Retri
     chosen: list = []
     per_url: Counter = Counter()
     per_family: Counter = Counter()
-    for index, score in ranked:
+    chosen_ranks: list[int] = []          # vị trí trong ranked của từng chunk đã chọn — để xếp lại sau lượt bù
+    url_blocked: list[int] = []           # vị trí trong ranked của chunk chỉ bị chặn vì trang đã đủ max_per_url
+    for rank, (index, score) in enumerate(ranked):
         if len(chosen) >= settings.top_k or score < settings.min_rerank:   # ranked giảm dần → dừng được
             break
         url = (unique[index].payload or {}).get("source_url")
-        if per_url[url] >= settings.max_per_url:
-            continue
         family = url_family(url or "")
         if family_capped(url or "", settings) and per_family[family] >= settings.max_per_family:
+            continue
+        if per_url[url] >= settings.max_per_url:
+            url_blocked.append(rank)
             continue
         per_url[url] += 1
         per_family[family] += 1
         chosen.append(unique[index])
+        chosen_ranks.append(rank)
+    if settings.backfill_per_url and url_blocked and len(chosen) < settings.top_k:
+        chosen = _backfill_blocked(unique, ranked, chosen_ranks, url_blocked, settings.top_k)
     if chosen or not fallback:
         return chosen
     return [unique[i] for i, _ in ranked[:POLICY_FALLBACK_CHUNKS]]
+
+
+def _backfill_blocked(unique: list, ranked: list[tuple[int, float]], chosen_ranks: list[int],
+                      url_blocked: list[int], top_k: int) -> list:
+    """Thêm chunk bị chặn vì max_per_url (điểm cao trước) tới khi đủ top_k; trả danh sách theo thứ tự rerank.
+    url_blocked chỉ gồm chunk đã qua min_rerank (vòng chọn dừng ở chunk đầu tiên dưới ngưỡng)."""
+    extra = url_blocked[:top_k - len(chosen_ranks)]
+    return [unique[ranked[rank][0]] for rank in sorted(chosen_ranks + extra)]
 
 
 def family_capped(url: str, settings: RetrievalSettings) -> bool:

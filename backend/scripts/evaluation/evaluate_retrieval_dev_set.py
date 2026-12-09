@@ -27,7 +27,8 @@ Cột PHỤ (chỉ đúng với kho đã dùng để gán nhãn): Recall chứng
   - Latency: thời gian 1 lần retrieve() (embed + Qdrant + rerank), model đã nạp sẵn; "rerank TB" = thời gian riêng
     model rerank mỗi câu (in kèm thiết bị thật của 2 model).
 Ghi đè RetrievalSettings (chạy ĐÚNG code app, không monkeypatch): --top-k, --candidates, --min-rerank, --max-per-url,
-  --rel-threshold α (0 = tắt), --rerank-with-title / --rerank-text-only (rag/retrieval.rerank_document).
+  --rel-threshold α (0 = tắt), --rerank-with-title / --rerank-text-only (rag/retrieval.rerank_document),
+  --backfill-per-url / --no-backfill-per-url (lấy bù chunk bị chặn vì max_per_url).
 --use-extract-cache: câu nào có trong data/eval/extract_cache.jsonl → dùng câu truy vấn node policy dựng sau extract
   thật (policy_retrieval_node.build_query = "<topic_keyword>. <query_context>") thay câu thô; hãng vẫn lấy từ bộ eval.
 --query-override <jsonl>: dòng {id, normalized | query} → thay câu truy vấn của id đó (ưu tiên hơn extract cache).
@@ -163,6 +164,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--candidates", type=int)
     parser.add_argument("--min-rerank", type=float)
     parser.add_argument("--max-per-url", type=int)
+    backfill = parser.add_mutually_exclusive_group()   # lấy bù chunk bị chặn vì max_per_url (RAG_BACKFILL_PER_URL)
+    backfill.add_argument("--backfill-per-url", dest="backfill_per_url", action="store_const", const=True)
+    backfill.add_argument("--no-backfill-per-url", dest="backfill_per_url", action="store_const", const=False)
     title = parser.add_mutually_exclusive_group()
     title.add_argument("--rerank-with-title", dest="rerank_with_title", action="store_const", const=True)
     title.add_argument("--rerank-text-only", dest="rerank_with_title", action="store_const", const=False)
@@ -190,7 +194,7 @@ def load_cases(path: Path, split: str, ids: str | None) -> list[dict]:
 def _settings(base: retrieval.RetrievalSettings, args: argparse.Namespace) -> retrieval.RetrievalSettings:
     overrides = {"top_k": args.top_k, "candidates": args.candidates, "min_rerank": args.min_rerank,
                  "max_per_url": args.max_per_url, "rel_threshold": args.rel_threshold,
-                 "rerank_with_title": args.rerank_with_title}
+                 "rerank_with_title": args.rerank_with_title, "backfill_per_url": args.backfill_per_url}
     return replace(base, **{key: value for key, value in overrides.items() if value is not None})
 
 

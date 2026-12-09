@@ -76,6 +76,10 @@ RAG_RERANK_MAX_LEN = int(get_env("RAG_RERANK_MAX_LEN", default="512"))
 RAG_RERANK_FP16 = get_env("RAG_RERANK_FP16", default="1").strip() == "1"
 RAG_RERANK_BATCH = int(get_env("RAG_RERANK_BATCH", default="32"))
 RAG_MAX_PER_URL = int(get_env("RAG_MAX_PER_URL", default="3"))           # 1 trang không chiếm hết top (fare-* dài)
+# Chọn xong mà còn chỗ trống trong top_k → lấy bù chunk từng bị chặn vì trang đã đủ RAG_MAX_PER_URL (vẫn qua mọi ngưỡng).
+# Vì sao (09/12/2026, câu Sky Care "chuyến bay bị huỷ"): mọi thông tin nằm ở 2 trang → chỉ 6/10 chỗ được dùng, đoạn FAQ
+# "bị thay đổi chuyến bay" (rerank 0.60) bị bỏ, còn đoạn danh sách link (ngoài top 10) lại được dùng. 0 = tắt.
+RAG_BACKFILL_PER_URL = get_env("RAG_BACKFILL_PER_URL", default="1").strip() == "1"
 RAG_CONTEXT_MAX_TOKENS = int(get_env("RAG_CONTEXT_MAX_TOKENS", default="6000"))   # cắt context theo thứ tự rerank
 # 2 chunk giống nhau ≥ tỉ lệ này (sau chuẩn hoá khoảng trắng / dấu câu) → giữ 1 (vd trang fare-…-eco và …-eco-popup).
 # 1.0 = chỉ bỏ trùng khớp tuyệt đối (như trước)
