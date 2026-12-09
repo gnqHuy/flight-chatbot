@@ -4,7 +4,8 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import api, { clearApiAuthHeader } from '@/utils/api';
-import { abortActiveChatRequests } from '@/services/chatAPI';
+import { abortActiveChatRequests, chatAPI } from '@/services/chatAPI';
+import { claimGuestConversations } from '@/utils/guestConversations';
 import { User } from '@/types/Auth';
 import { notify } from '@/lib/notify';
 
@@ -120,6 +121,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     clearUserSessionStorage();
     localStorage.setItem('accessToken', data.access_token);
+    // chuyển hội thoại khách TRƯỚC khi đổi user / sessionEpoch: sidebar tải lại danh sách tài khoản là thấy luôn
+    const claimedCount = await claimGuestConversations(chatAPI.claimGuestConversations);
     const userRes = await api.get<User>('/auth/me');
     setUser(userRes.data);
     setSessionEpoch((prev) => prev + 1);
@@ -130,6 +133,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       id: 'auth-login-success',
       description: userRes.data?.full_name ? `Xin chào, ${userRes.data.full_name}` : undefined,
     });
+    if (claimedCount > 0) {
+      notify.info(`Đã chuyển ${claimedCount} cuộc trò chuyện khi chưa đăng nhập vào tài khoản`, {
+        id: 'auth-claim-guest',
+      });
+    }
     router.replace('/chat');
   };
 

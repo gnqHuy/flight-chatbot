@@ -1,5 +1,6 @@
 'use client';
-/** Sidebar danh sách hội thoại: tạo mới, đổi tên, xoá, thu gọn. */
+/** Sidebar danh sách hội thoại: tạo mới, đổi tên, xoá, thu gọn. Khách chưa đăng nhập: danh sách theo id lưu trên
+ * trình duyệt (utils/guestConversations). */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Menu, PanelLeft, SquarePen, MessageSquare, Trash2, Edit, Check, Lock } from 'lucide-react';
@@ -10,12 +11,18 @@ import { Conversation } from '@/types/Conversation';
 import { chatAPI } from '@/services/chatAPI';
 import { useAuth, AUTH_RESET_EVENT, NEW_CHAT_EVENT, CONVERSATION_CREATED_EVENT } from '@/context/AuthContext';
 import { notify } from '@/lib/notify';
+import {
+  addGuestConversationId,
+  getGuestConversationIds,
+  removeGuestConversationId,
+  setGuestConversationIds,
+} from '@/utils/guestConversations';
 
 type Props = {
   onToggle?: (isOpen: boolean) => void;
 };
 
-/** Danh sách hội thoại của người dùng đã đăng nhập. */
+/** Danh sách hội thoại: của tài khoản (đã đăng nhập) hoặc của trình duyệt này (khách). */
 const ChatSidebar = ({ onToggle }: Props) => {
   const pathname = usePathname();
   const { user, isLoading: authLoading, sessionEpoch } = useAuth();
@@ -60,7 +67,8 @@ const ChatSidebar = ({ onToggle }: Props) => {
   }, [onToggle]);
 
   const fetchConversations = useCallback(async () => {
-    if (!user?.id) {
+    const guestIds = user?.id ? [] : getGuestConversationIds();
+    if (!user?.id && guestIds.length === 0) {
       setConversationList([]);
       setEditingId(null);
       setIsLoading(false);
@@ -69,9 +77,15 @@ const ChatSidebar = ({ onToggle }: Props) => {
 
     try {
       setIsLoading(true);
-      const data = await chatAPI.getConversations();
-      const list = Array.isArray(data) ? data : [];
-      const sortedList = [...list].sort((a: any, b: any) => {
+      const data = user?.id
+        ? await chatAPI.getConversations()
+        : await chatAPI.lookupGuestConversations(guestIds);
+      const list: Conversation[] = Array.isArray(data) ? data : [];
+      if (!user?.id) {
+        // bỏ id backend không còn trả (đã xoá / không tồn tại) để localStorage khỏi phình
+        setGuestConversationIds(list.map((conversation) => conversation.id));
+      }
+      const sortedList = [...list].sort((a, b) => {
         const timeA = new Date(a.updated_at || a.created_at).getTime();
         const timeB = new Date(b.updated_at || b.created_at).getTime();
         return timeB - timeA;
@@ -112,17 +126,18 @@ const ChatSidebar = ({ onToggle }: Props) => {
       const created = custom.detail;
       if (created && created.id) {
         setOptimisticActiveId(created.id);
-        if (user?.id) {
-          setConversationList((prev) => {
-            const filtered = prev.filter((c) => c.id !== created.id);
-            return [created, ...filtered];
-          });
+        if (!user?.id) {
+          addGuestConversationId(created.id);
         }
+        setConversationList((prev) => {
+          const filtered = prev.filter((c) => c.id !== created.id);
+          return [created, ...filtered];
+        });
         // Cuộn danh sách lịch sử lên đầu ngay lập tức để thấy mục mới ở vị trí số 1
         if (historyScrollRef.current) {
           historyScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
         }
-      } else if (user?.id) {
+      } else {
         fetchConversations();
       }
     };
@@ -159,6 +174,9 @@ const ChatSidebar = ({ onToggle }: Props) => {
     if (!window.confirm('Bạn có chắc muốn xoá cuộc trò chuyện này?')) return;
     try {
       await chatAPI.deleteConversation(id);
+      if (!user?.id) {
+        removeGuestConversationId(id);
+      }
       setConversationList((prev) => prev.filter((c) => c.id !== id));
       notify.success('Đã xoá cuộc trò chuyện', { id: `delete-chat-${id}` });
       if (currentId === id) {
@@ -265,18 +283,22 @@ const ChatSidebar = ({ onToggle }: Props) => {
             </div>
 
             <div className="flex flex-col gap-1 px-2.5 sm:px-3">
-              {!user ? (
-                <div className="border-border/60 bg-muted/35 mx-1.5 mt-1 rounded-xl border border-dashed p-3.5 text-center">
-                  <Lock size={16} className="text-muted-foreground mx-auto mb-1.5" />
-                  <p className="text-foreground text-[12.5px] font-medium">Chế độ Khách</p>
+              {!user && (
+                <div className="border-border/60 bg-muted/35 mx-1.5 mt-1 mb-1.5 rounded-xl border border-dashed px-3 py-2.5 text-center">
+                  <p className="text-foreground flex items-center justify-center gap-1.5 text-[12px] font-medium">
+                    <Lock size={13} className="text-muted-foreground" />
+                    Chế độ Khách
+                  </p>
                   <p className="text-muted-foreground mt-1 text-[11.5px] leading-relaxed">
+                    Lịch sử chỉ lưu trên trình duyệt này.{' '}
                     <Link href="/login" className="text-primary font-semibold hover:underline">
                       Đăng nhập
                     </Link>{' '}
-                    để lưu lịch sử trò chuyện và đồng bộ vé đã lưu.
+                    để lưu vào tài khoản, xem được trên mọi thiết bị.
                   </p>
                 </div>
-              ) : conversationList.length === 0 && !isLoading ? (
+              )}
+              {conversationList.length === 0 && !isLoading ? (
                 <p className="text-muted-foreground px-3 py-6 text-center text-[12px]">
                   Chưa có cuộc trò chuyện nào.
                 </p>

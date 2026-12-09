@@ -15,7 +15,8 @@ from app.database.models.user import User
 from app.repositories.conversation_repo import ConversationRepository
 from app.repositories.message_repo import MessageRepository
 from app.schemas.chat_response import ChatResponse, ResumeRequest, UISubmitRequest
-from app.schemas.conversation import ConversationRead, ConversationTitleUpdate
+from app.schemas.conversation import (ConversationRead, ConversationTitleUpdate, GuestConversationClaim,
+                                      GuestConversationLookup)
 from app.database.models.admin_models import MessageFeedback
 from app.database.models.message import Message
 from app.schemas.message import FeedbackBody, MessageCreateBody, MessageRead
@@ -51,6 +52,23 @@ def list_conversations(user: OptionalUser, db: DB, limit: int = 20, offset: int 
     if user is None:
         return []
     return ConversationRepository(db).get_by_user(user.id, limit, offset)
+
+
+@router.post("/guest-lookup", response_model=List[ConversationRead])
+def guest_lookup(body: GuestConversationLookup, db: DB):
+    """Danh sách hội thoại của KHÁCH chưa đăng nhập: trình duyệt gửi các id nó đã tạo (localStorage), trả tiêu đề /
+    thời điểm mới nhất của những hội thoại còn hoạt động và chưa thuộc tài khoản nào. Chỉ đọc. Cùng mô hình quyền với
+    owned_conversation: hội thoại khách mở được bằng id (UUID4, không đoán được)."""
+    return ConversationRepository(db).get_guest_by_ids(body.ids)
+
+
+@router.post("/claim-guest", response_model=GuestConversationClaim)
+def claim_guest(body: GuestConversationLookup, user: CurrentUser, db: DB):
+    """Vừa đăng nhập: chuyển hội thoại khách mà trình duyệt này đã tạo (id trong localStorage) vào tài khoản, để
+    lịch sử khi chưa đăng nhập không mất. Chỉ hội thoại chưa thuộc tài khoản nào; sau khi chuyển, chỉ chủ tài khoản
+    mở được (owned_conversation)."""
+    claimed = ConversationRepository(db).claim_guest(body.ids, user.id)
+    return GuestConversationClaim(claimed=claimed)
 
 
 @router.post("/", response_model=ConversationRead, status_code=status.HTTP_201_CREATED)

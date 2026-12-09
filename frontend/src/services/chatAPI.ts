@@ -114,6 +114,18 @@ export const chatAPI = {
     return res.data;
   },
 
+  /** Hội thoại của khách chưa đăng nhập theo id trình duyệt đã lưu (utils/guestConversations). */
+  lookupGuestConversations: async (ids: string[]) => {
+    const res = await api.post('/conversations/guest-lookup', { ids });
+    return res.data;
+  },
+
+  /** Chuyển hội thoại khách (id trên trình duyệt) vào tài khoản vừa đăng nhập. */
+  claimGuestConversations: async (ids: string[]) => {
+    const res = await api.post<{ claimed: string[] }>('/conversations/claim-guest', { ids });
+    return res.data;
+  },
+
   getConversations: async () => {
     const res = await api.get('/conversations/');
     return res.data;

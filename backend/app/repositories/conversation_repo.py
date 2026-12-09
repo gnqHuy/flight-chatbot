@@ -51,6 +51,32 @@ class ConversationRepository:
         )
         return self.session.exec(stmt).all()
     
+    def get_guest_by_ids(self, ids: list[UUID]) -> list[Conversation]:
+        """Hội thoại KHÁCH (user_id rỗng) còn hoạt động trong danh sách id, mới nhất trước. Hội thoại đã thuộc tài khoản
+        không bao giờ trả ở đây (khách chỉ biết id vẫn không đọc được hội thoại của người đã đăng nhập)."""
+        if not ids:
+            return []
+        stmt = (
+            select(Conversation)
+            .where(Conversation.id.in_(ids))
+            .where(Conversation.user_id.is_(None))
+            .where(Conversation.is_active == True)
+            .order_by(Conversation.updated_at.desc())
+        )
+        return self.session.exec(stmt).all()
+
+    def claim_guest(self, ids: list[UUID], user_id: UUID) -> list[UUID]:
+        """Chuyển hội thoại KHÁCH (user_id rỗng, còn hoạt động) trong danh sách id sang tài khoản user_id. Hội thoại đã
+        thuộc tài khoản khác không bị đụng. Trả id đã chuyển."""
+        claimed = []
+        for convo in self.get_guest_by_ids(ids):
+            convo.user_id = user_id
+            self.session.add(convo)
+            claimed.append(convo.id)
+        if claimed:
+            self.session.commit()
+        return claimed
+
     def delete(self, conversation_id: UUID) -> None:
         """Xoá mềm hội thoại."""
         convo = self.get_by_id(conversation_id)
