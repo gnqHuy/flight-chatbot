@@ -1,4 +1,4 @@
-# ✈️ Intelligent Flight Booking Chatbot — Version 4.0
+# Intelligent Flight Booking Chatbot — Version 4.0
 
 > **Graduation Thesis Project**
 > A Vietnamese conversational assistant for searching, comparing and analysing flights and for answering airline policy
@@ -12,7 +12,7 @@
 
 ---
 
-# 📖 Introduction
+# Introduction
 
 Booking a flight online still means filling search forms, comparing dozens of results, and opening each airline's website
 to check baggage allowances, change and refund conditions, or current promotions. The information is scattered, and
@@ -27,33 +27,33 @@ Supported airlines: **Vietnam Airlines (VN)** and **Vietjet (VJ)**.
 
 ---
 
-# 🌟 Key Features
+# Key Features
 
-## 🔍 Conversational flight search
+## Conversational flight search
 * Natural-language search: route, dates, one-way / round trip, passengers (adults, children, infants), cabin class,
   airline, time of day and price limits.
 * Real flight offers from the **Duffel API**, cached in Redis; prices converted to VND (total and per passenger).
 * Missing information is asked for with **interactive forms** (location, dates, child ages) instead of extra chat turns.
 * Quick filter chips and follow-up refinements ("only morning flights", "cheaper than 2 million").
 
-## ⚖️ Flight comparison and analysis
+## Flight comparison and analysis
 * "Cheapest / earliest / fastest" questions answered from the current results.
 * Side-by-side comparison table built by code (price, duration, stops, baggage, change / refund rules, seat pitch, power,
   Wi-Fi, CO₂ emissions), with pros and cons; the LLM only writes the short recommendation.
 
-## 📚 Policy and promotion answers with sources (RAG)
+## Policy and promotion answers with sources (RAG)
 * Knowledge base of ~6,100 chunks from ~750 VN / VJ pages (baggage, fares, check-in, special services, FAQs, legal
   regulations) plus current promotions.
 * Every statement links to the airline page it comes from.
 * Questions about several airlines are answered airline by airline, in parallel.
 
-## 🧠 Multi-intent understanding
+## Multi-intent understanding
 * One message can contain several tasks (search + policy + promotion); each is routed to its own graph node and the
   results are combined in a single answer.
 * Out-of-scope messages (chit-chat, other travel services, general knowledge) are recognised and answered politely
   without triggering a flight search.
 
-## 🛠️ Admin site
+## Admin site
 * Knowledge-base pipeline runs (crawl → extract → format → chunk → index) with live progress and per-URL tracing.
 * Promotion synchronisation, manual text overrides and review queue.
 * Retrieval playground, conversation and turn logs with per-step latency, user feedback turned into test cases, usage
@@ -61,7 +61,7 @@ Supported airlines: **Vietnam Airlines (VN)** and **Vietjet (VJ)**.
 
 ---
 
-# 🏗️ System Architecture
+# System Architecture
 
 ```mermaid
 flowchart LR
@@ -104,7 +104,7 @@ synchronisation flow that adds new offers and retires expired ones.
 
 ---
 
-# 🛠️ Technology Stack
+# Technology Stack
 
 | Category | Technologies |
 | --- | --- |
@@ -121,7 +121,7 @@ synchronisation flow that adds new offers and retires expired ones.
 
 ---
 
-# 📊 Evaluation highlights
+# Evaluation highlights
 
 | Component | Benchmark | Result |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ synchronisation flow that adds new offers and retires expired ones.
 
 ---
 
-# 🚀 Installation & Setup
+# Installation & Setup
 
 ## Prerequisites
 
@@ -142,7 +142,7 @@ synchronisation flow that adds new offers and retires expired ones.
 * Git.
 * API keys: **OpenAI** (final answers) and **Duffel** (flight search, a test token is enough).
 
-## 1️⃣ Clone the `develop_4.0` branch
+## 1. Clone the `develop_4.0` branch
 
 ```bash
 git clone -b develop_4.0 https://github.com/gnqHuy/flight-chatbot.git project
@@ -158,7 +158,7 @@ Resulting layout:
 └── project/     # this repository (backend/, frontend/, docker-compose.yml)
 ```
 
-## 2️⃣ Models and data that are not in the repository
+## 2. Models and data that are not in the repository
 
 | What | Where it goes | Notes |
 | --- | --- | --- |
@@ -166,7 +166,7 @@ Resulting layout:
 | Embedding `AITeamVN/Vietnamese_Embedding` and reranker `AITeamVN/Vietnamese_Reranker` | Hugging Face cache (`~/.cache/huggingface`, or `HF_CACHE_DIR`) | The backend container runs with `HF_HUB_OFFLINE=1`, so download them once beforehand: `huggingface-cli download AITeamVN/Vietnamese_Embedding` and `huggingface-cli download AITeamVN/Vietnamese_Reranker`. |
 | Knowledge base (Qdrant collection, alias `airline_kb_vi_v2`) | `project/qdrant_data/` | Restore a Qdrant snapshot of the collection, or rebuild it with the knowledge-base pipeline from the admin site (crawl → extract → format → chunk → index; calls OpenAI, takes hours). |
 
-## 3️⃣ Configure environment variables
+## 3. Configure environment variables
 
 ### Root — `project/.env` (read by docker-compose)
 
@@ -193,7 +193,7 @@ ADMIN_EMAILS=you@example.com       # accounts promoted to admin at startup (comm
 
 The frontend needs no `.env` when run with Docker: the API URL (`http://localhost:8000/api/v1`) is set at build time.
 
-## 4️⃣ Start the system
+## 4. Start the system
 
 ```bash
 docker compose up -d                          # PostgreSQL, Redis, Qdrant
@@ -203,7 +203,7 @@ docker compose --profile app up -d --build    # llama.cpp server, FastAPI backen
 Database tables are created automatically when the backend starts. The first build downloads PyTorch (CUDA) and Chromium,
 so it takes a while.
 
-## 5️⃣ Check that everything is running
+## 5. Check that everything is running
 
 | Service | URL / command | Expected |
 | --- | --- | --- |
@@ -222,7 +222,7 @@ More details (local development without Docker, running the extraction model on 
 
 ---
 
-# 🗂️ Versions
+# Versions
 
 | Branch | Version |
 | --- | --- |
@@ -232,17 +232,17 @@ More details (local development without Docker, running the extraction model on 
 
 ---
 
-# 👨‍💻 Author
+# Author
 
 * **Author:** Mễ Quang Huy
 * **University:** VNU University of Engineering and Technology
 * **Major:** Information Technology
-* **Supervisor:** TS. Lê Phê Đô
+* **Supervisor:** TS. Lê Hồng Hải
 * **Timeline:** 2025 – 2026
 
 ---
 
-# 📄 Thesis Information
+# Thesis Information
 
 This project was developed as a Bachelor's Graduation Thesis titled:
 
