@@ -3,6 +3,13 @@
 > **Graduation Thesis Project**
 > Building an Intelligent Chatbot System for Flight Search and Booking using Large Language Models (LLMs), ReAct Agent, Retrieval-Augmented Generation (RAG), and Model Context Protocol (MCP).
 
+> [!IMPORTANT]
+> **The latest version lives on the [`develop_4.0`](https://github.com/gnqHuy/flight-chatbot/tree/develop_4.0) branch.**
+> This `main` branch keeps the previous version (ReAct Agent + MCP servers + PGVector), described in the sections below.
+> Version 4.0 replaces it with a LangGraph task pipeline, a fine-tuned local intent-extraction model (Qwen 3.5 2B, GGUF via llama.cpp),
+> hybrid RAG on Qdrant (dense + BM25, Vietnamese reranker), generative UI forms and an admin site for the knowledge-base pipeline.
+> To run the current version, follow **[Installation & Setup (develop_4.0)](#-installation--setup-develop_40)**.
+
 ---
 
 # 📖 Introduction
@@ -214,99 +221,99 @@ This thesis contributes several important aspects:
 
 ---
 
-# 🚀 Installation & Setup
+# 🚀 Installation & Setup (develop_4.0)
+
+These steps run the **current version** from the [`develop_4.0`](https://github.com/gnqHuy/flight-chatbot/tree/develop_4.0) branch.
+The old setup of this `main` branch (MCP servers, PGVector) is no longer maintained.
 
 ## Prerequisites
 
-Make sure the following tools are installed:
+* Docker Desktop (on Windows: WSL 2 backend) with **NVIDIA GPU support**. The intent-extraction model, the embedding model and
+  the reranker run on the GPU: an NVIDIA card with **≥ 4 GB VRAM** and a recent driver.
+* About 6 GB of RAM for Docker (WSL 2: `memory=6GB` in `%UserProfile%\.wslconfig`).
+* Git.
+* API keys: **OpenAI** (final answers) and **Duffel** (flight search, a test token is enough).
 
-* Docker & Docker Compose
-* Node.js >= 20.x
-* Python >= 3.10
-* Git
-
----
-
-## 1️⃣ Clone Repository
+## 1️⃣ Clone the `develop_4.0` branch
 
 ```bash
-git clone https://github.com/your-username/flight-chatbot.git
-cd flight-chatbot
+git clone -b develop_4.0 https://github.com/gnqHuy/flight-chatbot.git project
+mkdir models          # next to the clone: docker-compose mounts ../models into the llama.cpp container
+cd project
 ```
 
----
+Resulting layout:
 
-## 2️⃣ Configure Environment Variables
+```
+<workspace>/
+├── models/      # GGUF files of the intent-extraction model
+└── project/     # this repository (backend/, frontend/, docker-compose.yml)
+```
 
-Create the required `.env` files for each service based on the provided `.env.example` files.
+## 2️⃣ Models and data that are not in the repository
 
-### Backend — `./backend/.env`
+| What | Where it goes | Notes |
+| --- | --- | --- |
+| Intent-extraction model `qwen35-2b-extract-v5.Q4_K_M.gguf` | `<workspace>/models/` | Fine-tuned Qwen 3.5 2B, served by llama.cpp. Without it, set `EXTRACT_PROVIDER=openai` (slower, uses OpenAI instead). |
+| Embedding `AITeamVN/Vietnamese_Embedding` and reranker `AITeamVN/Vietnamese_Reranker` | Hugging Face cache (`~/.cache/huggingface`, or `HF_CACHE_DIR`) | The backend container runs with `HF_HUB_OFFLINE=1`, so download them once beforehand: `huggingface-cli download AITeamVN/Vietnamese_Embedding` and `huggingface-cli download AITeamVN/Vietnamese_Reranker`. |
+| Knowledge base (Qdrant collection, alias `airline_kb_vi_v2`) | `project/qdrant_data/` | Restore a Qdrant snapshot of the collection, or rebuild it with the knowledge-base pipeline from the admin site (crawl → extract → format → chunk → index; calls OpenAI, takes hours). |
+
+## 3️⃣ Configure environment variables
+
+### Root — `project/.env` (read by docker-compose)
+
+```env
+DB_PASSWORD=your_postgres_password
+EXTRACT_GGUF_FILE=qwen35-2b-extract-v5.Q4_K_M.gguf
+# HF_CACHE_DIR=C:/Users/<you>/.cache/huggingface   # only if the cache is not in the default location
+```
+
+### Backend — `project/backend/.env`
 
 ```env
 OPENAI_API_KEY=your_openai_api_key
-GOOGLE_API_KEY=your_google_api_key
-DEEPSEEK_API_KEY=your_deepseek_api_key
+DUFFEL_ACCESS_TOKEN=your_duffel_token
+SECRET_KEY=a_long_random_string
+DATABASE_URL=postgresql://postgres:your_postgres_password@localhost:5432/flight_chatbot   # overridden inside Docker
 
-SECRET_KEY=your_secret_key
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=1440
+EXTRACT_PROVIDER=llamacpp          # or "openai" if you do not have the GGUF model
+KB_COLLECTION=airline_kb_vi_v2
+EMBED_DEVICE=cuda
+PIPELINE_WORKER_EMBED_DEVICE=cpu   # the pipeline worker leaves the 4 GB GPU to the chatbot
+ADMIN_EMAILS=you@example.com       # accounts promoted to admin at startup (comma-separated)
 ```
 
-### Frontend — `./frontend/.env.local`
+The frontend needs no `.env` when run with Docker: the API URL (`http://localhost:8000/api/v1`) is set at build time.
 
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+## 4️⃣ Start the system
+
+```bash
+docker compose up -d                          # PostgreSQL, Redis, Qdrant
+docker compose --profile app up -d --build    # llama.cpp server, FastAPI backend, Next.js frontend
 ```
 
-### Flight MCP Server — `./mcp-flight/.env`
+Database tables are created automatically when the backend starts. The first build downloads PyTorch (CUDA) and Chromium,
+so it takes a while.
 
-```env
-DUFFEL_API_KEY=your_duffel_api_key
-REDIS_HOST=redis
-REDIS_PORT=6379
-```
+## 5️⃣ Check that everything is running
 
-### Knowledge MCP Server — `./mcp-knowledge/.env`
+| Service | URL / command | Expected |
+| --- | --- | --- |
+| Chat UI | http://localhost:3000 | Chat page, admin pages under `/admin` |
+| Backend API | http://localhost:8000/docs | Swagger UI |
+| Extraction model | `curl http://127.0.0.1:8080/health` | `{"status":"ok"}` (`503` while loading) |
+| Backend logs | `docker logs -f flight_chatbot_backend` | `RAG models ready: embed on cuda …, rerank on cuda …` then `Application startup complete` |
+| Containers | `docker compose --profile app ps` | all `Up` |
 
-```env
-OPENAI_API_KEY=your_openai_api_key
-DATABASE_URL=postgresql://postgres:postgres@knowledge-db:5432/knowledge_db
-```
+Then ask the chatbot a policy question (e.g. *"Hành lý xách tay của Vietjet được bao nhiêu kg?"*) and a flight search
+(e.g. *"Tìm vé Hà Nội đi Đà Nẵng ngày mai"*).
+
+More details (local development without Docker, running the extraction model on Windows, evaluation scripts) are in
+[`backend/README.md`](https://github.com/gnqHuy/flight-chatbot/blob/develop_4.0/backend/README.md) and
+[`backend/scripts/README.md`](https://github.com/gnqHuy/flight-chatbot/blob/develop_4.0/backend/scripts/README.md) on the `develop_4.0` branch.
 
 ---
 
-## 3️⃣ Start the System with Docker
-
-Build and start all services:
-
-```bash
-docker compose up -d --build
-```
-
-This command starts:
-
-* Frontend
-* FastAPI Backend
-* Flight MCP Server
-* Knowledge MCP Server
-* PostgreSQL databases
-* Redis cache
-
----
-
-## 4️⃣ Check Running Services
-
-View logs:
-
-```bash
-docker compose logs -f
-```
-
-Check containers:
-
-```bash
-docker compose ps
-```
 # 👨‍💻 Author
 
 * **Author:** Mễ Quang Huy
