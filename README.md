@@ -1,230 +1,138 @@
-# ✈️ Intelligent Flight Booking Chatbot
+# ✈️ Intelligent Flight Booking Chatbot — Version 4.0
 
 > **Graduation Thesis Project**
-> Building an Intelligent Chatbot System for Flight Search and Booking using Large Language Models (LLMs), ReAct Agent, Retrieval-Augmented Generation (RAG), and Model Context Protocol (MCP).
+> A Vietnamese conversational assistant for searching, comparing and analysing flights and for answering airline policy
+> and promotion questions, built with LangGraph, a fine-tuned local intent-extraction model and hybrid RAG.
 
-> [!IMPORTANT]
-> **The latest version lives on the [`develop_4.0`](https://github.com/gnqHuy/flight-chatbot/tree/develop_4.0) branch.**
-> This `main` branch keeps the previous version (ReAct Agent + MCP servers + PGVector), described in the sections below.
-> Version 4.0 replaces it with a LangGraph task pipeline, a fine-tuned local intent-extraction model (Qwen 3.5 2B, GGUF via llama.cpp),
-> hybrid RAG on Qdrant (dense + BM25, Vietnamese reranker), generative UI forms and an admin site for the knowledge-base pipeline.
-> To run the current version, follow **[Installation & Setup (develop_4.0)](#-installation--setup-develop_40)**.
+> [!NOTE]
+> This README describes the **final version (4.0)**. Its source code is on the
+> [`develop_4.0`](https://github.com/gnqHuy/flight-chatbot/tree/develop_4.0) branch.
+> The previous version (ReAct Agent + MCP servers + PGVector) is documented on
+> [`develop_3.1-ReAct`](https://github.com/gnqHuy/flight-chatbot/tree/develop_3.1-ReAct).
 
 ---
 
 # 📖 Introduction
 
-The rapid growth of online flight booking platforms has significantly improved accessibility for travelers. However, the overall user experience of existing systems remains fragmented and inefficient when users need to search, compare, analyze, and verify information across multiple airlines simultaneously.
+Booking a flight online still means filling search forms, comparing dozens of results, and opening each airline's website
+to check baggage allowances, change and refund conditions, or current promotions. The information is scattered, and
+important details are easy to miss.
 
-Traditional Online Travel Agency (OTA) platforms still require users to manually:
+This project lets users do all of that in one Vietnamese conversation. The chatbot understands requests that mix several
+intents ("find flights Hà Nội – Đà Nẵng on Saturday and tell me Vietjet's checked baggage allowance"), searches real
+flight offers, filters and compares them, and answers policy and promotion questions from a knowledge base built from the
+airlines' official websites, citing the source page of every statement.
 
-* fill search forms,
-* compare dozens of flight results,
-* check baggage policies,
-* verify refund conditions,
-* and search for promotions across different airline websites.
-
-This process is time-consuming, repetitive, and often causes users to miss important information or promotional offers.
-
-To address these limitations, this project proposes an **Intelligent Flight Booking Chatbot** that allows users to interact entirely through natural language instead of traditional forms and filters.
-
-Rather than acting as a simple FAQ chatbot, the system is designed as an AI-powered conversational assistant capable of:
-
-* understanding complex user intents,
-* orchestrating multiple business workflows,
-* retrieving real-time flight information,
-* analyzing and comparing flights,
-* and answering airline policy or promotion-related questions within a single conversation flow.
-
----
-
-# 🎯 Project Objectives
-
-The project aims to build a conversational AI system capable of:
-
-* Searching and filtering flights using natural language
-* Comparing and analyzing flight options across airlines
-* Handling multiple intents within a single user message
-* Retrieving airline policies and promotions through RAG
-* Reducing hallucination by grounding responses on real retrieved data
-* Providing a scalable AI architecture using MCP and LangGraph
+Supported airlines: **Vietnam Airlines (VN)** and **Vietjet (VJ)**.
 
 ---
 
 # 🌟 Key Features
 
-## 🔍 Natural Language Flight Search
+## 🔍 Conversational flight search
+* Natural-language search: route, dates, one-way / round trip, passengers (adults, children, infants), cabin class,
+  airline, time of day and price limits.
+* Real flight offers from the **Duffel API**, cached in Redis; prices converted to VND (total and per passenger).
+* Missing information is asked for with **interactive forms** (location, dates, child ages) instead of extra chat turns.
+* Quick filter chips and follow-up refinements ("only morning flights", "cheaper than 2 million").
 
-Users can search flights conversationally without manually filling traditional forms.
+## ⚖️ Flight comparison and analysis
+* "Cheapest / earliest / fastest" questions answered from the current results.
+* Side-by-side comparison table built by code (price, duration, stops, baggage, change / refund rules, seat pitch, power,
+  Wi-Fi, CO₂ emissions), with pros and cons; the LLM only writes the short recommendation.
 
-Example:
+## 📚 Policy and promotion answers with sources (RAG)
+* Knowledge base of ~6,100 chunks from ~750 VN / VJ pages (baggage, fares, check-in, special services, FAQs, legal
+  regulations) plus current promotions.
+* Every statement links to the airline page it comes from.
+* Questions about several airlines are answered airline by airline, in parallel.
 
-> “Find me the cheapest flight from Hanoi to Phu Quoc tomorrow morning.”
+## 🧠 Multi-intent understanding
+* One message can contain several tasks (search + policy + promotion); each is routed to its own graph node and the
+  results are combined in a single answer.
+* Out-of-scope messages (chit-chat, other travel services, general knowledge) are recognised and answered politely
+  without triggering a flight search.
 
-The chatbot automatically extracts:
-
-* departure and destination,
-* travel dates,
-* passenger information,
-* airline preferences,
-* seat classes,
-* and additional constraints.
-
----
-
-## ⚖️ Flight Analysis & Comparison
-
-The system supports:
-
-* flight comparison,
-* ticket analysis,
-* baggage comparison,
-* transit evaluation,
-* and price optimization.
-
-Users can save flights into a personal comparison cart and ask the chatbot to analyze trade-offs between different options.
-
----
-
-## 🧠 Multi-Intent Conversational AI
-
-One of the core contributions of the thesis is the ability to process **multiple intents simultaneously within a single conversation turn**.
-
-Example:
-
-> “Find flights from Hanoi to Da Nang this weekend and tell me which airlines currently have baggage promotions.”
-
-Instead of forcing users to ask separate questions step-by-step, the system can:
-
-* search flights,
-* retrieve promotions,
-* and combine results coherently in one response.
-
----
-
-## 🔗 ReAct Agent with MCP Architecture
-
-The system is implemented using the **ReAct (Reasoning + Acting)** approach combined with the **Model Context Protocol (MCP)** architecture.
-
-The ReAct Agent:
-
-1. analyzes the user request,
-2. determines which tools should be executed,
-3. calls external systems through MCP Servers,
-4. receives results,
-5. continues reasoning if necessary,
-6. and finally generates the response.
-
-This architecture separates:
-
-* AI reasoning,
-* business logic,
-* and external integrations
-
-into independent services for better scalability and maintainability.
-
----
-
-## 📚 Retrieval-Augmented Generation (RAG)
-
-The chatbot uses RAG to answer questions related to:
-
-* baggage policies,
-* refund conditions,
-* check-in procedures,
-* airline regulations,
-* and promotions.
-
-Instead of relying solely on the LLM’s internal knowledge, the system retrieves real airline information from an internal knowledge base before generating responses, helping reduce hallucination and improve factual accuracy.
-
----
-
-## 🔄 Automated ETL Pipeline
-
-The project includes an automated ETL pipeline for collecting airline knowledge.
-
-The pipeline performs:
-
-* web crawling,
-* data cleaning,
-* LLM-based normalization,
-* document chunking,
-* embedding generation,
-* and vector storage.
-
-Collected data is stored in PostgreSQL + PGVector for semantic retrieval.
+## 🛠️ Admin site
+* Knowledge-base pipeline runs (crawl → extract → format → chunk → index) with live progress and per-URL tracing.
+* Promotion synchronisation, manual text overrides and review queue.
+* Retrieval playground, conversation and turn logs with per-step latency, user feedback turned into test cases, usage
+  statistics.
 
 ---
 
 # 🏗️ System Architecture
 
-The system follows a microservice-oriented architecture using Docker containers.
+```mermaid
+flowchart LR
+    U[User<br/>Next.js chat UI] -->|REST / SSE| API[FastAPI backend]
+    API --> G[LangGraph flight graph]
+    G --> E[extract_intent<br/>Qwen 3.5 2B fine-tuned<br/>llama.cpp]
+    E --> R{route_tasks}
+    R --> S[search_flights] --> D[(Duffel API)]
+    S --> RC[(Redis cache)]
+    R --> F[filter_sort_flights]
+    R --> A[analyze_flights]
+    R --> P[policy_retrieval]
+    R --> PR[promo_retrieval]
+    P & PR --> Q[(Qdrant<br/>dense + BM25)]
+    P & PR --> RR[Vietnamese reranker]
+    S & F & A & P & PR --> FR[final_response<br/>templates or GPT]
+    G --> PG[(PostgreSQL<br/>users, conversations,<br/>checkpoints, logs)]
+    ADM[Admin site] --> API
+    API --> W[Pipeline worker<br/>Playwright crawler,<br/>LLM formatter, indexer]
+    W --> Q
+```
 
-Core architectural components include:
+**Runtime flow of one message**
 
-* **Frontend (Next.js)**
-  Conversational UI and interactive flight display.
+1. **extract_intent** — a fine-tuned **Qwen 3.5 2B** model (GGUF Q4_K_M, served by llama.cpp on the local GPU) turns the
+   message and conversation state into a list of tasks with entities. If the local model is unavailable, OpenAI is used
+   as a fallback.
+2. **route_tasks** — sends each task to its node: `search_flights`, `filter_sort_flights`, `analyze_flights`,
+   `policy_retrieval` or `promo_retrieval`. Nodes produce data and UI actions (forms, promotion cards, flight panels).
+3. **Retrieval** — hybrid search in **Qdrant** (dense `AITeamVN/Vietnamese_Embedding` + sparse BM25, fused with RRF),
+   per-airline reranking with `AITeamVN/Vietnamese_Reranker`, deduplication, per-page limits and a token budget.
+4. **final_response** — code chooses the mode: fixed templates for pure search / filter / form turns (no LLM call), or a
+   prompt assembled from modules for policy, promotion, comparison and out-of-scope turns (OpenAI). Citations are turned
+   into links to the source pages.
 
-* **FastAPI Backend**
-  API Gateway and AI orchestration layer.
-
-* **LangGraph ReAct Agent**
-  State-based AI workflow management and tool orchestration.
-
-* **Flight MCP Server**
-  Handles flight search, filtering, caching, and flight analysis.
-
-* **Knowledge MCP Server**
-  Handles RAG retrieval for airline policies and promotions.
-
-* **Redis Cache**
-  Stores temporary flight search results to reduce API latency and cost.
-
-* **PostgreSQL + PGVector**
-  Stores user data, conversations, and semantic embeddings.
+**Knowledge-base pipeline** (admin-triggered, runs in a background worker): crawl URL lists → fetch pages (Playwright for
+JavaScript sites) → extract main content with airline-specific adapters → read text in images → format with an LLM into
+structured sections (numbers checked against the source) → chunk → embed and index in Qdrant. Promotions have their own
+synchronisation flow that adds new offers and retires expired ones.
 
 ---
 
 # 🛠️ Technology Stack
 
-| Category           | Technologies                                     |
-| ------------------ | ------------------------------------------------ |
-| Frontend           | Next.js, React, TailwindCSS                      |
-| Backend            | FastAPI, Python                                  |
-| AI Frameworks      | LangChain, LangGraph                             |
-| LLMs               | GPT-4o-mini, Gemini 2.5 Flash, DeepSeek V4 Flash |
-| AI Architecture    | ReAct Agent                                      |
-| Communication      | MCP (Model Context Protocol)                     |
-| Database           | PostgreSQL                                       |
-| Vector Storage     | PGVector                                         |
-| Cache              | Redis                                            |
-| Containerization   | Docker, Docker Compose                           |
-| Flight Data Source | Duffel API                                       |
+| Category | Technologies |
+| --- | --- |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, Recharts |
+| Backend | FastAPI, Python 3.13, SQLAlchemy |
+| AI orchestration | LangGraph (Postgres checkpointer), LangChain |
+| Intent extraction | Qwen 3.5 2B fine-tuned with Unsloth, GGUF Q4_K_M, llama.cpp server |
+| Answer generation | OpenAI GPT models (configurable) |
+| Retrieval | Qdrant (hybrid dense + BM25, RRF), sentence-transformers, `AITeamVN/Vietnamese_Embedding`, `AITeamVN/Vietnamese_Reranker` |
+| Data | PostgreSQL, Redis |
+| Crawling | Playwright (Chromium), BeautifulSoup |
+| Flight data | Duffel API |
+| Deployment | Docker Compose, NVIDIA GPU |
 
 ---
 
-# 🚀 Research Contributions
+# 📊 Evaluation highlights
 
-This thesis contributes several important aspects:
-
-* Applying ReAct Agent architecture to flight booking conversations
-* Integrating MCP into a real-world AI application
-* Supporting multi-intent execution in conversational workflows
-* Combining RAG with airline knowledge retrieval
-* Building a modular AI microservice architecture
-* Evaluating multiple LLM candidates based on:
-
-  * response quality,
-  * hallucination rate,
-  * latency,
-  * and operational cost
+| Component | Benchmark | Result |
+| --- | --- | --- |
+| Intent extraction (Qwen 3.5 2B, v5) | Golden test set, conversation state exact match | 0.807 |
+| Intent extraction | 95 out-of-scope probes × 2 conversation states, wrong actions | 2 / 95 and 1 / 95 |
+| Retrieval | Policy dev set, Recall@10 | 0.64 |
+| Answer generation | 59 answer cases, coverage of required facts | 0.963 |
 
 ---
 
-# 🚀 Installation & Setup (develop_4.0)
-
-These steps run the **current version** from the [`develop_4.0`](https://github.com/gnqHuy/flight-chatbot/tree/develop_4.0) branch.
-The old setup of this `main` branch (MCP servers, PGVector) is no longer maintained.
+# 🚀 Installation & Setup
 
 ## Prerequisites
 
@@ -314,6 +222,16 @@ More details (local development without Docker, running the extraction model on 
 
 ---
 
+# 🗂️ Versions
+
+| Branch | Version |
+| --- | --- |
+| [`develop_4.0`](https://github.com/gnqHuy/flight-chatbot/tree/develop_4.0) | **Final version (4.0)** — described in this README |
+| [`develop_3.1-ReAct`](https://github.com/gnqHuy/flight-chatbot/tree/develop_3.1-ReAct) | ReAct Agent + MCP servers + PGVector |
+| [`develop_3.1`](https://github.com/gnqHuy/flight-chatbot/tree/develop_3.1), [`develop_2.0`](https://github.com/gnqHuy/flight-chatbot/tree/develop_2.0) | Earlier iterations |
+
+---
+
 # 👨‍💻 Author
 
 * **Author:** Mễ Quang Huy
@@ -330,4 +248,5 @@ This project was developed as a Bachelor's Graduation Thesis titled:
 
 > **“Xây dựng hệ thống Chatbot hỗ trợ tìm kiếm và đặt vé máy bay”**
 
-The thesis focuses on applying Large Language Models, ReAct Agents, MCP architecture, and RAG systems into a real-world conversational flight booking assistant.
+The thesis applies Large Language Models, a fine-tuned small language model for intent extraction, LangGraph task
+orchestration and hybrid Retrieval-Augmented Generation to a real-world conversational flight search assistant.
