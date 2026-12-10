@@ -1,4 +1,4 @@
-# ✈️ Intelligent Flight Booking Chatbot
+# Intelligent Flight Booking Chatbot
 
 > **Graduation Thesis Project**
 > Building an Intelligent Chatbot System for Flight Search and Booking using Large Language Models (LLMs), ReAct Agent, Retrieval-Augmented Generation (RAG), and Model Context Protocol (MCP).
@@ -10,7 +10,7 @@
 
 ---
 
-# 📖 Introduction
+# Introduction
 
 The rapid growth of online flight booking platforms has significantly improved accessibility for travelers. However, the overall user experience of existing systems remains fragmented and inefficient when users need to search, compare, analyze, and verify information across multiple airlines simultaneously.
 
@@ -36,7 +36,7 @@ Rather than acting as a simple FAQ chatbot, the system is designed as an AI-powe
 
 ---
 
-# 🎯 Project Objectives
+# Project Objectives
 
 The project aims to build a conversational AI system capable of:
 
@@ -49,9 +49,9 @@ The project aims to build a conversational AI system capable of:
 
 ---
 
-# 🌟 Key Features
+# Key Features
 
-## 🔍 Natural Language Flight Search
+## Natural Language Flight Search
 
 Users can search flights conversationally without manually filling traditional forms.
 
@@ -70,7 +70,7 @@ The chatbot automatically extracts:
 
 ---
 
-## ⚖️ Flight Analysis & Comparison
+## Flight Analysis & Comparison
 
 The system supports:
 
@@ -84,7 +84,7 @@ Users can save flights into a personal comparison cart and ask the chatbot to an
 
 ---
 
-## 🧠 Multi-Intent Conversational AI
+## Multi-Intent Conversational AI
 
 One of the core contributions of the thesis is the ability to process **multiple intents simultaneously within a single conversation turn**.
 
@@ -100,7 +100,7 @@ Instead of forcing users to ask separate questions step-by-step, the system can:
 
 ---
 
-## 🔗 ReAct Agent with MCP Architecture
+## ReAct Agent with MCP Architecture
 
 The system is implemented using the **ReAct (Reasoning + Acting)** approach combined with the **Model Context Protocol (MCP)** architecture.
 
@@ -123,7 +123,7 @@ into independent services for better scalability and maintainability.
 
 ---
 
-## 📚 Retrieval-Augmented Generation (RAG)
+## Retrieval-Augmented Generation (RAG)
 
 The chatbot uses RAG to answer questions related to:
 
@@ -137,7 +137,7 @@ Instead of relying solely on the LLM’s internal knowledge, the system retrieve
 
 ---
 
-## 🔄 Automated ETL Pipeline
+## Automated ETL Pipeline
 
 The project includes an automated ETL pipeline for collecting airline knowledge.
 
@@ -154,7 +154,7 @@ Collected data is stored in PostgreSQL + PGVector for semantic retrieval.
 
 ---
 
-# 🏗️ System Architecture
+# System Architecture
 
 The system follows a microservice-oriented architecture using Docker containers.
 
@@ -183,7 +183,7 @@ Core architectural components include:
 
 ---
 
-# 🛠️ Technology Stack
+# Technology Stack
 
 | Category           | Technologies                                     |
 | ------------------ | ------------------------------------------------ |
@@ -201,7 +201,7 @@ Core architectural components include:
 
 ---
 
-# 🚀 Research Contributions
+# Research Contributions
 
 This thesis contributes several important aspects:
 
@@ -219,7 +219,7 @@ This thesis contributes several important aspects:
 
 ---
 
-# 🚀 Installation & Setup
+# Installation & Setup
 
 ## Prerequisites
 
@@ -232,7 +232,7 @@ Make sure the following tools are installed:
 
 ---
 
-## 1️⃣ Clone Repository
+## 1. Clone Repository
 
 ```bash
 git clone -b develop_3.1-ReAct https://github.com/gnqHuy/flight-chatbot.git
@@ -241,7 +241,7 @@ cd flight-chatbot
 
 ---
 
-## 2️⃣ Configure Environment Variables
+## 2. Configure Environment Variables
 
 Create the required `.env` files for each service based on the provided `.env.example` files.
 
@@ -280,7 +280,7 @@ DATABASE_URL=postgresql://postgres:postgres@knowledge-db:5432/knowledge_db
 
 ---
 
-## 3️⃣ Start the System with Docker
+## 3. Start the System with Docker
 
 Build and start all services:
 
@@ -299,7 +299,7 @@ This command starts:
 
 ---
 
-## 4️⃣ Check Running Services
+## 4. Check Running Services
 
 View logs:
 
@@ -315,17 +315,17 @@ docker compose ps
 
 ---
 
-# 👨‍💻 Author
+# Author
 
 * **Author:** Mễ Quang Huy
 * **University:** VNU University of Engineering and Technology
 * **Major:** Information Technology
-* **Supervisor:** TS. Lê Phê Đô
+* **Supervisor:** TS. Lê Hồng Hải
 * **Timeline:** 2025 – 2026
 
 ---
 
-# 📄 Thesis Information
+# Thesis Information
 
 This project was developed as a Bachelor's Graduation Thesis titled:
 
