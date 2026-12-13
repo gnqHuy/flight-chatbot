@@ -71,11 +71,21 @@ export interface RetrievedChunk {
   node: string;
   chunk_id?: string;
   airline?: string | null;
+  /** tiêu đề trang nguồn — chỉ có ở lượt ghi sau 11/12/2026 */
+  title?: string | null;
   section?: string | null;
   url?: string | null;
+  category?: string | null;
   dense?: number | null;
   rerank?: number | null;
   used?: boolean;
+}
+
+/** Payload 1 chunk đọc từ Qdrant (GET /admin/kb/chunks/{id}) — bản hiện tại trong kho, không phải lúc chat. */
+export interface KbChunkDetail {
+  chunk_id: string;
+  collection: string;
+  payload: Record<string, unknown>;
 }
 
 export interface TurnDetail {

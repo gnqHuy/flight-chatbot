@@ -4,8 +4,11 @@ Tab Kho tri thức — URL, trace từng URL, sửa text tay, chạy lại, hàn
 Mọi thao tác CHẠY LẠI đi qua hàng đợi pipeline (đợt 1): chỉ ghi dòng QUEUED, worker chạy; đang có run khác → 409.
 Quyền admin gắn ở router gốc (routes/admin/__init__.py); thao tác ghi gọi audit().
 Đọc / ghi: crawler_urls, crawler_staging, kb_chunks (meta), pipeline_runs, audit_logs (+ Qdrant payload khi tắt URL).
+Đọc Qdrant: payload 1 chunk theo id (trang trace hội thoại).
 """
+import logging
 from typing import Annotated, Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
@@ -24,6 +27,7 @@ from app.services.data_pipeline.config import kb_rerun_enabled
 from app.services.data_pipeline.promo import sync as promo_sync
 from app.services.data_pipeline.inspect import UrlTrace, trace_url
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/kb")
 DB = Annotated[Session, Depends(get_session)]
 
@@ -88,6 +92,22 @@ def get_url_trace(url_id: int, db: DB):
     if trace is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có URL này")
     return _trace_json(trace)
+
+
+@router.get("/chunks/{chunk_id}")
+def get_chunk(chunk_id: UUID):
+    """Payload 1 chunk trong Qdrant (nội dung + metadata) — bấm 1 dòng "Nguồn tri thức đã truy xuất" ở trace.
+
+    id point = uuid5 chunk_id (indexer) nên kiểu UUID: id sai định dạng → 422 thay vì lỗi từ Qdrant.
+    """
+    try:
+        payload = kb_queries.chunk_payload(str(chunk_id))
+    except Exception as error:     # Qdrant tắt / mất kết nối: báo rõ cho trang admin thay vì 500 chung chung
+        logger.warning("Không đọc được chunk %s từ Qdrant: %s", chunk_id, error)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Không đọc được Qdrant") from error
+    if payload is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chunk không còn trong kho (có thể đã index lại)")
+    return {"chunk_id": str(chunk_id), "collection": kb_queries.COLLECTION_NAME, "payload": payload}
 
 
 @router.get("/review-queue")

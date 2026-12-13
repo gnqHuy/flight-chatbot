@@ -216,6 +216,7 @@ def airline_body(draft: ReplyDraft, airline: policy_by_airline.AirlinePart, llm_
     final=False: chưa bỏ đoạn kết chung chung (LLM của hãng này chưa viết xong)."""
     lead = [*draft.lead, draft.intro, policy_by_airline.heading(airline)]
     body = _llm_continuation(split_sources_line(llm_output).reply, lead)
+    body = policy_by_airline.drop_other_airline_sections(body, airline.code)
     if not final:
         return body
     return reply_cleanup.drop_generic_closing(body, draft.airline_modules.get(airline.code))

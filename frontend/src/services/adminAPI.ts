@@ -7,6 +7,7 @@ import type {
   Airline,
   AuditRow,
   FeedbackRow,
+  KbChunkDetail,
   KbReport,
   KbUrlRow,
   Overview,
@@ -107,6 +108,8 @@ export const adminAPI = {
   kbUrls: (params: Record<string, unknown>) =>
     api.get<Page<KbUrlRow>>('/admin/kb/urls', { params: clean(params) }).then((r) => r.data),
   kbUrl: (id: number) => api.get<UrlTrace>(`/admin/kb/urls/${id}`).then((r) => r.data),
+  kbChunk: (chunkId: string) =>
+    api.get<KbChunkDetail>(`/admin/kb/chunks/${encodeURIComponent(chunkId)}`).then((r) => r.data),
   reviewQueue: () =>
     api.get<{ groups: ReviewGroup[]; total: number }>('/admin/kb/review-queue').then((r) => r.data),
   addKbUrls: (body: { airline_code: string; urls: string[]; category: string }) =>

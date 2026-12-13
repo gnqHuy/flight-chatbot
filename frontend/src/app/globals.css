@@ -254,3 +254,31 @@
     transform: translateY(0);
   }
 }
+/* Con trỏ nháy cuối câu trả lời đang stream (MessageItem isStreaming). Chỉ gắn vào đoạn / tiêu đề / mục danh sách cuối
+   — gắn vào khối bảng hay danh sách thì con trỏ rơi xuống dòng riêng. */
+.md-streaming > :is(p, h3, h4):last-child::after,
+.md-streaming > :is(ul, ol):last-child > li:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 0.45em;
+  height: 1.05em;
+  margin-left: 0.2em;
+  vertical-align: -0.18em;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.45;
+  animation: caretBlink 1s steps(2, start) infinite;
+}
+
+@keyframes caretBlink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-streaming > :is(p, h3, h4):last-child::after,
+  .md-streaming > :is(ul, ol):last-child > li:last-child::after {
+    animation: none;
+  }
+}

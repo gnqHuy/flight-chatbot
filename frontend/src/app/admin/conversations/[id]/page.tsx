@@ -181,14 +181,11 @@ function TracePanel({ turnId, onNavigate }: { turnId: string; onNavigate: (id: s
       </Section>
 
       <Section title="Nguồn tri thức đã truy xuất">
-        <RetrievedTable items={turn.retrieved} />
+        {/* key: sang lượt khác → về tab hãng đầu, trang 1 */}
+        <RetrievedTable key={turn.id} items={turn.retrieved} />
       </Section>
 
-      <Section title="Câu trả lời">
-        <div className="border-border bg-card text-card-foreground rounded-xl border px-3.5 py-2.5 text-[13px]">
-          <MarkdownRenderer content={turn.response_text} />
-        </div>
-      </Section>
+      {/* câu trả lời không lặp lại ở đây: khung hội thoại bên trái đã hiện đúng tin nhắn này */}
 
       <details className="border-border bg-muted/40 rounded-xl border px-3.5 py-2.5">
         <summary className="text-foreground cursor-pointer text-[12px] font-semibold">
@@ -319,7 +316,7 @@ function ConversationDetail() {
             <div className="bg-muted h-28 w-4/5 animate-pulse rounded-2xl" />
           </div>
         </div>
-        <aside className="bg-card w-full shrink-0 p-5 lg:w-[520px]">
+        <aside className="bg-card w-full shrink-0 p-5 lg:w-[45%] lg:min-w-[520px] 2xl:w-[50%]">
           <div className="bg-muted h-6 w-40 animate-pulse rounded" />
           <div className="mt-4 grid grid-cols-4 gap-2">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -401,7 +398,7 @@ function ConversationDetail() {
           )}
         </div>
       </div>
-      <aside className="bg-card w-full shrink-0 overflow-y-auto lg:w-[520px]">
+      <aside className="bg-card w-full shrink-0 overflow-y-auto lg:w-[45%] lg:min-w-[520px] 2xl:w-[50%]">
         {turnId ? (
           <TracePanel turnId={turnId} onNavigate={openTurn} />
         ) : (

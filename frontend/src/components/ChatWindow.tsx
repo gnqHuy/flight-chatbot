@@ -16,6 +16,11 @@ import ActionRenderer from './ActionRenderer';
 import { AlertCircle, ArrowRight, FileText, Luggage, Plane, RotateCcw, Sparkles, Tag } from 'lucide-react';
 import { useAuth, AUTH_RESET_EVENT, NEW_CHAT_EVENT, CONVERSATION_CREATED_EVENT } from '@/context/AuthContext';
 import { notify } from '@/lib/notify';
+import { useSmoothText } from '@/hooks/useSmoothText';
+
+// đang cách đáy khung chat ≤ mức này → coi là "đang theo dõi", chữ mới tới thì tự cuộn xuống; khách cuộn lên đọc lại
+// thì không kéo họ xuống
+const STICK_TO_BOTTOM_PX = 120;
 
 type Props = {
   isWorkspaceOpen?: boolean;
@@ -139,6 +144,10 @@ const ChatWindow = ({
   const [draft, setDraft] = useState<StreamDraft | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+  // chữ nháp hiện dần (backend gửi theo từng đoạn → hiện cả cục trông "cứng")
+  const smoothDraft = useSmoothText(draft ? draft.text : null);
   // Ghi nhận ID cuộc trò chuyện vừa được tạo trực tiếp trong phiên chat hiện tại để không cần fetch lại lịch sử trống
   const newlyCreatedIdRef = useRef<string | null>(null);
   // tăng mỗi lần reset phiên / cuộc trò chuyện mới → lần tải lại sau mất kết nối của phiên cũ tự bỏ, không ghi đè
@@ -158,8 +167,23 @@ const ChatWindow = ({
   );
 
   useEffect(() => {
+    stickToBottomRef.current = true;
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isSending, draft?.text, connectionNotice]);
+  }, [messages, isSending, connectionNotice]);
+
+  // chữ nháp lớn dần mỗi khung hình: cuộn tức thì (cuộn "smooth" liên tục chồng nhau → giật), chỉ khi khách đang ở đáy
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!smoothDraft.text || !container || !stickToBottomRef.current) return;
+    container.scrollTop = container.scrollHeight;
+  }, [smoothDraft.text]);
+
+  const handleScroll = () => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const distanceToBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+    stickToBottomRef.current = distanceToBottom <= STICK_TO_BOTTOM_PX;
+  };
 
   // Xóa sạch tin nhắn khi có sự kiện đăng xuất / reset phiên / bấm "Cuộc trò chuyện mới"
   useEffect(() => {
@@ -350,6 +374,7 @@ const ChatWindow = ({
    *  lịch sử. Lỗi khác ném ra cho handleSend. */
   const sendWithStream = async (activeId: string, text: string): Promise<'done' | 'reloading'> => {
     const appliedEarly = new Set<string>();
+    smoothDraft.reset();
     setDraft({ text: '', status: '' });
     try {
       const data = await chatAPI.sendMessageStream(activeId, text, activeFilters, {
@@ -363,8 +388,11 @@ const ChatWindow = ({
             onActionDetected?.(action);
           }),
       });
+      const botMsg = toBotMessage(activeId, data);
+      // chạy nốt phần chữ còn lại (đoạn cuối backend chỉ gửi lúc xong) rồi mới thay nháp bằng tin nhắn chuẩn → không nhảy
+      await smoothDraft.finish(botMsg.content);
       setDraft(null);
-      showBotReply(toBotMessage(activeId, data), appliedEarly);
+      showBotReply(botMsg, appliedEarly);
       return 'done';
     } catch (err) {
       setDraft(null);
@@ -530,7 +558,11 @@ const ChatWindow = ({
             </div>
           </div>
         ) : (
-          <div className="h-full space-y-5 overflow-y-auto px-3 py-5 sm:px-6 sm:py-6">
+          <div
+            ref={scrollRef}
+            onScroll={handleScroll}
+            className="h-full space-y-5 overflow-y-auto px-3 py-5 sm:px-6 sm:py-6"
+          >
             {messages.map((msg) => (
               <div key={msg.message_id} className="flex w-full flex-col">
                 <MessageItem
@@ -558,7 +590,12 @@ const ChatWindow = ({
 
             {draft ? (
               <div className="flex w-full flex-col">
-                <MessageItem role={Role.ASSISTANT} text={draft.text} isTyping={!draft.text} />
+                <MessageItem
+                  role={Role.ASSISTANT}
+                  text={smoothDraft.text}
+                  isTyping={!smoothDraft.text}
+                  isStreaming
+                />
                 {draft.status && (
                   <p
                     role="status"

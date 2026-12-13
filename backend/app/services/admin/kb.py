@@ -1,12 +1,14 @@
 """
-Truy vấn cho tab Kho tri thức của admin (CHỈ ĐỌC): danh sách URL kèm trạng thái pipeline, hàng chờ xem lại.
-Đọc: crawler_urls, airlines, crawler_staging, kb_chunks.
+Truy vấn cho tab Kho tri thức của admin (CHỈ ĐỌC): danh sách URL kèm trạng thái pipeline, hàng chờ xem lại,
+payload 1 chunk (trace hội thoại → bấm 1 dòng "Nguồn tri thức đã truy xuất").
+Đọc: crawler_urls, airlines, crawler_staging, kb_chunks; Qdrant (kho chatbot đang đọc — alias KB_COLLECTION).
 """
 from dataclasses import dataclass
 
 from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
+from app.ai_orchestrator.rag.qdrant_store import COLLECTION_NAME, get_client
 from app.database.models.airline import Airline
 from app.database.models.crawler_staging import CrawlerStaging
 from app.database.models.crawler_url import CrawlerUrl
@@ -110,3 +112,12 @@ def _url_row_json(url_row: CrawlerUrl, airline_code: str, staging: CrawlerStagin
             "n_chunks": n_chunks or 0,
             "locked": bool(staging and staging.locked),
             "updated_at": staging.updated_at if staging else url_row.updated_at}
+
+
+def chunk_payload(chunk_id: str) -> dict | None:
+    """Payload hiện tại của 1 point Qdrant (id point = chunk_id ghi trong trace). Không còn trong kho → None.
+
+    Đọc bản ĐANG có trong kho, không phải bản lúc lượt chat chạy: trace chỉ lưu id + điểm, không lưu nội dung.
+    """
+    points = get_client().retrieve(COLLECTION_NAME, ids=[chunk_id], with_payload=True, with_vectors=False)
+    return points[0].payload if points else None

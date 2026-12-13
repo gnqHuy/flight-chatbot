@@ -16,6 +16,8 @@ export interface MessageItemProps {
   text: string;
   timestamp?: string;
   isTyping?: boolean;
+  /** câu trả lời đang stream: con trỏ nháy ở cuối chữ (globals.css .md-streaming) */
+  isStreaming?: boolean;
   /** Có đủ 3 trường này thì hiện nút 👍/👎 dưới câu trả lời của bot */
   messageId?: string;
   conversationId?: string;
@@ -23,7 +25,16 @@ export interface MessageItemProps {
 }
 
 /** Bong bóng tin nhắn; link trong câu trả lời bot mở tab mới. */
-const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTyping, messageId, conversationId, feedback }) => {
+const MessageItem: React.FC<MessageItemProps> = ({
+  role,
+  text,
+  timestamp,
+  isTyping,
+  isStreaming,
+  messageId,
+  conversationId,
+  feedback,
+}) => {
   const { user } = useAuth();
   const isUser = String(role).toLowerCase() === 'user';
 
@@ -67,7 +78,7 @@ const MessageItem: React.FC<MessageItemProps> = ({ role, text, timestamp, isTypi
             <div
               className={`text-[15px] leading-relaxed break-words sm:text-[15.5px] ${
                 isUser ? 'text-primary-foreground' : 'text-card-foreground'
-              }`}
+              } ${isStreaming ? 'md-streaming' : ''}`}
             >
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}

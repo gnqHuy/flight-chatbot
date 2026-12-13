@@ -44,6 +44,9 @@ TOPIC_MAX_WORDS = 6
 TOPIC_SEPARATOR = question_text.TOPIC_SEPARATOR   # dòng "CÂU HỎI: <topic_keyword>. <câu hỏi>" (graph/question_text)
 POLITE_PREFIX = "Dạ, "
 HEADING = re.compile(r"^### ", re.MULTILINE)
+MARKDOWN_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+# câu báo thiếu dữ liệu (chữ thường) — chỉ bỏ khi câu đó gọi tên hãng KHÁC (drop_other_airline_sections)
+NO_INFO = re.compile(r"(chưa|không) có (thông tin|dữ liệu)|không tìm thấy (thông tin|dữ liệu)")
 
 
 @dataclass
@@ -128,6 +131,56 @@ def assemble(split: PolicySplit, intro: str, bodies: dict[str, str]) -> str:
         body = demote_headings(bodies.get(airline.code, "").strip())
         blocks.append(f"{heading(airline)}\n{body or missing_sentence(split.topic, airline.name)}")
     return "\n\n".join(blocks)
+
+
+def drop_other_airline_sections(body: str, own_code: str) -> str:
+    """Bỏ mục có tiêu đề là tên hãng KHÁC trong phần thân LLM viết cho hãng `own_code` (tiêu đề + mọi dòng tới tiêu
+    đề kế tiếp cùng cấp hoặc cấp cao hơn).
+
+    Vì sao (10/12/2026, "hành lý ký gửi của VN và VJ"): lần gọi của VN tự thêm "### Vietjet — Hệ thống chưa có thông tin
+    về … của Vietjet" (module POLICY chung bảo "dữ liệu 2 hãng → BẮT BUỘC chia mục theo hãng", lấn câu "không nhắc hãng
+    khác" của AIRLINE_PART) → câu trả lời có 2 mục Vietjet, mục đầu nói không có dữ liệu. Phần thân của 1 hãng không bao giờ
+    cần mục của hãng khác — code đã đặt tiêu đề từng hãng.
+    Cũng bỏ DÒNG không tiêu đề vừa gọi tên hãng khác vừa báo "chưa có / không có thông tin" (cùng ngày: phần VJ kết bằng
+    "Hệ thống hiện chưa có thông tin về quy định hành lý ký gửi của Vietnam Airlines." dù VN có mục riêng đầy đủ)."""
+    kept: list[str] = []
+    dropped_any = False
+    dropping_level = 0                  # > 0: đang bỏ mục hãng khác có tiêu đề cấp này
+    for line in body.split("\n"):
+        level, title = _heading_parts(line)
+        if level and dropping_level and level <= dropping_level:
+            dropping_level = 0
+        if level and _names_other_airline(title, own_code):
+            dropping_level = level
+            dropped_any = True
+            continue
+        if not level and not dropping_level and _says_other_airline_missing(line, own_code):
+            dropped_any = True
+            continue
+        if not dropping_level:
+            kept.append(line)
+    if not dropped_any:
+        return body                     # giữ nguyên từng ký tự: stream_format so phần đã gửi theo tiền tố
+    return "\n".join(kept).strip()
+
+
+def _heading_parts(line: str) -> tuple[int, str]:
+    """Dòng tiêu đề Markdown "### Vietjet" → (3, "Vietjet"); không phải tiêu đề → (0, "")."""
+    match = MARKDOWN_HEADING.match(line)
+    if not match:
+        return 0, ""
+    return len(match.group(1)), match.group(2)
+
+
+def _names_other_airline(title: str, own_code: str) -> bool:
+    """Tiêu đề gọi tên hãng khác và không gọi tên hãng đang viết ("Vietjet" trong phần VN)."""
+    mentioned = named_airlines(title.strip("* ").lower())
+    return bool(mentioned) and own_code not in mentioned
+
+
+def _says_other_airline_missing(line: str, own_code: str) -> bool:
+    """Dòng kiểu "Hệ thống chưa có thông tin về … của Vietnam Airlines." trong phần của hãng khác."""
+    return _names_other_airline(line, own_code) and bool(NO_INFO.search(line.lower()))
 
 
 def demote_headings(body: str) -> str:

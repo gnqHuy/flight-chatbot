@@ -349,6 +349,7 @@ def _pick_report(pick: _PolicyPick, settings: RetrievalSettings) -> tuple[list[C
     candidates = [_candidate(hit, top, all_scores.get(i), id(hit) in chosen_ids) for i, hit in enumerate(pick.unique)]
     trace_rows = [  # đọc bởi trace_collector — tab Trace ("dense" = điểm hybrid RRF, chuẩn hoá 0–1)
         {"chunk_id": str(hit.id), "airline": (hit.payload or {}).get("airline"),
+         "title": (hit.payload or {}).get("title"),   # tiêu đề trang — tab Trace hiện kèm tên mục
          "section": (hit.payload or {}).get("section"), "url": (hit.payload or {}).get("source_url"),
          "category": (hit.payload or {}).get("category"), "dense": round(float(hit.score) / top, 4),
          "rerank": round(trace_scores[i], 4) if i in trace_scores else None, "used": id(hit) in chosen_ids}
@@ -666,7 +667,8 @@ async def _retrieve_promotions(query: str, airlines: list[str], top_k: int, sett
     result.context = _promo_context(question, order, chunks, promos)
     result.programs = [(chunks[uid][0].get("airline") or "", promos[uid]) for uid in order if uid in promos]
     result.trace = {"retrieved": [
-        {"chunk_id": payload.get("chunk_id"), "airline": payload.get("airline"), "section": payload.get("section"),
+        {"chunk_id": payload.get("chunk_id"), "airline": payload.get("airline"), "title": payload.get("title"),
+         "section": payload.get("section"),
          "url": payload.get("source_url"), "category": "promotion", "dense": None, "rerank": None, "used": True}
         for uid in order for payload in chunks[uid][:1]]}
     return result

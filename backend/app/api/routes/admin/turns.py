@@ -44,12 +44,14 @@ def get_turn(turn_id: uuid.UUID, user: AdminUser, db: DB, reveal: bool = False):
                (SELECT id FROM chat_turn_logs WHERE conversation_id = :c AND created_at > :t
                 ORDER BY created_at LIMIT 1) AS next_turn_id"""),
         {"c": t.conversation_id, "t": t.created_at}).mappings().first()
+    # chụp TRƯỚC audit: audit() commit → object t hết hạn, model_dump() sau đó trả dict rỗng (thiếu intents, node_spans…
+    # → trang trace vỡ khi bấm "Hiện dữ liệu cá nhân", 11/12/2026)
+    data = t.model_dump()
     if reveal:
         audit(db, user.id, "pii.reveal", str(turn_id))
     clean = (lambda s: s) if reveal else mask_pii
-    data = t.model_dump()
-    data.update(user_message=clean(t.user_message), response_text=clean(t.response_text),
-                final_context=clean(t.final_context), feedback=dict(fb) if fb else None,
+    data.update(user_message=clean(data["user_message"]), response_text=clean(data["response_text"]),
+                final_context=clean(data["final_context"]), feedback=dict(fb) if fb else None,
                 revealed=reveal, **dict(nav))
     return data
 
