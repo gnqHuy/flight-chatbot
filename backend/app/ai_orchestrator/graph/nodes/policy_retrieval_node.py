@@ -25,6 +25,8 @@ final_response chọn thẻ nguồn theo dòng "NGUỒN:" LLM viết (chỉ tran
 Câu hỏi về 1 chuyến cụ thể ("chuyến rẻ nhất có hành lý ký gửi không", hoặc compare_flights hợp lệ) và đã có kết quả
 tìm vé (turn_facts.search_view found) → thêm phần [THÔNG TIN CHUYẾN KHÁCH HỎI] do CODE dựng từ vé Duffel trong Redis
 (hạng vé, hành lý xách tay / ký gửi, đổi / hoàn) — trước đây LLM chỉ có quy định chung, không biết chuyến đó hạng gì.
+Graph song song (14/12/2026): node chạy CÙNG LÚC với search_flights của cùng lượt → chưa có kết quả tìm vé. Node chỉ ghi
+task vào state.policy_tasks; final_response (sau khi mọi nhánh xong — graph/turn_join.py) gọi asked_flight_context.
 """
 
 import logging
@@ -40,7 +42,7 @@ from app.services.airports import fold
 from app.services.redis_service import redis_service
 from app.utils.comparison_table import flight_summary_line
 from app.utils.flight_view import FlightBrief, flight_key, resolve_references
-from app.utils.helpers import consume_task, intent_of
+from app.utils.helpers import intent_of, task_done
 
 logger = logging.getLogger(__name__)
 # câu nói về 1 chuyến / vé cụ thể (đã bỏ dấu, airports.fold) — kèm so sánh nhất ("rẻ nhất"…) mới tính
@@ -79,15 +81,13 @@ original_question = question_text.original_text
 async def policy_retrieval_node(state: ChatState) -> dict:
     """Node chính sách: truy xuất kho tri thức theo câu hỏi và ghi context cho final_response."""
     task = _current_task(state)
-    remaining = consume_task(state.get("tasks"), ChatIntent.POLICY_QUESTION)
     query = build_query(task, state)
     # gọi qua tên module: test thay retrieval.retrieve / hybrid_search / arerank bằng hàm giả
     result = await retrieval.retrieve(query, POLICY_CATEGORIES, _target_airlines(task, state), detect_scope(query),
                                       question=build_question(task, state))
-    output = {"node_results": [result.context], "tasks": remaining}
-    asked = asked_flight_context(task, state)
-    if asked:
-        output["node_results"].append(asked)
+    output = {"node_results": [result.context], "tasks": task_done(ChatIntent.POLICY_QUESTION)}
+    if task is not None:            # [THÔNG TIN CHUYẾN KHÁCH HỎI] dựng ở final_response — xem docstring đầu file
+        output["policy_tasks"] = [task]
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
     if result.status == "ok" and result.refs:

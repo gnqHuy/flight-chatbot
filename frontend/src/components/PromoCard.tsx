@@ -13,6 +13,8 @@ import { notify } from '@/lib/notify';
  *   thời gian đặt vé / bay / chặng (thiếu dữ liệu thì bỏ dòng, không hiện "…" / "?")
  *   chân thẻ: mã (bấm để sao chép) bên trái, "Chi tiết ↗" bên phải — luôn nằm đáy thẻ để các thẻ cạnh nhau thẳng hàng.
  * Nhận dữ liệu thuần (không phụ thuộc type admin) để khung chat truyền vào được.
+ * compact (dải ưu đãi đầu panel vé, 14/12/2026): thấp hơn ~30% — tên / mức giảm 1 dòng, ngày + chặng gộp 1 dòng, đệm
+ * nhỏ hơn; chữ bị cắt xem đủ khi rê chuột (title). Thẻ đầy đủ vẫn dùng trong tin nhắn chat và trang admin.
  */
 export type PromoCardData = {
   airline: string;
@@ -39,14 +41,17 @@ const COPIED_RESET_MS = 1500;
 const MAX_ROUTES_SHOWN = 3;
 
 /** Thẻ khuyến mãi (xem docstring đầu file). */
-export default function PromoCard({ promo }: { promo: PromoCardData }) {
+export default function PromoCard({ promo, compact = false }: { promo: PromoCardData; compact?: boolean }) {
   const accent = AIRLINE_ACCENT[promo.airline] || DEFAULT_ACCENT;
   const booking = dateRange(promo.bookingStart, promo.bookingEnd);
   const travel = dateRange(promo.travelStart, promo.travelEnd);
   const routes = routeText(promo.routes);
+  const lineClamp = compact ? 'line-clamp-1' : 'line-clamp-2';
   return (
     <div
-      className="border-border bg-card flex h-full flex-col rounded-xl border border-l-[3px] px-3.5 py-3 shadow-2xs"
+      className={`border-border bg-card flex h-full flex-col rounded-xl border border-l-[3px] shadow-2xs ${
+        compact ? 'px-3 py-2' : 'px-3.5 py-3'
+      }`}
       style={{ borderLeftColor: accent }}
     >
       <div className="flex items-start gap-2">
@@ -56,14 +61,19 @@ export default function PromoCard({ promo }: { promo: PromoCardData }) {
         >
           {promo.airline}
         </span>
-        <p className="text-foreground line-clamp-2 text-[13.5px] leading-snug font-semibold" title={promo.name}>
+        <p
+          className={`text-foreground ${lineClamp} leading-snug font-semibold ${compact ? 'text-[13px]' : 'text-[13.5px]'}`}
+          title={promo.name}
+        >
           {promo.name || 'Chưa có tên'}
         </p>
       </div>
 
       {promo.discount && (
         <p
-          className="mt-1.5 line-clamp-2 text-[13px] leading-snug font-bold first-letter:uppercase"
+          className={`${lineClamp} leading-snug font-bold first-letter:uppercase ${
+            compact ? 'mt-1 text-[12.5px]' : 'mt-1.5 text-[13px]'
+          }`}
           style={{ color: accent }}
           title={promo.discount}
         >
@@ -71,15 +81,19 @@ export default function PromoCard({ promo }: { promo: PromoCardData }) {
         </p>
       )}
 
-      <div className="text-muted-foreground mt-2 space-y-0.5 text-[11.5px] tabular-nums">
-        {booking && <InfoLine icon={<CalendarDays size={12} />} text={`Đặt vé ${booking}`} />}
-        {travel && <InfoLine icon={<PlaneTakeoff size={12} />} text={`Bay ${travel}`} />}
-        {routes && <InfoLine icon={<MapPin size={12} />} text={routes} />}
-        {promo.conditions && <p className="text-muted-foreground/85 line-clamp-2 pt-0.5">{promo.conditions}</p>}
-      </div>
+      {compact ? (
+        <CompactInfo booking={booking} travel={travel} routes={routes} />
+      ) : (
+        <div className="text-muted-foreground mt-2 space-y-0.5 text-[11.5px] tabular-nums">
+          {booking && <InfoLine icon={<CalendarDays size={12} />} text={`Đặt vé ${booking}`} />}
+          {travel && <InfoLine icon={<PlaneTakeoff size={12} />} text={`Bay ${travel}`} />}
+          {routes && <InfoLine icon={<MapPin size={12} />} text={routes} />}
+          {promo.conditions && <p className="text-muted-foreground/85 line-clamp-2 pt-0.5">{promo.conditions}</p>}
+        </div>
+      )}
 
       {(promo.code || promo.url) && (
-        <div className="mt-auto flex items-center justify-between gap-2 pt-2.5">
+        <div className={`mt-auto flex items-center justify-between gap-2 ${compact ? 'pt-1.5' : 'pt-2.5'}`}>
           {promo.code ? <CodeChip code={promo.code} accent={accent} /> : <span />}
           {promo.url && (
             <a
@@ -94,6 +108,19 @@ export default function PromoCard({ promo }: { promo: PromoCardData }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Thẻ gọn: ngày đặt vé (hoặc ngày bay) + chặng trên 1 dòng; rê chuột xem đủ. */
+function CompactInfo({ booking, travel, routes }: { booking: string | null; travel: string | null; routes: string | null }) {
+  const when = booking ? `Đặt vé ${booking}` : travel ? `Bay ${travel}` : null;
+  const parts = [when, routes].filter((part): part is string => Boolean(part));
+  if (!parts.length) return null;
+  const full = [booking && `Đặt vé ${booking}`, travel && `Bay ${travel}`, routes].filter(Boolean).join(' · ');
+  return (
+    <div className="text-muted-foreground mt-1 text-[11.5px] tabular-nums" title={full}>
+      <InfoLine icon={<CalendarDays size={12} />} text={parts.join(' · ')} />
     </div>
   );
 }

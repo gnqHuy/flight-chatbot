@@ -23,7 +23,7 @@ from app.services.redis_service import redis_service
 from app.services.tracing import step_timer
 from app.utils import promo_injector   # gọi qua tên module: test thay find_promotions bằng hàm giả
 from app.utils.flight_view import brief_flights
-from app.utils.helpers import consume_task, merge_dicts
+from app.utils.helpers import merge_dicts, task_done
 from app.utils.validators import validate_flight_params
 
 logger = logging.getLogger(__name__)
@@ -37,11 +37,11 @@ async def search_flights_node(state: ChatState) -> dict:
     """Node tìm vé: kiểm tra tham số, hỏi thêm bằng form nếu thiếu, gọi Duffel và lưu kết quả."""
     search_filters = state.get("search_filters", {})
     current_search_id = state.get("current_search_id")
-    remaining_tasks = consume_task(state.get("tasks", []), [ChatIntent.SEARCH_FLIGHT])
+    tasks_update = task_done(ChatIntent.SEARCH_FLIGHT)
 
     is_valid, error_msgs, state_updates = validate_flight_params(search_filters)
     if not is_valid:
-        output = {"node_results": error_msgs, "tasks": remaining_tasks, "search_filters": state_updates or {}}
+        output = {"node_results": error_msgs, "tasks": tasks_update, "search_filters": state_updates or {}}
         # áp state_updates trước khi chọn form: ngày đã qua bị validator xoá → hỏi lại ngày bằng REQUIRE_DATE
         filters_after_check = merge_dicts(search_filters, state_updates or {})
         form = ui_rules.form_for_invalid_search(filters_after_check, state.get("user_message", ""))
@@ -52,7 +52,7 @@ async def search_flights_node(state: ChatState) -> dict:
     if current_search_id and current_search_id != "CLEAR":
         cached = redis_service.get_flight_offers(current_search_id)
         if cached:
-            output = await _found(current_search_id, search_filters, remaining_tasks,
+            output = await _found(current_search_id, search_filters, tasks_update,
                                   f"{ContextTag.FLIGHT_FOUND}: Đã tải lại danh sách vé từ bộ nhớ tạm.")
             # hội thoại cũ (trước khi có last_search) cũng có nguồn sự thật
             output["last_search"] = _found_summary(current_search_id, search_filters, cached)
@@ -76,14 +76,14 @@ async def search_flights_node(state: ChatState) -> dict:
             )
     except Exception:  # noqa: BLE001
         logger.exception("Lỗi gọi Duffel")
-        return {"node_results": [SEARCH_ERROR_NOTE], "tasks": remaining_tasks}
+        return {"node_results": [SEARCH_ERROR_NOTE], "tasks": tasks_update}
 
     if not flights:
         return {"node_results": [NOT_FOUND_NOTE],
-                "tasks": remaining_tasks, "current_search_id": "CLEAR",
+                "tasks": tasks_update, "current_search_id": "CLEAR",
                 "last_search": turn_facts.new_last_search(turn_facts.SEARCH_NOT_FOUND, search_filters)}
     search_id = redis_service.save_flight_offers(flights)
-    output = await _found(search_id, search_filters, remaining_tasks,
+    output = await _found(search_id, search_filters, tasks_update,
                           f"{ContextTag.FLIGHT_FOUND}: Đã tải xong danh sách chuyến bay.")
     output.update(current_search_id=search_id, chat_history={"search_ids": [search_id]},
                   last_search=_found_summary(search_id, search_filters, flights))
@@ -95,7 +95,7 @@ def _found_summary(search_id: str, filters: dict, flights: list[dict]) -> dict:
     return turn_facts.new_last_search(turn_facts.SEARCH_FOUND, filters, search_id, brief_flights(flights))
 
 
-async def _found(search_id: str, filters: dict, remaining_tasks: list, note: str) -> dict:
+async def _found(search_id: str, filters: dict, tasks_update: dict, note: str) -> dict:
     """Có danh sách vé: flight_list + (nếu khớp) dải khuyến mãi đầu panel."""
     node_results = [note]
     ui_actions = [ui_rules.flight_list_action(search_id, filters)]
@@ -108,4 +108,4 @@ async def _found(search_id: str, filters: dict, remaining_tasks: list, note: str
         cards = [promo_injector.promo_card_item(match.promo, match.airline) for match in matches]
         ui_actions.append(new_promo_card(PROMO_PANEL, cards))
         node_results.append(promo_injector.promo_hint(matches))
-    return {"node_results": node_results, "ui_actions": ui_actions, "tasks": remaining_tasks}
+    return {"node_results": node_results, "ui_actions": ui_actions, "tasks": tasks_update}

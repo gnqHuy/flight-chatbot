@@ -9,6 +9,10 @@ Lỗi bản cũ:
   - merge_saved_flights gộp theo key "flightNumber" ở cấp gốc — offer Duffel không có key này
     → mọi chuyến bay có key None → chỉ giữ được 1 chuyến.
   - merge_chat_history cộng dồn vô hạn → checkpoint phình theo số lượt chat (mỗi lượt ghi lại toàn bộ).
+
+Graph 2 nhánh song song (14/12/2026, graph/flight_graph.py): node vé và node tri thức có thể cùng ghi "tasks" trong 1
+bước. Trước đó node trả CẢ hàng đợi còn lại → 2 lần ghi cùng bước thì lần sau đè lần trước (task của nhánh kia sống lại,
+node bị gọi lặp). Nay node trả task_done(intent) — reducer merge_tasks chỉ xoá đúng task đó trên hàng đợi hiện tại.
 """
 import re
 from datetime import date, timedelta
@@ -21,6 +25,9 @@ CLEAR = "CLEAR"
 # merge_dicts: {REPLACE: giá trị} → GHI ĐÈ thay vì cộng dồn (preferred/excluded_airlines mặc định cộng dồn). Dùng khi
 # panel vé gửi toàn bộ bộ lọc đang áp (chat_service, ui_context.active_filters) — panel là nguồn đúng.
 REPLACE = "__replace__"
+# merge_tasks: {TASK_DONE: [intent], TASK_PUSH: Task | None} = xoá task đầu tiên khớp intent (+ chèn task mới lên đầu)
+TASK_DONE = "__task_done__"
+TASK_PUSH = "push"
 IntentLike = Union[ChatIntent, str]
 
 
@@ -34,6 +41,21 @@ def intent_of(task) -> ChatIntent:
         return ChatIntent(s.lower())
     except ValueError:
         return ChatIntent[s.upper()]
+
+
+def task_done(expected: Union[IntentLike, Iterable[IntentLike]], next_task=None) -> dict:
+    """Cập nhật "tasks" của node: xoá task ĐẦU TIÊN khớp intent (next_task chèn lên đầu). Áp bởi merge_tasks trên hàng
+    đợi LÚC GHI — không đè task mà nhánh song song khác vừa xoá (khác trả cả danh sách còn lại)."""
+    if isinstance(expected, (str, ChatIntent)):
+        expected = [expected]
+    return {TASK_DONE: [intent_of(intent).value for intent in expected], TASK_PUSH: next_task}
+
+
+def merge_tasks(left: list, right) -> list:
+    """Reducer hàng đợi task: task_done(...) → xoá 1 task; danh sách → thay cả hàng đợi (extract_intent, chat_service)."""
+    if isinstance(right, dict) and TASK_DONE in right:
+        return consume_task(left, right[TASK_DONE], right.get(TASK_PUSH))
+    return list(right or [])
 
 
 def consume_task(tasks: list, expected: Union[IntentLike, Iterable[IntentLike]], next_task=None) -> list:
@@ -151,9 +173,12 @@ def merge_search_id(left: Optional[str], right: Optional[str]) -> Optional[str]:
 
 
 def merge_node_results(left: list, right: list) -> list:
-    """Reducer kết quả node: nối thêm, CLEAR thì xoá."""
+    """Reducer kết quả node: nối thêm, CLEAR thì xoá, {REPLACE: danh sách} thì thay hẳn (final_response ghi lại bản đã
+    sắp thứ tự + phần chuyến khách hỏi — graph/turn_join.py — để log final_context đủ như context LLM đọc)."""
     if right == [CLEAR]:
         return []
+    if isinstance(right, dict) and REPLACE in right:
+        return list(right[REPLACE] or [])
     return (left or []) + (right or [])
 
 

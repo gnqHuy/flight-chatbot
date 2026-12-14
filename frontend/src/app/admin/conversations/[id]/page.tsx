@@ -155,12 +155,7 @@ function TracePanel({ turnId, onNavigate }: { turnId: string; onNavigate: (id: s
         </div>
       )}
 
-      <Section title="Câu hỏi">
-        <p className="bg-muted/60 text-foreground rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed">
-          {turn.user_message}
-        </p>
-      </Section>
-
+      {/* câu hỏi không lặp ở đây: đã có bong bóng tin nhắn đang chọn ở khung chat bên trái */}
       <Section title="Ý định và bộ lọc">
         <div className="flex flex-wrap gap-1.5">
           {turn.intents.length ? (

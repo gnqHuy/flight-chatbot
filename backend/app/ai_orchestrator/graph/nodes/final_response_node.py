@@ -42,7 +42,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 from langchain_core.runnables.config import var_child_runnable_config
 
-from app.ai_orchestrator.graph import policy_by_airline, reply_cleanup, response_templates, turn_facts
+from app.ai_orchestrator.graph import policy_by_airline, reply_cleanup, response_templates, turn_facts, turn_join
 from app.ai_orchestrator.graph.prompts.final import compose
 from app.ai_orchestrator.graph.prompts.final_prompt import (FINAL_PROMPT_V0_VERSION, FINAL_PROMPT_V1_VERSION,
                                                             FINAL_PROMPT_VERSION, FINAL_PROMPTS)
@@ -53,6 +53,7 @@ from app.core.constants import MAX_HISTORY_TURNS, ContextTag
 from app.core.enums import ComponentType
 from app.core.llm_setup import chat_model
 from app.services.tracing import step_timer
+from app.utils.helpers import replace_value
 
 logger = logging.getLogger(__name__)
 
@@ -146,10 +147,14 @@ PlanCallback = Callable[[ReplyDraft], Awaitable[None]]
 
 
 async def final_response_node(state: ChatState) -> dict:
-    """Node cuối: soạn câu trả lời, cập nhật lịch sử chat và ghi trace."""
+    """Node cuối (chạy sau khi MỌI nhánh xong — defer, graph/flight_graph.py): soạn câu trả lời, cập nhật lịch sử chat và
+    ghi trace. node_results ghi lại bản đã gặp nhau (turn_join) → log final_context đủ như context LLM đọc."""
+    node_results = turn_join.joined_node_results(state)
+    state = {**state, "node_results": node_results}
     reply = await compose_reply(state, on_plan=_announce_plan)
     question = state.get("user_message", "")
-    output = {"response_text": reply.text, "chat_history": {"messages": [f"User: {question}\nBot: {reply.text}"]}}
+    output = {"response_text": reply.text, "chat_history": {"messages": [f"User: {question}\nBot: {reply.text}"]},
+              "node_results": replace_value(node_results)}
     trace = {"final_prompt_version": reply.prompt_version, "response_mode": reply.mode}
     if reply.modules:
         trace["modules"] = reply.modules

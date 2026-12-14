@@ -69,6 +69,7 @@ class ChatService:
             "node_results": [CLEAR],
             "ui_actions": [CLEAR],
             "policy_sources": [CLEAR],
+            "policy_tasks": [CLEAR],
             "error_msg": None,
             "tasks": [],              # luôn reset: không xử lý task dở dang của lượt trước
             "action_targets": {},
@@ -125,6 +126,7 @@ class ChatService:
             "tasks": tasks,
             "ui_actions": [CLEAR],
             "policy_sources": [CLEAR],
+            "policy_tasks": [CLEAR],
             "node_results": [CLEAR],
             "response_text": "",
             **extra,

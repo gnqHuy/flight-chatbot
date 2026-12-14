@@ -256,7 +256,7 @@ const FlightOfferCard: React.FC<Props> = ({
       )}
 
       {/* TẦNG 1: HEADER THẺ GỌN (Tên hãng + Badge mã chuyến bay tông Teal + Loại máy bay | Nhãn Rẻ nhất/Nhanh nhất + Nút Lưu/Bỏ lưu + Check) */}
-      <div className="border-border/50 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
+      <div className="border-border/50 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 sm:px-5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-foreground text-[13px] font-semibold">{airlineName}</span>
           {flightCodes.map((code) => (
@@ -334,8 +334,8 @@ const FlightOfferCard: React.FC<Props> = ({
           màn hình: mở hội thoại thì panel vé chỉ ~nửa màn hình, chia theo `sm:` làm cột giá (w-56) đè lên giờ bay */}
       <div className="flex flex-col @xl:flex-row">
         {/* CỘT TRÁI: HÀNH TRÌNH & FOOTER METADATA */}
-        <div className="flex min-w-0 flex-1 flex-col justify-between p-4 @xl:p-5">
-          <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-1 flex-col justify-between px-4 py-3 @xl:px-5 @xl:py-3.5">
+          <div className="flex flex-col gap-3">
             {flight.itineraries?.map((itinerary, index) => {
               const segments = itinerary.segmentDetails || [];
               const layovers = segments.filter((seg) => seg.layoverTime);
@@ -460,7 +460,7 @@ const FlightOfferCard: React.FC<Props> = ({
           </div>
 
           {/* TẦNG 3: FOOTER METADATA (Hành lý xách tay / ký gửi + Số ghế còn lại / Hạn xuất vé nếu có — bỏ viền cứng, thu gọn nhẹ mắt) */}
-          <div className="border-border/50 mt-4 flex flex-wrap items-center gap-2 border-t pt-2.5">
+          <div className="border-border/50 mt-3 flex flex-wrap items-center gap-2 border-t pt-2">
             {hasRealBaggage(flight.cabinBaggage) && (
               <div className="bg-muted/60 text-foreground/80 flex items-center gap-1.5 rounded-md border-0 px-2 py-0.5 text-[11px] whitespace-nowrap">
                 <Briefcase className="text-teal h-3 w-3 shrink-0" />
@@ -495,11 +495,11 @@ const FlightOfferCard: React.FC<Props> = ({
 
         {/* CỘT PHẢI: HẠNG KHOANG, GÓI VÉ, GIÁ VÉ & NÚT HỎI AI */}
         <div
-          className={`border-border/50 flex shrink-0 flex-col items-center justify-center border-t p-4 transition-colors @xl:w-56 @xl:border-t-0 @xl:border-l @xl:p-5 ${
+          className={`border-border/50 flex shrink-0 flex-col items-center justify-center border-t px-4 py-3 transition-colors @xl:w-52 @xl:border-t-0 @xl:border-l @xl:py-3.5 ${
             selected ? 'bg-primary/[0.04]' : 'bg-muted/20'
           }`}
         >
-          <div className="mb-2 flex flex-col items-center gap-1 text-center">
+          <div className="mb-1.5 flex flex-col items-center gap-1 text-center">
             <span className="text-muted-foreground text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
               {flight.cabin || 'Phổ thông'}
             </span>
@@ -538,13 +538,13 @@ const FlightOfferCard: React.FC<Props> = ({
                 }).`
               );
             }}
-            className="border-teal-border/60 bg-teal-soft/70 text-teal hover:border-teal/50 hover:bg-teal-soft focus-visible:ring-primary/20 mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-[12.5px] font-medium whitespace-nowrap shadow-none transition-colors focus-visible:ring-2 focus-visible:outline-none"
+            className="border-teal-border/60 bg-teal-soft/70 text-teal hover:border-teal/50 hover:bg-teal-soft focus-visible:ring-primary/20 mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-[12.5px] font-medium whitespace-nowrap shadow-none transition-colors focus-visible:ring-2 focus-visible:outline-none"
           >
             <Sparkles className="text-teal h-3.5 w-3.5 shrink-0" />
             <span>Phân tích chi tiết</span>
           </button>
           {/* thẻ vé chỉ giữ thông tin chính; ghế, ổ cắm / wifi, đổi / hoàn vé, CO₂ nằm trong bảng phân tích (comparison_table) */}
-          <p className="text-muted-foreground mt-1.5 text-center text-[10.5px] leading-snug">
+          <p className="text-muted-foreground mt-1 text-center text-[10.5px] leading-snug">
             Xem ghế, tiện nghi, phí đổi / hoàn vé
           </p>
         </div>

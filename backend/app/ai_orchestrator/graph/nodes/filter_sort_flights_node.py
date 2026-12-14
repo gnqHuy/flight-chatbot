@@ -10,7 +10,7 @@ from app.core.constants import ContextTag
 from app.core.enums import ChatIntent
 from app.schemas.chat_state import Task
 from app.services.redis_service import redis_service
-from app.utils.helpers import CLEAR, consume_task
+from app.utils.helpers import CLEAR, task_done
 
 FE_FILTER_KEYS = ("max_price", "start_hour", "end_hour", "non_stop",
                   "preferred_airlines", "excluded_airlines", "travel_class")
@@ -20,7 +20,7 @@ def _redirect_to_search(state: ChatState, note: str | None = None) -> dict:
     """Chuyển tác vụ lọc thành tác vụ tìm vé mới khi chưa có hoặc đã hết phiên tìm."""
     search_task = Task(intent=ChatIntent.SEARCH_FLIGHT, query_context=state.get("user_message", ""))
     out = {"current_search_id": CLEAR,
-           "tasks": consume_task(state.get("tasks"), ChatIntent.FILTER_SORT_FLIGHTS, next_task=search_task)}
+           "tasks": task_done(ChatIntent.FILTER_SORT_FLIGHTS, next_task=search_task)}
     if note:
         out["node_results"] = [note]
     return out
@@ -45,5 +45,5 @@ async def filter_sort_flights_node(state: ChatState) -> dict:
             "sort": getattr(sort, "value", sort),
             "passengers": passenger_count(filters),
         }}],
-        "tasks": consume_task(state.get("tasks"), ChatIntent.FILTER_SORT_FLIGHTS),
+        "tasks": task_done(ChatIntent.FILTER_SORT_FLIGHTS),
     }

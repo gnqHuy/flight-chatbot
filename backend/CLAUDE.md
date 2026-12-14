@@ -114,9 +114,15 @@ model thường → `temperature`. Bảng giá 1 nguồn `core/llm_models.MODEL_
 ## Luồng chat (runtime) — `app/ai_orchestrator/`
 `POST /api/v1/conversations/...` → `services/chat_service.py` → LangGraph `graph/flight_graph.py`
 (checkpointer Postgres, `app.state.flight_graph`, chạy qua `tracing/trace_collector.run_with_trace`).
-- `extract_intent` tách câu hỏi thành danh sách `tasks`; `route_tasks` lần lượt chuyển tới node theo `ChatIntent`:
-  `search_flights` (Duffel), `filter_sort_flights`, `analyze_flights`, `policy_retrieval`, `promo_retrieval`
-  (file `pomo_retrieval_node.py`), hết task → `final_response`.
+- `extract_intent` tách câu hỏi thành danh sách `tasks` → 2 NHÁNH SONG SONG (14/12/2026, `flight_graph.route_after_extract`):
+  nhánh vé `search_flights` (Duffel) → `filter_sort_flights` → `analyze_flights` (tuần tự theo hàng đợi); nhánh tri
+  thức `policy_retrieval`, `promo_retrieval` (file `pomo_retrieval_node.py`) — mỗi node 1 nhánh. `final_response`
+  `defer=True`: chạy 1 lần khi mọi nhánh xong. Ghi state song song: node xoá task bằng `helpers.task_done(intent)`
+  (reducer `merge_tasks`; KHÔNG trả cả danh sách còn lại — 2 nhánh ghi cùng bước sẽ đè nhau); `graph/turn_join`
+  (final gọi đầu tiên) sắp `node_results` thứ tự cố định (phần chung + nhánh vé → chính sách → chuyến khách hỏi →
+  khuyến mãi) và dựng `[THÔNG TIN CHUYẾN KHÁCH HỎI]` từ `state.policy_tasks` (cần kết quả tìm vé của lượt → không dựng
+  trong policy_retrieval nữa); final ghi lại `node_results` (`replace_value`) → log `final_context` đủ. Test:
+  `tests/graph/test_parallel_branches.py`.
 - Chọn chuyến bay dùng interrupt → client gọi `/{conversation_id}/resume` với `selected_flight_ids`.
 - Generative UI (`schemas/ui_actions.py`, luật ở `graph/ui_rules.py`): action do NODE sinh, LLM chỉ viết chữ —
   `require_location` / `require_date` / `require_age_confirmation` (search_flights, mỗi lượt 1 form theo thứ tự

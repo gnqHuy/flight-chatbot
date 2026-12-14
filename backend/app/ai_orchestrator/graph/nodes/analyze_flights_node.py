@@ -23,7 +23,7 @@ from app.core.enums import ChatIntent
 from app.services.redis_service import redis_service
 from app.utils.flight_analysis import build_analysis_context
 from app.utils.flight_view import brief_line, flight_key, resolve_references
-from app.utils.helpers import CLEAR, consume_task, intent_of
+from app.utils.helpers import CLEAR, intent_of, task_done
 
 # ghi chú cho bước trả lời — graph/response_templates.py nhận ra đúng chuỗi này (đổi chữ = đổi cả bên đó)
 NO_SEARCH_NOTE = f"{ContextTag.SYS_NOT_FOUND}: Vui lòng tìm vé trước khi yêu cầu phân tích."
@@ -34,7 +34,7 @@ def analyze_flights_node(state: ChatState) -> dict:
     """Node so sánh chuyến bay: dựng bảng so sánh và ưu / nhược điểm từ các chuyến khách chọn."""
     action_targets = state.get("action_targets", {})
     current_search_id = state.get("current_search_id")
-    remaining_tasks = consume_task(state.get("tasks", []), ChatIntent.ANALYZE_FLIGHTS)
+    tasks_update = task_done(ChatIntent.ANALYZE_FLIGHTS)
     passengers = turn_facts.passenger_count(state.get("search_filters") or {})
 
     comp_airlines = action_targets.get("compare_airlines", [])
@@ -44,14 +44,14 @@ def analyze_flights_node(state: ChatState) -> dict:
     if not current_search_id or current_search_id == CLEAR:
         return {
             "node_results": [NO_SEARCH_NOTE],
-            "tasks": remaining_tasks,
+            "tasks": tasks_update,
         }
 
     flights = redis_service.get_flight_offers(current_search_id)
     if not flights:
         return {
             "node_results": [EXPIRED_NOTE],
-            "tasks": remaining_tasks,
+            "tasks": tasks_update,
         }
 
     if comp_flights and not comp_airlines and not _any_flight_matches(flights, comp_flights):
@@ -60,19 +60,19 @@ def analyze_flights_node(state: ChatState) -> dict:
         analysis_context = build_analysis_context(flights=flights, target_flights=comp_flights,
                                                   target_airlines=comp_airlines, passengers=passengers,
                                                   criteria=criteria)
-        return _analysis_output(analysis_context, remaining_tasks)
+        return _analysis_output(analysis_context, tasks_update)
 
     picked_note, picked_ids = _picked_by_superlative(state)
     if picked_ids:
         analysis_context = build_analysis_context(flights=flights, target_offer_ids=picked_ids,
                                                   passengers=passengers, criteria=criteria)
-        return _analysis_output(f"{picked_note}\n{analysis_context}", remaining_tasks)
+        return _analysis_output(f"{picked_note}\n{analysis_context}", tasks_update)
 
     return {
         "node_results": [f"{ContextTag.NEED_FLIGHT_SELECTION}: Form chọn chuyến đã hiện — mời khách tick chọn các "
                          "chuyến muốn so sánh trên màn hình."],
         "ui_actions": [{"type": "require_flight_selection", "payload": {"search_id": current_search_id}}],
-        "tasks": remaining_tasks,
+        "tasks": tasks_update,
     }
 
 
@@ -111,10 +111,10 @@ def _task_text(state: ChatState) -> str:
     return task.query_context if task else ""
 
 
-def _analysis_output(analysis_context: str, remaining_tasks: list) -> dict:
+def _analysis_output(analysis_context: str, tasks_update: dict) -> dict:
     """Kết quả của node: context phân tích, tác vụ còn lại, xoá mục tiêu so sánh."""
     return {
         "node_results": [f"{ContextTag.FLIGHT_ANALYSIS}:\n{analysis_context}"],
-        "tasks": remaining_tasks,
+        "tasks": tasks_update,
         "action_targets": {},           # reset target sau khi xử lý xong
     }

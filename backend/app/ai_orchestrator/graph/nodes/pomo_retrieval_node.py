@@ -35,7 +35,7 @@ from app.core.constants import SUPPORTED_AIRLINES, SUPPORTED_AIRLINES_SET
 from app.core.enums import ChatIntent
 from app.schemas.ui_actions import new_promo_card
 from app.utils.promo_injector import promo_card_item
-from app.utils.helpers import consume_task, intent_of
+from app.utils.helpers import intent_of, task_done
 
 logger = logging.getLogger(__name__)
 PROMO_IN_MESSAGE = "message"
@@ -67,12 +67,12 @@ current_task = _current_task
 async def promo_retrieval_node(state: ChatState) -> dict:
     """Node khuyến mãi: truy xuất chương trình đang chạy và gắn thẻ khuyến mãi vào tin nhắn."""
     task = _current_task(state)
-    remaining = consume_task(state.get("tasks"), ChatIntent.PROMO_SEARCH)
+    tasks_update = task_done(ChatIntent.PROMO_SEARCH)
     query = question_text.search_query(task, state)
     # gọi qua tên module: test thay retrieval.retrieve / hybrid_search / load_promotions bằng hàm giả
     result = await retrieval.retrieve(query, PROMO_CATEGORIES, _target_airlines(task, state),
                                       question=question_text.question_line(task, state))
-    output = {"node_results": [result.context], "tasks": remaining}
+    output = {"node_results": [result.context], "tasks": tasks_update}
     if result.trace is not None:                    # lỗi → không có "_trace" (giữ như trước khi tách)
         output["_trace"] = result.trace
     if result.programs:

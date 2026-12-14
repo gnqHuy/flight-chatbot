@@ -354,7 +354,7 @@ const FlightListContainer = ({
       <button
         type="button"
         onClick={() => setPromosOpen(!promosOpen)}
-        className="text-secondary-foreground flex w-full items-center justify-between px-3.5 py-2 text-[13px] font-medium"
+        className="text-secondary-foreground flex w-full items-center justify-between px-3.5 py-1.5 text-[13px] font-medium"
       >
         <span className="flex items-center gap-2">
           <BadgePercent size={15} /> Có {promos.length} ưu đãi cho chặng này
@@ -362,8 +362,8 @@ const FlightListContainer = ({
         {promosOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </button>
       {promosOpen && (
-        <div className="px-2.5 pb-2.5">
-          <PromoCards promos={promos} />
+        <div className="px-2.5 pb-1.5">
+          <PromoCards promos={promos} compact />
         </div>
       )}
     </div>
@@ -697,7 +697,7 @@ const FlightListContainer = ({
   }
 
   return (
-    <div className="relative flex flex-col gap-3.5 pb-24">
+    <div className="relative flex flex-col gap-2.5 pb-24">
       {promoStrip}
       {otaToolbar}
       {displayedFlights.map((flight, idx) => {

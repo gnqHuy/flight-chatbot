@@ -11,7 +11,7 @@ import Tabs from './Tabs';
 import Pager from './Pager';
 import ChunkDrawer from './ChunkDrawer';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 5;
 const GENERAL_KEY = 'GEN';             // chunk không gắn hãng (quy định chung — văn bản luật)
 const AIRLINE_ORDER = ['VN', 'VJ', 'QH', GENERAL_KEY];
 
